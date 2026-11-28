@@ -27,7 +27,7 @@
         }
     }
     foreach ($systemIdGroups ?? [] as $group => $items) {
-        if ($group === 'Поля' || str_contains($group, 'Воронк')) continue;
+        if ($group === 'Поля') continue;
         foreach ($items as $item) {
             $value = (string) ($item['id'] ?? '');
             if ($value === '') continue;
@@ -65,20 +65,22 @@
             <button type="button" x-on:click="active = null" aria-label="Закрыть карточку"><x-filament::icon icon="heroicon-m-x-mark" class="h-4 w-4"/></button>
         </header>
         <div x-show="active?.id" class="workflow-variable-browser__detail">
-            <span>ID</span>
+            <span>ID <code x-text="active?.id"></code></span>
             <button type="button" aria-label="Копировать ID" x-on:click="copy(active.id)" x-text="copied === active?.id ? 'Скопировано' : 'Копировать'"></button>
         </div>
         <div x-show="active?.value" class="workflow-variable-browser__detail">
             <span>Переменная</span>
             <button type="button" aria-label="Копировать переменную" x-on:click="copy(active.value)" x-text="copied === active?.value ? 'Скопировано' : 'Копировать'"></button>
         </div>
-        <button x-show="active?.options?.length" type="button" class="workflow-variable-browser__show-options" x-on:click="showOptions(active)">Показать значения поля</button>
+        <button x-show="active?.options?.length" type="button" class="workflow-variable-browser__show-options" x-on:click="showOptions(active)"
+            x-text="type === 'Воронки' ? 'Показать этапы' : 'Показать значения поля'"></button>
     </section>
     <div class="workflow-variable-browser__items">
-        <template x-for="item in visibleItems" :key="type + (selected?.value || '') + (item.id || item.value)">
+        <template x-for="item in visibleItems" :key="[type, selected?.id || selected?.value, item.id || item.value].join(':')">
             <div class="workflow-variable-browser__row">
-                <button type="button" class="workflow-variable-browser__item" :title="'Показать ID и переменную: ' + item.label" x-on:click="showDetails(item)">
+                <button type="button" class="workflow-variable-browser__item" :title="item.label" x-on:click="showDetails(item)">
                     <strong x-text="item.label"></strong>
+                    <code x-show="item.id" x-text="item.id ? 'ID ' + item.id : ''"></code>
                     <x-filament::icon icon="heroicon-m-chevron-right" class="h-4 w-4"/>
                 </button>
             </div>

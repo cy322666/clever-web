@@ -2,9 +2,14 @@
 
 namespace Tests\Unit\Workflows;
 
+use App\Models\User;
 use App\Services\Workflows\WorkflowVariableService;
 use App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog;
 use App\Workflows\Context\WorkflowContext;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\Support\WorkflowBrowserDatabase;
 use Tests\TestCase;
 
 class WorkflowReferencePanelTest extends TestCase
@@ -66,59 +71,68 @@ class WorkflowReferencePanelTest extends TestCase
         $this->assertSame('{"order_id":5074}', $context->resolve('{{payload:json}}'));
     }
 
-    public function test_it_renders_reference_panel_without_duplicate_entity_groups(): void
+    public function test_reference_lists_pipeline_and_stage_ids_and_keeps_field_options_in_entity_groups(): void
     {
+        WorkflowBrowserDatabase::prepare();
+        Schema::table('amocrm_staffs', function (Blueprint $table): void {
+            $table->integer('group_id')->nullable();
+            $table->string('group_name')->nullable();
+        });
+        $this->actingAs(User::query()->findOrFail(1));
+
+        DB::table('amocrm_statuses')->insert([
+            ['user_id' => 1, 'pipeline_id' => 77, 'pipeline_name' => 'Продажи', 'status_id' => 104, 'name' => 'Переговоры', 'sort' => 20],
+            ['user_id' => 1, 'pipeline_id' => 77, 'pipeline_name' => 'Продажи', 'status_id' => 103, 'name' => 'Новая заявка', 'sort' => 10],
+            ['user_id' => 2, 'pipeline_id' => 88, 'pipeline_name' => 'Чужая воронка', 'status_id' => 105, 'name' => 'Чужой этап', 'sort' => 10],
+        ]);
+        DB::table('amocrm_fields')->insert([
+            'user_id' => 1,
+            'entity_type' => 'leads',
+            'field_id' => 1781099,
+            'name' => 'Источник заявки',
+            'type' => 'select',
+            'enums' => json_encode([['id' => 11, 'value' => 'Сайт']], JSON_THROW_ON_ERROR),
+        ]);
+
         $html = view('filament.workflow-builder.mask-reference', [
-            'groups' => [
-                'Сделка' => [
-                    '{{lead.id}}' => 'ID сделки',
-                    '{{lead.cf(1781099)}}' => 'Телефон · ID 1781099',
-                ],
-                'Счетчики' => [
-                    '{{lead.tasks_count}}' => 'Количество задач',
-                ],
-            ],
-            'systemIdGroups' => [
-                'Воронки' => [['id' => '77', 'name' => 'Скрытая воронка']],
-                'Поля' => [
-                    [
-                        'id' => '1781099',
-                        'name' => 'Телефон',
-                        'subtitle' => 'Сделка',
-                        'entity' => 'Сделка',
-                        'options' => [],
-                    ],
-                ],
-                'Сделка' => [
-                    [
-                        'id' => '{{lead.id}}',
-                        'name' => 'ID сделки',
-                        'subtitle' => 'Переменная',
-                        'kind' => 'variable',
-                        'options' => [],
-                    ],
-                ],
-            ],
+            'groups' => WorkflowTriggerConditionVariableCatalog::groupedConditionPickerOptions(),
+            'systemIdGroups' => WorkflowTriggerConditionVariableCatalog::systemIdGroups(),
         ])->render();
 
+        $this->assertSame(1, preg_match("~workflowVariableBrowser\(JSON\.parse\('(.*?)'\)\)~s", $html, $match));
+        $reference = json_decode(json_decode('"'.$match[1].'"', flags: JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame([[
+            'value' => '',
+            'id' => '77',
+            'label' => 'Продажи',
+            'options' => [
+                ['id' => '103', 'name' => 'Новая заявка'],
+                ['id' => '104', 'name' => 'Переговоры'],
+            ],
+        ]], $reference['Воронки']);
+        $dealEntries = array_column($reference['Сделка'], null, 'value');
+        $this->assertSame('1781099', $dealEntries['{{lead.cf(1781099)}}']['id']);
+        $this->assertSame([['id' => '11', 'name' => 'Сайт']], $dealEntries['{{lead.cf(1781099)}}']['options']);
+        $this->assertArrayNotHasKey('Поля', $reference);
+        $this->assertSame(1, substr_count($html, '{{lead.id}}'));
+        $this->assertStringContainsString('<option value="Воронки">Воронки</option>', $html);
+
         $this->assertStringContainsString('Модификаторы', $html);
-        $this->assertStringNotContainsString('Справочник ID', $html);
         $this->assertStringContainsString('lead.tasks_count', $html);
         $this->assertStringContainsString('Тип переменной', $html);
         $this->assertStringContainsString('x-model="type"', $html);
         $this->assertStringNotContainsString('x-text="item.value"', $html);
         $this->assertStringContainsString('x-text="item.label"', $html);
+        $this->assertStringContainsString('x-text="item.id ? \'ID \' + item.id : \'\'"', $html);
+        $this->assertStringContainsString('x-text="active?.id"', $html);
+        $this->assertStringContainsString('x-on:click="showOptions(active)"', $html);
+        $this->assertStringContainsString('Показать этапы', $html);
+        $this->assertStringContainsString('Показать значения поля', $html);
         $this->assertStringContainsString('x-on:click="showDetails(item)"', $html);
         $this->assertStringContainsString('x-on:click="copy(active.id)"', $html);
         $this->assertStringContainsString('x-on:click="copy(active.value)"', $html);
-        $this->assertStringContainsString('1781099', $html);
         $this->assertStringContainsString('<span>Переменная</span>', $html);
-        $this->assertStringNotContainsString('Скрытая воронка', $html);
-        $this->assertStringContainsString("'Показать ID и переменную: ' + item.label", $html);
-
-        $this->assertStringNotContainsString('Поля amoCRM', $html);
-        $this->assertStringNotContainsString('Воронки amoCRM', $html);
-        $this->assertSame(1, substr_count($html, '{{lead.id}}'));
     }
 
     public function test_custom_fields_show_ids_and_keep_distinct_copy_expressions(): void
