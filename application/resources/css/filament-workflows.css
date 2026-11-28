@@ -7589,23 +7589,41 @@ svg.workflow-control-icon { color: #248548 !important; }
     display: none !important;
 }
 
-/* Node actions use neutral, unframed glyphs in both themes. */
+/* Keep the hover actions centered above the card without taking up canvas space. */
 .workflow-node-editor #workflow-canvas .workflow-node-card__tools {
-    gap: 6px;
-    right: -1px;
-    padding-bottom: 8px;
+    --workflow-tool-border: #d8dde4;
+    --workflow-tool-surface: #fff;
+    --workflow-tool-hover: #f2f4f7;
+    --workflow-tool-ink: #5f6979;
+    --workflow-tool-ink-active: #394452;
+    gap: 2px;
+    right: auto;
+    left: 50%;
+    padding-bottom: 3px;
+    transform: translateX(-50%);
+    transform-origin: center bottom;
+}
+.dark .workflow-node-editor #workflow-canvas .workflow-node-card__tools {
+    --workflow-tool-border: var(--workflow-dark-line);
+    --workflow-tool-surface: var(--workflow-dark-surface);
+    --workflow-tool-hover: var(--workflow-dark-hover);
+    --workflow-tool-ink: var(--workflow-dark-muted);
+    --workflow-tool-ink-active: var(--workflow-dark-text);
 }
 .workflow-node-editor #workflow-canvas .workflow-node-card__tools > button {
-    flex: 0 0 28px;
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
+    flex: 0 0 24px;
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
     padding: 0;
-    border: 0 !important;
-    background: transparent !important;
+    border: 1px solid var(--workflow-tool-border) !important;
+    border-radius: 0 !important;
+    background: var(--workflow-tool-surface) !important;
     box-shadow: none !important;
-    color: #394452 !important;
+    color: var(--workflow-tool-ink) !important;
 }
-.workflow-node-editor #workflow-canvas .workflow-node-card__tools > button svg { width: 16px; height: 16px; }
-.workflow-node-editor #workflow-canvas .workflow-node-card__tools > button:hover { opacity: .65; }
-.dark .workflow-node-editor #workflow-canvas .workflow-node-card__tools > button { color: var(--workflow-dark-text) !important; }
+.workflow-node-editor #workflow-canvas .workflow-node-card__tools > button svg { width: 12px; height: 12px; }
+.workflow-node-editor #workflow-canvas .workflow-node-card__tools > button:is(:hover, :focus-visible) {
+    background: var(--workflow-tool-hover) !important;
+    color: var(--workflow-tool-ink-active) !important;
+}
