@@ -50,11 +50,13 @@ final class WorkflowNodeCatalog
         return in_array($type, self::actionTypes(), true);
     }
 
-    /** One read node per basic entity, with list/ID modes inside its settings. */
+    /** Basic entity lookups and the existing customer read actions. */
     public static function readOperations(): array
     {
-        return array_intersect_key(WorkflowAmoReadCatalog::availableOperations(), array_flip([
-            'leads.list', 'contacts.list', 'companies.list', 'tasks.list',
-        ]));
+        return array_filter(WorkflowAmoReadCatalog::availableOperations(), static fn (array $item, string $operation): bool =>
+            ($item['entity_group'] ?? $item['group']) === 'Покупатели'
+            || in_array($operation, ['leads.list', 'contacts.list', 'companies.list', 'tasks.list'], true),
+            ARRAY_FILTER_USE_BOTH,
+        );
     }
 }

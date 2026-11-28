@@ -47,14 +47,38 @@ class WorkflowNodeLibraryTest extends TestCase
             $available = isset(\App\Services\Workflows\WorkflowNodeCatalog::readOperations()[$key]);
             $this->assertSame($available, str_contains($html, "'selectReadOperation', ".\Illuminate\Support\Js::from($key)->toHtml().')'), $key);
         }
-        $this->assertStringNotContainsString('<strong>Примечания</strong>', $html);
-        $this->assertStringNotContainsString('<strong>Теги</strong>', $html);
         $this->assertStringContainsString('<strong>Контакт</strong>', $html);
         $this->assertStringNotContainsString(' · GET', $html);
         $this->assertStringNotContainsString('GET-запрос', $html);
         $this->assertStringNotContainsString('<strong>Запросы amoCRM</strong>', $html);
         $this->assertStringNotContainsString('Получить сущность или список', $html);
         $this->assertStringContainsString("'selectReadOperation'", $html);
+    }
+
+    public function test_customer_read_actions_are_visible_in_the_customer_group(): void
+    {
+        $html = $this->renderNodeLibrary([], false);
+        $this->assertStringContainsString('<span><strong>Покупатель</strong></span>', $html);
+        $this->assertStringContainsString('selectEntity('.\Illuminate\Support\Js::from('customer')->toHtml().')', $html);
+        $this->assertSame([
+            'leads.list', 'contacts.list', 'companies.list',
+            'customers.list', 'customers.links', 'customers.notes.all', 'customers.tags',
+            'customers.subscriptions', 'customers.custom_fields', 'tasks.list',
+            'transactions.list', 'customer_statuses.list', 'segments.list', 'segment_fields.list',
+        ], array_keys(\App\Services\Workflows\WorkflowNodeCatalog::readOperations()));
+
+        \Tests\Support\WorkflowListDatabase::prepare();
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        foreach (['customers.list', 'transactions.list'] as $operation) {
+            $page = Livewire::test(\Tests\Support\WorkflowCanvasFixture::class)
+                ->call('openDetachedActionPalette')
+                ->call('selectReadOperation', $operation);
+            $nodes = \App\Services\Workflows\WorkflowGraph::nodes($page->get('workflowActions'));
+            $action = end($nodes)['step'];
+            $this->assertSame('amocrm_read', $action['type']);
+            $this->assertSame($operation, $action['config']['operation']);
+        }
+        \Illuminate\Support\Facades\Http::assertNothingSent();
     }
 
     public function test_context_catalog_contains_every_category_without_a_second_sidebar(): void
@@ -256,8 +280,6 @@ class WorkflowNodeLibraryTest extends TestCase
         $this->assertCount(9, $offered);
         $this->assertNotNull($registry->get('amocrm-delete-contact'));
         $this->assertNotNull($registry->get('amocrm-add-customer'));
-        $this->assertArrayHasKey('customers.list', \App\Services\Workflows\WorkflowAmoReadCatalog::operations());
-        $this->assertSame(['leads.list', 'contacts.list', 'companies.list', 'tasks.list'], array_keys(\App\Services\Workflows\WorkflowNodeCatalog::readOperations()));
     }
 
     private function renderNodeLibrary(array $actions, bool $hasTrigger, array $triggers = []): string

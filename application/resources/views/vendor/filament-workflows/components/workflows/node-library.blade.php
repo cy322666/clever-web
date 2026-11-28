@@ -119,6 +119,7 @@
         'lead' => ['title' => 'Сделка', 'icon' => 'heroicon-o-currency-dollar', 'types' => ['amocrm_create_lead', 'amocrm_update_lead_fields', 'amocrm_change_lead_status'], 'items' => []],
         'contact' => ['title' => 'Контакт', 'icon' => 'heroicon-o-user', 'types' => ['amocrm_create_contact', 'amocrm_update_contact_fields'], 'items' => []],
         'company' => ['title' => 'Компания', 'icon' => 'heroicon-o-building-office', 'types' => ['amocrm_create_company', 'amocrm_update_company_fields'], 'items' => []],
+        'customer' => ['title' => 'Покупатель', 'icon' => 'heroicon-o-users', 'types' => [], 'items' => []],
         'task' => ['title' => 'Задача', 'icon' => 'heroicon-o-check-circle', 'types' => ['amocrm_create_task'], 'items' => []],
         'common' => ['title' => 'Общие', 'icon' => 'heroicon-o-rectangle-stack', 'types' => ['amocrm_add_note', 'amocrm_change_tags', 'amocrm_link_entity'], 'items' => []],
     ];
@@ -161,15 +162,15 @@
     }
 
     $readOperations = \App\Services\Workflows\WorkflowNodeCatalog::readOperations();
-    $readEntityGroups = ['Сделки' => 'lead', 'Контакты' => 'contact', 'Компании' => 'company', 'Задачи' => 'task'];
+    $readEntityGroups = ['Сделки' => 'lead', 'Контакты' => 'contact', 'Компании' => 'company', 'Покупатели' => 'customer', 'Задачи' => 'task'];
     foreach ($readOperations as $operation => $item) {
-        $key = $readEntityGroups[$item['group']];
+        $key = $readEntityGroups[$item['entity_group'] ?? $item['group']];
         $item['operation'] = $operation;
         $item['search_text'] = mb_strtolower('amoCRM '.$actionEntities[$key]['title'].' '.$item['group'].' '.$item['name'].' '.$item['path'].' '.implode(' ', $item['variants'] ?? []));
         $actionEntities[$key]['read_items'][] = $item;
     }
     $actionEntities = array_filter($actionEntities, static fn (array $entity): bool => $entity['items'] !== [] || ($entity['query_items'] ?? []) !== [] || ($entity['read_items'] ?? []) !== []);
-    $entityOrder = array_flip(['lead', 'contact', 'company', 'task', 'common']);
+    $entityOrder = array_flip(['lead', 'contact', 'company', 'customer', 'task', 'common']);
     uksort($actionEntities, static fn (string $a, string $b): int => $entityOrder[$a] <=> $entityOrder[$b]);
     foreach ($actionEntities as &$entity) {
         $entity['count'] = count($entity['items']) + count($entity['query_items'] ?? []) + count($entity['read_items'] ?? []);
