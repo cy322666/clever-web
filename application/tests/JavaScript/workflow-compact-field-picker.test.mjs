@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compactPickerFields, compactPickerPosition} from '../../resources/js/workflow-compact-field-picker.mjs';
+import {compactPickerFields, compactPickerGroups, compactPickerPosition, workflowCompactFieldPicker} from '../../resources/js/workflow-compact-field-picker.mjs';
 
 const source = {
     id: 'contact-find', name: 'Получить контакты',
@@ -27,11 +27,11 @@ test('compact picker keeps collections intact and uses existing first-item synta
     assert.deepEqual(compactPickerFields(array, '', true).map(item => item.expression), ['{{ $("Контакты") }}']);
 });
 
-test('popup aligns beside the inspector, flips at edges, and fits narrow viewports', () => {
+test('popup aligns under the field and flips above near the bottom edge', () => {
     const size = {width:295, height:229};
     const screen = {width:1280,height:720};
-    assert.deepEqual(compactPickerPosition({left:700,right:1128},{top:470,bottom:504,right:1112},screen,size), {left:397,top:380});
-    assert.deepEqual(compactPickerPosition({left:32,right:460},{top:200,bottom:234,right:444},screen,size), {left:468,top:110});
+    assert.deepEqual(compactPickerPosition({left:700,right:1128},{top:470,bottom:504,right:1112},screen,size), {left:817,top:233});
+    assert.deepEqual(compactPickerPosition({left:32,right:460},{top:200,bottom:234,right:444},screen,size), {left:149,top:242});
     assert.deepEqual(compactPickerPosition({left:8,right:352},{top:520,bottom:554,right:336},{width:360,height:640},size), {left:41,top:283});
 });
 
@@ -92,17 +92,45 @@ test('grouped search covers step names, field names and example values and omits
     assert.equal(compactPickerGroups(sources,'неизвестное').length,0);
 });
 
-test('step groups show six fields initially, reveal the rest on request and search across closed steps', async () => {
-    const {workflowCompactFieldPicker}=await import('../../resources/js/workflow-compact-field-picker.mjs');
-    const picker=workflowCompactFieldPicker();picker.$nextTick=callback=>callback();picker.positionCompactPicker=()=>{};
+test('source switcher shows three fields per node, expands and resets on a new source', () => {
+    const picker=workflowCompactFieldPicker();picker.$refs={};picker.$nextTick=callback=>callback();picker.positionCompactPicker=()=>{};
     picker.pickerSources=[{id:'one',name:'Первый шаг',fields:Array.from({length:9},(_,i)=>({label:'Поле '+i,key:'.value'+i,expression:'one.'+i}))},
         {id:'two',name:'Второй шаг',fields:[{label:'Телефон',key:'.phone',expression:'two.phone'}]}];
-    picker.pickerExpanded=['one'];
-    assert.equal(picker.pickerFields.length,6);
-    picker.showAllPickerFields('one');assert.equal(picker.pickerFields.length,9);
-    picker.togglePickerSource('two');assert.deepEqual(picker.pickerFields.map(field=>field.expression),['two.phone']);
-    picker.pickerQuery='Поле 8';picker.resetPickerSearch();assert.equal(picker.pickerFields[0].expression,'one.8');
-    assert.equal(picker.pickerFields[0].index,0);
+    picker.pickerGroups=compactPickerGroups(picker.pickerSources);
+    picker.selectPickerSource('one');
+    assert.equal(picker.pickerFields.length,3);
+    assert.equal(picker.pickerHasMore,true);
+    picker.showAllPickerFields();
+    assert.equal(picker.pickerFields.length,9);
+    picker.togglePickerSources();
+    assert.equal(picker.pickerBrowsingSources,true);
+    picker.selectPickerSource('two');
+    assert.equal(picker.pickerBrowsingSources,false);
+    assert.equal(picker.pickerIndex,0);
+    assert.deepEqual(picker.pickerFields.map(field=>field.expression),['two.phone']);
+    picker.selectPickerSource('one');
+    assert.equal(picker.pickerFields.length,3);
+});
+
+test('choosing a row is a preview; explicit insert submits the unchanged reference', () => {
+    const picker=workflowCompactFieldPicker();
+    picker.$nextTick=callback=>callback();picker.positionCompactPicker=()=>{};
+    picker.pickerGroups=compactPickerGroups([{...source, fields:[
+        ...source.fields, {label:'id', key:'.id', expression:'contact.id'}
+    ]}]);
+    picker.pickerSourceId=source.id;
+    const writes=[];
+    let focused=false;
+    picker.pickerAnchor={isConnected:true, setAttribute(){}, focus(){focused=true;}};
+    picker.pickerSelect=item=>writes.push(item.expression);
+    picker.pickerOpen=true;
+    picker.selectPickerField(1);
+    assert.deepEqual(writes,[]);
+    assert.equal(picker.pickerIndex,1);
+    picker.chooseCompactField(picker.pickerFields[picker.pickerIndex]);
+    assert.deepEqual(writes,[source.fields[1].expression]);
+    assert.equal(picker.pickerOpen,false);
+    assert.equal(focused,true);
 });
 
 test('collection-only picker and empty scalar input have honest empty results', async () => {
