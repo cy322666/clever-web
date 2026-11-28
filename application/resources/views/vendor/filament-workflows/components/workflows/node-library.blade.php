@@ -164,7 +164,7 @@
     $readOperations = \App\Services\Workflows\WorkflowNodeCatalog::readOperations();
     $readEntityGroups = ['Сделки' => 'lead', 'Контакты' => 'contact', 'Компании' => 'company', 'Покупатели' => 'customer', 'Задачи' => 'task'];
     foreach ($readOperations as $operation => $item) {
-        $key = $readEntityGroups[$item['entity_group'] ?? $item['group']];
+        $key = $readEntityGroups[$item['group']];
         $item['operation'] = $operation;
         $item['search_text'] = mb_strtolower('amoCRM '.$actionEntities[$key]['title'].' '.$item['group'].' '.$item['name'].' '.$item['path'].' '.implode(' ', $item['variants'] ?? []));
         $actionEntities[$key]['read_items'][] = $item;
