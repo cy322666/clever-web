@@ -75,17 +75,6 @@
                         <small x-show="renameError" x-cloak x-text="renameError" x-bind:id="$id('workflow-name-error')" role="alert"></small>
                         @error('name')<small>{{ $message }}</small>@enderror
                     </div>
-                    @unless($isRecordedOnly)
-                    <details class="workflow-identity-popover" x-on:click.outside="$el.open=false">
-                        <summary title="Папка потока" aria-label="Папка потока"><x-filament::icon icon="heroicon-o-folder" class="h-4 w-4"/><span x-text="workflowEditorWire($wire).data.group_name || ''">{{ $this->data['group_name'] ?? $workflowRecord?->group_name ?? '' }}</span></summary>
-                        <div><select aria-label="Папка потока" x-bind:value="workflowEditorWire($wire).data.group_name ?? ''" x-on:change="workflowEditorCall($wire, 'setWorkflowFolder', $event.target.value)">
-                            <option value="">Без папки</option>
-                            @foreach($this->workflowEditorFolderOptions() as $folder)
-                                <option value="{{ $folder }}" @selected(($this->data['group_name'] ?? $workflowRecord?->group_name) === $folder)>{{ $folder }}</option>
-                            @endforeach
-                        </select></div>
-                    </details>
-                    @endunless
                 </div>
 
                 <div class="workflow-workbench__quick-actions">
@@ -159,11 +148,14 @@
                 x-on:workflow-debug-inspection.window="if ($event.detail.componentId === $wire.$id) setExecutionState($event.detail.state)"
                 x-on:keydown.escape.window="stopCanvasPan(true); stopAreaDrag(true); cancelConnection(); clearNodeSelection()"
                 x-on:blur.window="stopCanvasPan(true)"
-                x-on:keydown.window="clipboardShortcut($event)"
+                x-on:keydown.window="undoShortcut($event)"
+                x-on:copy.window="copyCanvasSelection($event)"
+                x-on:paste.window="pasteCanvasClipboard($event)"
                 x-on:submit.window.capture="if ($event.target.contains($el)) saveNodeLayout()"
                 x-on:workflow-node-inserted.window="placeInsertedNode($event.detail)"
                 x-on:workflow-node-created.window="placeCreatedNode($event.detail)"
                 x-on:workflow-node-toggle.window="if ($event.detail.componentId === $wire.$id) { if ($event.detail.nodeId.startsWith('trigger')) toggleCanvasTrigger($event.detail.nodeId); else if ($event.detail.nodeId.startsWith('action:')) toggleCanvasAction($event.detail.nodeId.slice(7)); }"
+                x-on:workflow-node-copy.window="if ($event.detail.componentId === $wire.$id) copyCanvasNode($event.detail.nodeId)"
                 x-on:workflow-nodes-copied.window="placeCopiedNodes($event.detail)"
                 x-on:workflow-canvas-before-update.window="if ($event.detail.componentId === $wire.$id) draftPositions = captureCardPositions()"
                 x-on:workflow-canvas-after-update.window="if ($event.detail.componentId === $wire.$id) { applyNodePositions(); restoreCardPositions(draftPositions); draftPositions = null }"

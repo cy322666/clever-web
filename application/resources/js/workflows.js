@@ -330,6 +330,12 @@ window.workflowInspector = () => ({
         }));
         this.$nextTick(() => { this.local?.synchronize(); this.queueInspectorPosition(); });
     },
+    copyInspectorNode() {
+        if (!this.opened || !this.currentId || this.currentId !== this.anchorId || this.embedded || this.loading || this.processing || this.deleting) return;
+        window.dispatchEvent(new CustomEvent('workflow-node-copy', {
+            detail:{componentId:this.$wire.$id,nodeId:this.currentId},
+        }));
+    },
     testAvailable() {
         return Boolean(this.local?.id?.startsWith('action:') && !this.local.node()?.disabled && !this.embedded);
     },
@@ -844,8 +850,6 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
     releaseBeforeMorphHook: null,
     pendingCardPositions: {},
     layoutSavePending: false,
-    clipboardPositions: null,
-    clipboardCopy: null,
     pasting: false,
     executionState: null,
     connecting: null,
@@ -1130,43 +1134,75 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         return changed;
     },
 
-    async clipboardShortcut(event) {
-        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
-        if (event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"]')) return;
-        if (!this.$el?.isConnected || this.$el.getClientRects?.().length === 0) return;
+    canvasClipboardTarget(event) {
+        return !event.defaultPrevented && this.$el?.isConnected && this.$el.getClientRects?.().length !== 0 &&
+            !this.layoutKey.includes(':replay:') && !this.$wire?.debugOpen &&
+            !event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"]');
+    },
+
+    undoShortcut(event) {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.repeat || !this.canvasClipboardTarget(event)) return;
         const key = (event.code || event.key).toLowerCase();
-        if (key === 'keyz' || key === 'z') {
-            const draft = window.workflowDraftFor?.(this.$wire);
-            if (!draft || this.layoutKey.includes(':replay:') || this.$wire.debugOpen || this.draggingNodeId
-                || this.pasting || this.areaDrag || this.routeDrag || this.connecting || !draft.undoStack.length) return;
-            event.preventDefault();
-            try { draft.undo(); }
-            catch (error) { this.connectionError = error.message || 'Не удалось отменить действие.'; }
+        if (key !== 'keyz' && key !== 'z') return;
+        const draft = window.workflowDraftFor?.(this.$wire);
+        if (!draft || this.draggingNodeId || this.pasting || this.areaDrag || this.routeDrag || this.connecting || !draft.undoStack.length) return;
+        event.preventDefault();
+        try { draft.undo(); }
+        catch (error) { this.connectionError = error.message || 'Не удалось отменить действие.'; }
+    },
+
+    clipboardNotice(title, failure = false) {
+        if (!window.FilamentNotification) {
+            if (failure) this.connectionError = title;
             return;
         }
-        if ((key === 'keyc' || key === 'c') && this.selectedNodeIds.length) {
+        const notice = new window.FilamentNotification().title(title);
+        if (failure) notice.danger();
+        else notice.success().body('Вставьте на полотне через Ctrl+V или ⌘V. Подключения и секреты не переносятся.');
+        notice.send();
+    },
+
+    async copyCanvasNode(id) {
+        if (this.layoutKey.includes(':replay:') || this.$wire?.debugOpen) return;
+        const draft = window.workflowDraftFor?.(this.$wire);
+        try {
+            const text = draft?.exportClipboard([id], this.cardPositions());
+            if (!text) return;
+            await window.navigator.clipboard.writeText(text);
+            this.clipboardNotice('Нода скопирована');
+        } catch { this.clipboardNotice('Не удалось скопировать ноду в буфер.', true); }
+    },
+
+    copyCanvasSelection(event) {
+        if (!this.canvasClipboardTarget(event) || !event.clipboardData || !this.selectedNodeIds.length || window.getSelection?.()?.isCollapsed === false) return;
+        try {
+            const text = window.workflowDraftFor?.(this.$wire)?.exportClipboard(this.selectedNodeIds, this.cardPositions());
+            if (!text) return;
+            event.clipboardData.setData('text/plain', text);
             event.preventDefault();
-            const ids = [...this.selectedNodeIds];
-            const points = this.cardPositions();
-            this.clipboardCopy = this.editorWire.copyWorkflowNodes(ids).then(copied => {
-                if (copied) {
-                    this.clipboardPositions = Object.fromEntries(ids.filter(id => points[id]).map(id => [id, points[id]]));
-                }
-            });
-            await this.clipboardCopy;
-        } else if ((key === 'keyv' || key === 'v') && (this.clipboardPositions || this.clipboardCopy) && !this.pasting) {
+            this.clipboardNotice(this.selectedNodeIds.length === 1 ? 'Нода скопирована' : 'Ноды скопированы');
+        } catch (error) { this.clipboardNotice(error.message || 'Не удалось скопировать ноды.', true); }
+    },
+
+    async pasteCanvasClipboard(event) {
+        if (!this.canvasClipboardTarget(event) || !event.clipboardData || this.pasting) return;
+        const draft = window.workflowDraftFor?.(this.$wire);
+        if (!draft) return;
+        try {
+            const clipboard = draft.readClipboard(event.clipboardData.getData('text/plain'));
+            if (!clipboard) return;
             event.preventDefault();
             this.pasting = true;
-            try {
-                await this.clipboardCopy;
-                if (!this.clipboardPositions) return;
-                const map = await this.editorWire.pasteWorkflowNodes();
-                if (!Object.keys(map || {}).length) return;
-                await this.$nextTick();
-                await new Promise(resolve => window.requestAnimationFrame(resolve));
-                this.applyNodePositions();
-                this.centerCopiedNodes(map, this.clipboardPositions);
-            } finally { this.pasting = false; }
+            const map = draft.pasteClipboard(clipboard);
+            await this.$nextTick();
+            await new Promise(resolve => window.requestAnimationFrame(resolve));
+            this.applyNodePositions();
+            this.centerCopiedNodes(map, clipboard.positions);
+        } catch (error) {
+            event.preventDefault();
+            this.clipboardNotice(error.message || 'Не удалось вставить ноды.', true);
+        } finally {
+            this.pasting = false;
         }
     },
 

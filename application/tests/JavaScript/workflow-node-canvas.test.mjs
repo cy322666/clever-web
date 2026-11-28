@@ -209,9 +209,9 @@ test('Ctrl+Z undoes one whole group drag and leaves native text undo alone', asy
     assert.equal(second.getBoundingClientRect().left, 480);
     let handled = 0;
     const event = {ctrlKey:true,code:'KeyZ',key:'я',preventDefault() {handled++;}};
-    await f.canvas.clipboardShortcut({...event,target:{closest:() => true}});
+    await f.canvas.undoShortcut({...event,target:{closest:() => true}});
     assert.equal(handled, 0);
-    await f.canvas.clipboardShortcut({...event,target:{closest:() => false}});
+    await f.canvas.undoShortcut({...event,target:{closest:() => false}});
     assert.equal(handled, 1);
     assert.equal(f.node.getBoundingClientRect().left, 100);
     assert.equal(second.getBoundingClientRect().left, 400);
@@ -297,7 +297,7 @@ test('condition edges are neutral until evaluated and only the selected route is
     assert.match(source,/const completed = !preview && this\.edgeCompleted/);
 });
 
-test('canvas keeps its dotted grid and separates neutral port dots from the hit area', () => {
+test('canvas uses subtle square grid marks and keeps the ports round', () => {
     const css = readFileSync(new URL('../../resources/css/filament-workflows.css',import.meta.url),'utf8');
     const grid = readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-canvas-grid.blade.php',import.meta.url),'utf8');
     assert.doesNotMatch(css,/radial-gradient\(circle/,'Do not reintroduce fractionally rounded CSS background tiles');
@@ -307,7 +307,8 @@ test('canvas keeps its dotted grid and separates neutral port dots from the hit 
     assert.match(grid,/patternUnits="userSpaceOnUse"/);
     assert.match(grid,/x-bind:width="gridSpacing" x-bind:height="gridSpacing"/);
     assert.match(grid,/x-bind:pattern-transform\.camel="gridTransform\(\)"/);
-    assert.match(grid,/x-bind:cx="gridSpacing \/ 2" x-bind:cy="gridSpacing \/ 2"/);
+    assert.match(grid,/<rect x-bind:x="gridSpacing \/ 2 - 1" x-bind:y="gridSpacing \/ 2 - 1" width="2" height="2" fill-opacity="0\.8"\/>/);
+    assert.doesNotMatch(grid,/<circle\b/);
     assert.match(grid,/x-bind:fill="`url\(#\$\{\$id\('workflow-grid'\)\}\)`"/);
     assert.match(grid,/x-bind:opacity="gridOpacity\(\)"/);
     assert.match(css,/\.workflow-node-port--input::before\s*\{[^}]*width:\s*10px;[^}]*height:\s*10px;[^}]*border-radius:\s*50%;/s);
@@ -334,11 +335,11 @@ test('interaction effects preserve node geometry and respect reduced motion', ()
 
 function gridGeometry(canvas) {
     const [, x, y, scale, dx, dy] = canvas.gridTransform().match(/^translate\((\S+) (\S+)\) scale\((\S+)\) translate\((\S+) (\S+)\)$/).map(Number);
-    // SVG transforms compose right to left. The circle sits in the tile centre.
+    // SVG transforms compose right to left. The mark sits in the tile centre.
     return {pitch:canvas.gridSpacing*scale, x:x+(dx+canvas.gridSpacing/2)*scale, y:y+(dy+canvas.gridSpacing/2)*scale};
 }
 
-test('backdrop dots stay on the same world coordinates through fractional zoom, pan and native scroll', () => {
+test('grid marks stay on the same world coordinates through fractional zoom, pan and native scroll', () => {
     const {canvas} = fixture();
     for (const view of ['vendor/filament-workflows/components/workflow-builder', 'filament/workflow-builder/workflow-execution-canvas']) {
         assert.match(readFileSync(new URL(`../../resources/views/${view}.blade.php`, import.meta.url), 'utf8'), /@include\('filament\.workflow-builder\.workflow-canvas-grid'\)/);
@@ -735,20 +736,48 @@ test('copied groups are centered at the current pan and zoom while preserving sp
     assert.match(markup, /workflow-nodes-copied.window="placeCopiedNodes\(\$event.detail\)"/);
 });
 
-test('keyboard paste uses the same centered group placement and still leaves text fields alone', async () => {
+test('the copy button writes exactly the clicked node to the browser clipboard', async () => {
+    const f = fixture();
+    const positions = {'action:test':{x:80,y:120}};
+    const writes = [];
+    f.window.navigator = {clipboard:{async writeText(text) { writes.push(text); }}};
+    f.window.workflowDraftFor = () => ({exportClipboard(ids, points) {
+        assert.deepEqual(Array.from(ids), ['action:test']);
+        assert.equal(points, positions);
+        return 'Clever node';
+    }});
+    f.canvas.cardPositions = () => positions;
+    f.canvas.selectedNodeIds = ['action:other'];
+    await f.canvas.copyCanvasNode('action:test');
+    assert.deepEqual(writes, ['Clever node']);
+    assert.deepEqual(f.canvas.selectedNodeIds, ['action:other']);
+    const card = readFileSync(new URL('../../resources/views/vendor/filament-workflows/components/workflows/action-card.blade.php',import.meta.url),'utf8');
+    assert.match(card, /copyCanvasNode\('action:' \+ @js\(\$actionId\)\)/);
+});
+
+test('native paste centers copied nodes on any canvas and leaves text fields and unrelated clipboard data alone', async () => {
     const f = fixture();
     f.canvas.$el = {isConnected:true,getClientRects:()=>[{}]};
     f.canvas.$nextTick = async () => {};
     f.canvas.applyNodePositions = () => {};
     const positions = {source:{x:9000,y:-5000}}, map = {source:'copy'};
-    f.canvas.clipboardPositions = positions;
+    const clipboard = {positions};
+    f.window.workflowDraftFor = () => ({
+        readClipboard: text => text === 'Clever node' ? clipboard : null,
+        pasteClipboard: data => { assert.equal(data,clipboard); return map; },
+    });
     let centered = 0;
     f.canvas.centerCopiedNodes = (received,points) => { assert.equal(received,map); assert.equal(points,positions); centered++; };
-    f.canvas.$wire = {pasteWorkflowNodes:async()=>map};
-    await f.canvas.clipboardShortcut({ctrlKey:true,key:'v',target:{closest:()=>true},preventDefault(){}});
+    let handled = 0;
+    const paste = (text, textField = false) => f.canvas.pasteCanvasClipboard({clipboardData:{getData: () => text},
+        target:{closest: () => textField},preventDefault(){ handled++; }});
+    await paste('Clever node', true);
+    await paste('ordinary text');
     assert.equal(centered,0);
-    for (let n=0;n<2;n++) await f.canvas.clipboardShortcut({metaKey:true,key:'v',target:{closest:()=>false},preventDefault(){}});
+    assert.equal(handled,0);
+    for (let n=0;n<2;n++) await paste('Clever node');
     assert.equal(centered,2);
+    assert.equal(handled,2);
     assert.equal(f.canvas.pasting,false);
 });
 

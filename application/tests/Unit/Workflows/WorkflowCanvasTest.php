@@ -26,6 +26,7 @@ class WorkflowCanvasTest extends TestCase
         $this->assertCount(1, $grid);
         $this->assertSame('true', $grid[0]->getAttribute('aria-hidden'));
         $this->assertTrue($grid[0]->hasAttribute('wire:ignore'));
+        $this->assertCount(1, $xpath->query('./defs/pattern/rect[@width="2" and @height="2" and @fill-opacity="0.8"]', $grid[0]));
         $this->assertStringContainsString('x-bind:pattern-transform.camel="gridTransform()"', $html);
         $this->assertStringNotContainsString('gridStyle()', $html);
     }
@@ -67,7 +68,7 @@ class WorkflowCanvasTest extends TestCase
             ->assertSee('Добавить действие');
     }
 
-    public function test_node_hover_tools_offer_delete_and_toggle_and_cards_open_settings(): void
+    public function test_node_hover_tools_offer_toggle_copy_and_delete_and_cards_open_settings(): void
     {
         $html = Livewire::test(WorkflowCanvasFixture::class)->assertStatus(200)->html();
         $document = new \DOMDocument;
@@ -78,11 +79,13 @@ class WorkflowCanvasTest extends TestCase
         foreach ($toolbars as $toolbar) {
             $buttons = $xpath->query('./button', $toolbar);
             $isAction = str_contains($buttons[0]->getAttribute('x-on:click.stop'), 'toggleCanvasAction');
-            $this->assertCount(2, $buttons);
+            $this->assertCount(3, $buttons);
             $this->assertStringContainsString($isAction ? 'toggleCanvasAction' : 'toggleCanvasTrigger', $buttons[0]->getAttribute('x-on:click.stop'));
             $this->assertTrue($buttons[0]->hasAttribute('x-bind:aria-pressed'));
-            $this->assertStringStartsWith('Удалить', $buttons[1]->getAttribute('aria-label'));
-            $this->assertMatchesRegularExpression('/removeCanvasAction|removeTriggerNode/', $buttons[1]->getAttribute('x-on:click.stop'));
+            $this->assertStringStartsWith('Скопировать', $buttons[1]->getAttribute('aria-label'));
+            $this->assertStringContainsString('copyCanvasNode', $buttons[1]->getAttribute('x-on:click.stop'));
+            $this->assertStringStartsWith('Удалить', $buttons[2]->getAttribute('aria-label'));
+            $this->assertMatchesRegularExpression('/removeCanvasAction|removeTriggerNode/', $buttons[2]->getAttribute('x-on:click.stop'));
             $this->assertCount(0, $xpath->query('./a | ./div[@role="menu"]', $toolbar));
             $click = $toolbar->parentNode->getAttribute('x-on:click');
             $this->assertStringContainsString('workflow-inspector-open', $click);

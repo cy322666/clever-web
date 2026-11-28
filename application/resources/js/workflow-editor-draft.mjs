@@ -73,6 +73,16 @@ const transportPaths = ['definition', 'workflowActions', 'trigger', 'data.name',
     'workflowLocalInspectorDirty', 'editingActionId'];
 const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const copy = value => value === undefined ? undefined : clone(value);
+const clipboardPrefix = 'clever-workflow-nodes:v1\n';
+const clipboardLimit = 2 * 1024 * 1024;
+const clipboardNodeId = /^(trigger|(?:action|trigger):[a-zA-Z0-9_-]{1,100})$/;
+
+function portableClipboardValue(key, value) {
+    // Like a workflow export, a system clipboard must not carry credentials.
+    if (/^(?:__proto__|prototype|constructor|true_actions|false_actions|credential_id|bot_token(?:_encrypted)?|access_token|refresh_token|client_secret|password|authorization|api_key|webhook_secret|webhook_token|token|secret|signature)$/i.test(key)) return undefined;
+    if (key === 'headers') return Array.isArray(value) ? [] : '{}';
+    return value;
+}
 
 // Apply server normalization to fields untouched while the request was in flight.
 function reconcile(sent, current, received) {
@@ -396,6 +406,54 @@ export class WorkflowEditorDraft {
     }
     pasteWorkflowNodes() {
         return this.mutate(document => { document.clipboard = this.clipboard; return document.paste(); }, true, true);
+    }
+    exportClipboard(ids, positions) {
+        this.flushInspector?.();
+        const document = this.model();
+        if (!document.copy(ids)) return null;
+        const text = clipboardPrefix + JSON.stringify({
+            ...document.clipboard,
+            positions: Object.fromEntries(ids.map(id => [id, positions[id] || {x: 0, y: 0}])),
+        }, portableClipboardValue);
+        if (text.length > clipboardLimit) throw new Error('Копия превышает 2 МБ.');
+        return text;
+    }
+    readClipboard(text) {
+        if (!text?.startsWith(clipboardPrefix)) return null;
+        const error = () => new Error('В буфере некорректные ноды.');
+        if (text.length > clipboardLimit) throw error();
+        let contents;
+        try { contents = JSON.parse(text.slice(clipboardPrefix.length), portableClipboardValue); }
+        catch { throw error(); }
+        const {nodes, connections, positions} = contents || {};
+        if (!Array.isArray(nodes) || !nodes.length || nodes.length > 521 ||
+            !Array.isArray(connections) || connections.length > 2000) throw error();
+
+        const valid = new Map();
+        for (const node of nodes) {
+            if (typeof node?.id !== 'string' || !clipboardNodeId.test(node.id) || valid.has(node.id) ||
+                typeof node.name !== 'string' || !node.name.trim() || node.name.length > 255 ||
+                !node.config || typeof node.config !== 'object' || Array.isArray(node.config)) throw error();
+            const types = node.id.startsWith('action:') ? this.catalog.actions : this.catalog.triggers;
+            if (typeof node.type !== 'string' || !Object.hasOwn(types, node.type)) throw new Error('Нода из буфера недоступна в этом сценарии.');
+            valid.set(node.id, {id: node.id, type: node.type, name: node.name, config: node.config, disabled: node.disabled === true});
+        }
+        const edges = connections.map(edge => {
+            if (!valid.has(edge?.sourceId) || !valid.has(edge?.targetId) || !edge.targetId.startsWith('action:') ||
+                !ports(valid.get(edge.sourceId)).includes(edge.sourcePort)) throw error();
+            return {sourceId: edge.sourceId, sourcePort: edge.sourcePort, targetId: edge.targetId};
+        });
+        return {
+            nodes: [...valid.values()], connections: edges,
+            positions: Object.fromEntries([...valid.keys()].map(id => {
+                const point = positions?.[id];
+                return [id, Number.isFinite(point?.x) && Number.isFinite(point?.y) ? {x: point.x, y: point.y} : {x: 0, y: 0}];
+            })),
+        };
+    }
+    pasteClipboard(clipboard) {
+        this.flushInspector?.();
+        return this.mutate(document => { document.clipboard = clipboard; return document.paste(); }, true, true);
     }
     duplicateWorkflowActionStep(id) {
         const find = steps => (steps || []).flatMap(node => [node, ...find(node.config?.true_actions), ...find(node.config?.false_actions)]);

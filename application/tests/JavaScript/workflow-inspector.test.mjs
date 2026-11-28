@@ -315,14 +315,29 @@ test('Escape hides without a roundtrip and the side controls have Apply with no 
     assert.match(view,/keydown.escape.stop="if \(!\$event.defaultPrevented\) hideInspector\(\)"/);
 });
 
-test('active inspector controls offer play and apply', () => {
+test('active inspector controls offer play, copy and apply', () => {
     const view=readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-inspector.blade.php',import.meta.url),'utf8');
     assert.match(view,/heroicon-s-play/);
+    assert.match(view,/x-on:click="copyInspectorNode\(\)" aria-label="Скопировать ноду"/);
     assert.doesNotMatch(view,/heroicon-o-beaker|heroicon-o-arrows-pointing-out|x-on:click="toggleExpanded\(\)"/);
     assert.match(view,/x-on:click="closeInspector\(\)"/);
     assert.doesNotMatch(view,/toggleInspectorNode\(\)|deleteInspectorNode\(\)|heroicon-o-power|heroicon-o-trash/);
     assert.match(view,/class="workflow-settings-actions" role="toolbar"/);
     assert.doesNotMatch(view,/<header|data-inspector-icon|workflow-inspector__header/);
+});
+
+test('the inspector copy control targets its open node and owning canvas', () => {
+    const {panel,events} = fixture();
+    panel.opened = true;
+    panel.currentId = panel.anchorId = 'action:a';
+    panel.copyInspectorNode();
+    const event = events.find(event => event.type === 'workflow-node-copy');
+    assert.equal(event.detail.componentId, 'flow');
+    assert.equal(event.detail.nodeId, 'action:a');
+    events.length = 0;
+    panel.anchorId = 'action:other';
+    panel.copyInspectorNode();
+    assert.equal(events.length, 0);
 });
 
 test('inspector deletion removes actions and starts without validating or saving their form', async () => {

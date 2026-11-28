@@ -148,6 +148,43 @@ test('copy is not an edit and keeps the complete document byte-for-byte unchange
     draft.renameWorkflowNode('a', 'Ожидание');
     assert.deepEqual(wire.trigger.config, []);
 });
+test('a single clipboard node can be pasted into independent canvases without copying connections or credentials', () => {
+    const source = fixture();
+    const destination = fixture();
+    const config = source.wire.workflowActions[0].config.true_actions[0].config;
+    config.credential_id = 123;
+    config.bot_token = 'local-token';
+    config.headers = '{"Authorization":"private header"}';
+    const before = source.draft.definition();
+    const text = source.draft.exportClipboard(['action:a'], {'action:a':{x:10,y:20}});
+    assert.doesNotMatch(text, /credential_id|local-token|private header/);
+    assert.deepEqual(source.draft.definition(), before);
+    for (const canvas of [destination.draft, source.draft]) {
+        const clipboard = canvas.readClipboard(text);
+        assert.deepEqual(clipboard.connections, []);
+        assert.deepEqual(clipboard.positions, {'action:a':{x:10,y:20}});
+        const map = canvas.pasteClipboard(clipboard);
+        const original = canvas.wire.workflowActions[0].config.true_actions[0];
+        const pasted = canvas.wire.workflowActions.at(-1);
+        assert.equal(original.id, 'a');
+        assert.equal(pasted.id, map['action:a'].slice(7));
+        assert.notEqual(pasted.id, 'a');
+        assert.equal(pasted.config.seconds, 1);
+        assert.equal(pasted.config.vendor_key, 'keep');
+        assert.equal(pasted.config.headers, '{}');
+        assert.equal(canvas.wire.definition.connections.some(edge => edge.targetId === map['action:a']), false);
+    }
+});
+test('group clipboard keeps internal connections and rejects malformed or unavailable nodes', () => {
+    const {draft} = fixture();
+    const text = draft.exportClipboard(['action:a','action:b'], {});
+    const clipboard = draft.readClipboard(text);
+    const map = draft.pasteClipboard(clipboard);
+    assert.ok(draft.wire.definition.connections.some(edge => edge.sourceId === map['action:a'] && edge.targetId === map['action:b']));
+    assert.equal(draft.readClipboard('обычный текст'), null);
+    assert.throws(() => draft.readClipboard(text.slice(0,-1)), /некорректные/);
+    assert.throws(() => draft.readClipboard(text.replace('workflow_delay', 'unknown_action')), /недоступна/);
+});
 test('uncontrolled cycles are rejected locally without losing the valid graph', () => {
     const {draft, wire} = fixture();
     draft.connectWorkflowNodes('action:b', 'output', draft.selectActionType('workflow_delay'));

@@ -101,7 +101,7 @@ test('an unnamed new workflow can cancel without inventing a stored title', () =
 
 test('outside clicks commit before the canvas prevents blur, and submit flushes before Livewire', () => {
     const view = readFileSync(new URL('../../resources/views/vendor/filament-workflows/components/workflow-builder.blade.php', import.meta.url), 'utf8');
-    const title = view.slice(view.indexOf('<div class="workflow-identity-inline"'), view.indexOf('<details class="workflow-identity-popover"'));
+    const title = view.slice(view.indexOf('<div class="workflow-identity-inline"'), view.indexOf('<div class="workflow-workbench__quick-actions"'));
     assert.match(title, /x-data="workflowInlineWorkflowName\(\)"/);
     assert.match(title, /x-on:pointerdown\.outside\.capture="commitRename\(\)"/);
     assert.match(title, /x-on:submit\.window\.capture="if \(\$event.target.contains\(\$el\)\) finishBeforeSave\(\$event\)"/);

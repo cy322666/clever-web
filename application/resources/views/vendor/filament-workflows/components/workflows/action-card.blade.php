@@ -124,6 +124,10 @@
             >
                 <x-filament::icon icon="heroicon-o-power" class="h-4 w-4"/>
             </button>
+            <button type="button" x-on:click.stop="copyCanvasNode('action:' + @js($actionId))"
+                aria-label="Скопировать ноду: {{ $actionName }}" x-bind:aria-label="'Скопировать ноду: ' + nodeName" title="Скопировать ноду">
+                <x-filament::icon icon="heroicon-o-document-duplicate" class="h-4 w-4"/>
+            </button>
             <button type="button" x-on:click.stop="removeCanvasAction(@js($actionId))"
                 aria-label="Удалить ноду: {{ $actionName }}" x-bind:aria-label="'Удалить ноду: ' + nodeName" title="Удалить ноду">
                 <x-filament::icon icon="heroicon-o-trash" class="h-4 w-4"/>

@@ -27,6 +27,9 @@
                     <button type="button" x-on:click="menu = false; $refs.testButton.focus(); runInspectorTest(true)">Реальный тест…</button>
                 </div>
             </div>
+            <button type="button" class="workflow-inspector__action" x-on:click="copyInspectorNode()" aria-label="Скопировать ноду" title="Скопировать ноду">
+                <x-filament::icon icon="heroicon-o-document-duplicate" class="h-4 w-4"/>
+            </button>
             <button type="button" class="workflow-inspector__action workflow-inspector__apply" x-on:click="closeInspector()" aria-label="Применить" title="Применить">
                 <x-filament::icon icon="heroicon-o-check" class="h-4 w-4"/>
             </button>

@@ -3,7 +3,7 @@
         <pattern x-bind:id="$id('workflow-grid')" patternUnits="userSpaceOnUse"
             x-bind:width="gridSpacing" x-bind:height="gridSpacing"
             x-bind:pattern-transform.camel="gridTransform()">
-            <circle x-bind:cx="gridSpacing / 2" x-bind:cy="gridSpacing / 2" r="1.1"/>
+            <rect x-bind:x="gridSpacing / 2 - 1" x-bind:y="gridSpacing / 2 - 1" width="2" height="2" fill-opacity="0.8"/>
         </pattern>
     </defs>
     <rect width="100%" height="100%" x-bind:fill="`url(#${$id('workflow-grid')})`" x-bind:opacity="gridOpacity()"/>

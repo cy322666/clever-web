@@ -68,6 +68,7 @@
                 x-bind:aria-label="(canvasTrigger(@js($nodeId))?.disabled ? 'Включить' : 'Выключить') + ' ноду: ' + nodeName"
                 x-bind:title="(canvasTrigger(@js($nodeId))?.disabled ? 'Включить' : 'Выключить') + ' ноду'"
                 x-bind:aria-pressed="!!canvasTrigger(@js($nodeId))?.disabled"><x-filament::icon icon="heroicon-o-power" class="h-4 w-4"/></button>
+            <button type="button" x-on:click.stop="copyCanvasNode(@js($nodeId))" aria-label="Скопировать запуск" title="Скопировать запуск"><x-filament::icon icon="heroicon-o-document-duplicate" class="h-4 w-4"/></button>
             <button type="button" x-on:click.stop="workflowEditorCall($wire, 'removeTriggerNode', @js($nodeId))" aria-label="Удалить запуск" title="Удалить запуск"><x-filament::icon icon="heroicon-o-trash" class="h-4 w-4"/></button>
         </div>
     @endunless
