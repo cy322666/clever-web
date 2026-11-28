@@ -33,6 +33,7 @@
 .workflow-debug-data { padding: 18px; display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; gap: 10px; }
 .workflow-debug-records { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .workflow-debug-records button { padding: 5px; min-height: 28px; }
+.workflow-debug-records select { width: auto; max-width: 100%; padding-block: 4px; }
 .workflow-debug-error--inline { display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 6px; background: #fff0ef; font-weight: 500; font-size: 13px; flex-shrink: 0; }
 .workflow-debug-error--inline svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .dark .workflow-debug-error--inline { background: #482f31; }
@@ -42,6 +43,7 @@
 .workflow-debug-side .workflow-json-tree .workflow-input-json { padding: 0; font: 12px/22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: normal; }
 .workflow-debug-side .workflow-input-json__line { min-height: 22px; position: relative; width: max-content; min-width: 100%; white-space: normal; }
 .workflow-debug-side button.workflow-input-json__value { min-height: 22px; border: 0; border-radius: 2px; padding: 0; font: inherit; display: inline; white-space: pre; text-align: left; }
+.workflow-debug-side .workflow-input-json__literal { white-space: pre; }
 .workflow-debug-side button.workflow-debug-copy { position: absolute; right: 10px; top: 10px; z-index: 1; background: var(--debug-bg); border-color: transparent; padding: 5px; min-height: 28px; color: var(--debug-muted); }
 .workflow-debug-start { padding: 4px 18px 18px; }
 .workflow-debug-start p, .workflow-debug-empty p { color: var(--debug-muted); margin: 8px 0 16px; }
@@ -70,3 +72,6 @@
     .workflow-node-editor[data-workflow-debug-open=true] .workflow-canvas-controls { display: flex; flex-direction: row; gap: 6px; top: 12px; right: 12px; }
     .workflow-node-editor[data-workflow-debug-open=true] .workflow-canvas-note { top: 12px; left: 12px; right: auto; }
 }
+
+.workflow-debug-history--toolbar { padding: 0; background: transparent; flex: 0 0 auto; }
+.workflow-debug-history--toolbar .workflow-debug-history__menu { width: min(370px, calc(100vw - 80px)); }

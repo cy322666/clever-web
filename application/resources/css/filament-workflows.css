@@ -6293,8 +6293,14 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
 .dark .workflow-workbench__main > .workflow-node-editor,
 .dark .workflow-node-library,
 .dark .workflow-history-page__layout { border-color: var(--workflow-dark-line); }
+.workflow-node-editor__viewport--editable {
+    background-color: #f1f2f4;
+}
 .dark .workflow-node-editor__viewport {
     background-color: var(--workflow-dark-canvas);
+}
+.dark .workflow-node-editor__viewport--editable {
+    background-color: #141516;
 }
 .dark :is(.workflow-node-library, .workflow-node-library__panel, .workflow-node-library__search-wrap, .workflow-history-sidebar) {
     background: var(--workflow-dark-panel);

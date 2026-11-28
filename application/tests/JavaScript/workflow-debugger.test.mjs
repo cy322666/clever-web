@@ -138,13 +138,19 @@ test('the debugger hides Input in history and keeps a compact history dropdown',
     assert.doesNotMatch(view,/@include\('filament.workflow-builder.workflow-debug-(trail|toolbar)/);
     assert.doesNotMatch(css,/workflow-debug-toolbar/);
     const panel=readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-debugger.blade.php',import.meta.url),'utf8');
-    assert.match(panel,/<details x-ref="debugHistory"/);
+    const history=readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-history-picker.blade.php',import.meta.url),'utf8');
+    assert.match(history,/<details x-ref="debugHistory"/);
+    assert.match(view,/workflow-debug-history--toolbar[^>]*>\s*@include\('filament\.workflow-builder\.workflow-history-picker'\)/);
+    assert.match(panel,/<header class="workflow-debug-history">\s*@include\('filament\.workflow-builder\.workflow-history-picker'\)/);
     assert.match(panel,/\['settings' => 'Настройки', 'input' => 'Вход', 'output' => 'Выход'\]/);
     assert.match(panel,/@if\(\$tab === 'input'\) x-show="!debugHistoryView\(\)" x-cloak @endif/);
     assert.equal([...panel.matchAll(/x-show="!debugHistoryView\(\)" x-cloak x-on:click="moveDebugNode\(-?1\)"/g)].length, 2);
     assert.equal([...panel.matchAll(/<button type="button" aria-label="[^"]+" x-on:click="moveDebugOccurrence\(-?1\)"/g)].length, 2);
     assert.match(panel,/'framed' => true/);
-    assert.doesNotMatch(panel,/summary'|Детали запроса|Технические события|Повторить|Таблица|Открыть настройки ноды|<select/);
+    assert.match(panel, /x-show="!debugHistoryView\(\)" x-cloak>\s*<button type="button" aria-label="Предыдущая запись"/);
+    assert.match(panel, /x-show="debugHistoryView\(\) && debugOccurrences\(\).length > 1" x-cloak>\s*<select aria-label="Запись выполнения"/);
+    assert.match(panel, /'copyWhen' => \$isReadOnly \? 'false' : '!debugHistoryView\(\)'/);
+    assert.doesNotMatch(panel,/summary'|Детали запроса|Технические события|Повторить|Таблица|Открыть настройки ноды/);
 });
 
 test('arrow keys skip Input in history and reach it in a live run', () => {
@@ -176,7 +182,7 @@ test('history is fetched once on demand, search and record navigation stay local
     const writes=[];
     panel.$wire.$set=(key,value,live)=>writes.push({key,value,live});
     panel.$wire.debugState.results=[{id:'a',display_output:0},{id:'a',display_output:false}];
-    panel.selectDebugNode('a');panel.moveDebugOccurrence(-1);
+    panel.selectDebugNode('a');panel.selectDebugResult('0');
     assert.equal(panel.debugOccurrencePosition(),0);
     assert.equal(writes.at(-1).value,0);assert.equal(writes.at(-1).live,false);
     assert.equal(calls,2);

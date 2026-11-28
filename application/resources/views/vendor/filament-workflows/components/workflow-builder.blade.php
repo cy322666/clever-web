@@ -64,6 +64,9 @@
                 <div class="workflow-workbench__identity">
                     <a href="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}" class="workflow-workbench__quick-action" aria-label="Сценарии" title="К списку сценариев"><x-filament::icon icon="heroicon-o-arrow-left" class="h-5 w-5"/></a>
                     @if($isReadOnly)
+                        <div class="workflow-debug-history workflow-debug-history--toolbar workflow-debug-ui">
+                            @include('filament.workflow-builder.workflow-history-picker')
+                        </div>
                         <h1 class="workflow-workbench__identity-title">{{ $workflowTitle }}</h1>
                     @else
                     <div class="workflow-identity-inline" x-data="workflowInlineWorkflowName()" x-id="['workflow-name-error']"
@@ -189,7 +192,10 @@
                     'is-selecting': selectionBox !== null,
                     'has-free-node-layout': true,
                 }"
-                class="workflow-node-editor__viewport"
+                @class([
+                    'workflow-node-editor__viewport',
+                    'workflow-node-editor__viewport--editable' => !$isReadOnly,
+                ])
             >
                 @include('filament.workflow-builder.workflow-canvas-grid', ['gridCrosses' => $isReadOnly])
                 <div class="workflow-selection-box" x-show="selectionBox" x-bind:style="selectionStyle()" x-cloak></div>
