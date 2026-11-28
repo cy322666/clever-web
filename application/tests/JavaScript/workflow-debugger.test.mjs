@@ -3,18 +3,29 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-function fixture() {
+function fixture(settings) {
     const events = [], window = {addEventListener() {}, dispatchEvent: event => events.push(event)};
     runInNewContext(readFileSync(new URL('../../resources/js/workflows.js', import.meta.url), 'utf8'), {
         window, document: {addEventListener() {}, querySelector: () => null},
         CustomEvent: class {constructor(type, props) {this.type = type; Object.assign(this, props);}},
     });
-    const panel = window.workflowDebugPanel();
+    const panel = window.workflowDebugPanel(settings);
     panel.$wire = {$id:'flow',debugOpen:true,debugState:{status:'ready',results:[],next_id:'a'},workflowActions:[{id:'a',name:'Проверка'},{id:'loop',name:'Каждый заказ'}]};
     panel.$watch = () => {};
     panel.initDebugPanel();
     return {panel, events};
 }
+
+test('historical settings are view data and never mount the editor', () => {
+    const {panel, events} = fixture({a: {limit: 50}});
+    panel.$wire.debugState.status = 'historical';
+    panel.selectDebugNode('a');
+    panel.setDebugTab('settings');
+    assert.equal(panel.debugHistoricalSettings().limit, 50);
+    assert.equal(panel.debugSettingsAvailable(), false);
+    assert.ok(events.some(event => event.type === 'workflow-debug-settings' && !event.detail.open));
+    assert.ok(!events.some(event => event.type === 'workflow-debug-settings' && event.detail.open));
+});
 
 test('old executions without saved settings expose data without opening an editable form', () => {
     const {panel, events} = fixture();
@@ -119,7 +130,7 @@ test('settings mount the existing form inside the debug tab without closing hist
     assert.equal(panel.debugResults().length,1);
 });
 
-test('the debugger has three tabs, a compact history dropdown and no bottom trail', () => {
+test('the debugger hides Input in history and keeps a compact history dropdown', () => {
     const css=readFileSync(new URL('../../resources/css/workflow-debugger.css',import.meta.url),'utf8');
     assert.match(css,/\.workflow-debug-ui\[hidden\] \{ display: none !important;/);
     assert.match(css,/\.workflow-inspector\[data-debug-embedded\]/);
@@ -129,8 +140,29 @@ test('the debugger has three tabs, a compact history dropdown and no bottom trai
     const panel=readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-debugger.blade.php',import.meta.url),'utf8');
     assert.match(panel,/<details x-ref="debugHistory"/);
     assert.match(panel,/\['settings' => 'Настройки', 'input' => 'Вход', 'output' => 'Выход'\]/);
+    assert.match(panel,/@if\(\$tab === 'input'\) x-show="!debugHistoryView\(\)" x-cloak @endif/);
+    assert.equal([...panel.matchAll(/x-show="!debugHistoryView\(\)" x-cloak x-on:click="moveDebugNode\(-?1\)"/g)].length, 2);
+    assert.equal([...panel.matchAll(/<button type="button" aria-label="[^"]+" x-on:click="moveDebugOccurrence\(-?1\)"/g)].length, 2);
     assert.match(panel,/'framed' => true/);
     assert.doesNotMatch(panel,/summary'|Детали запроса|Технические события|Повторить|Таблица|Открыть настройки ноды|<select/);
+});
+
+test('arrow keys skip Input in history and reach it in a live run', () => {
+    const {panel} = fixture();
+    panel.$el = {querySelector: () => null};
+    panel.$nextTick = callback => callback();
+    panel.setDebugTab('settings');
+    panel.nextDebugTab(1);
+    assert.equal(panel.debugTab, 'input');
+    panel.$wire.debugState.status = 'historical';
+    panel.syncDebugTabs();
+    assert.equal(panel.debugTab, 'output');
+    panel.nextDebugTab(1);
+    assert.equal(panel.debugTab, 'settings');
+    panel.nextDebugTab(1);
+    assert.equal(panel.debugTab, 'output');
+    panel.setDebugTab('input');
+    assert.equal(panel.debugTab, 'output');
 });
 
 test('history is fetched once on demand, search and record navigation stay local', async () => {
@@ -154,11 +186,13 @@ test('switching history keeps the browser draft, mounted settings and selection'
     const {panel}=fixture();
     const draft={trigger:{type:'manual'},description:'Unsaved edits'}, form={data:{text:'Unsaved settings'}};
     panel.$wire.definition=draft;panel.$wire.mountedActions=[form];
+    panel.setDebugTab('input');
     panel.selectDebugNode('a');panel.$refs={debugHistory:{open:true}};
     panel.$wire.inspectWorkflowDebugRun=async id=>{assert.equal(id,41);panel.$wire.debugState={status:'historical',run_id:id,results:[{id:'a',display_output:{id:41}}]};return true;};
     await panel.inspectDebugRun(41);
     assert.equal(panel.$wire.definition,draft);assert.equal(panel.$wire.mountedActions[0],form);
     assert.equal(panel.selectedDebugId,'a');assert.equal(panel.debugOutputValue().id,41);
+    assert.equal(panel.debugTab,'output');
     assert.equal(panel.$refs.debugHistory.open,false);assert.equal(panel.debugHistoryLabel(),'История · #41');
 });
 

@@ -5,7 +5,7 @@ namespace App\Services\Workflows;
 use App\Models\Workflows\WorkflowRun;
 use Illuminate\Database\Eloquent\Builder;
 
-/** Loads a historical execution for inspection and optional restoration into its workflow. */
+/** Loads a historical execution and the context recorded for its steps. */
 final class WorkflowRunReplay
 {
     /** Rebuild the data before a recorded pass; never reuse a later loop item. */

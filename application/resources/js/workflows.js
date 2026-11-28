@@ -813,7 +813,7 @@ window.workflowWorkbench = () => ({
 
 const workflowCanvasMorphLayouts = new WeakMap();
 
-window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', initialLayout = null, initialEdgeRoutes = null, initialCoordinates = null, initialAreas = null) => ({
+window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', initialLayout = null, initialEdgeRoutes = null, initialCoordinates = null, initialAreas = null, readOnly = false) => ({
     // The routed editor and replay views share canvas geometry.
     clientWire: null,
     get editorWire() { return this.clientWire || window.workflowDraftFor?.(this.$wire)?.adapter || this.$wire; },
@@ -822,6 +822,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
     initialEdgeRoutes,
     initialCoordinates,
     initialAreas,
+    readOnly,
     areaDrag: null,
     positions: {},
     edgeRoutes: {},
@@ -1695,6 +1696,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
     },
 
     saveNodeLayout() {
+        if (this.readOnly) return;
         // Defer the network request, not the state update, so an immediate Save
         // includes the final drag position and the dirty indicator updates now.
         this.edgeRoutes = this.normalizeEdgeRoutes(this.edgeRoutes);
@@ -2113,6 +2115,11 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         const target = event.target instanceof Element ? event.target : null;
         const card = target?.closest('[data-workflow-node-card]');
         const node = card?.closest('[data-workflow-node-id]');
+
+        if (this.readOnly) {
+            if (!node) this.startCanvasPan(event);
+            return;
+        }
 
         if (node && this.$refs.stage?.contains(node)) {
             if ((event.shiftKey || event.ctrlKey || event.metaKey) && event.button === 0 && !target.closest('button, input, a')) {
@@ -2826,7 +2833,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             path.dataset.workflowEdgePort = port;
             if (active !== undefined) path.dataset.workflowEdgeActive = active;
             if (preview) path.classList.add('workflow-node-edge--preview');
-            if (edge && active === undefined) {
+            if (!this.readOnly && edge && active === undefined) {
                 const hit = document.createElementNS(namespace, 'path');
                 hit.setAttribute('d', pixelD);
                 hit.setAttribute('class', 'workflow-node-edge-hit');
@@ -2869,7 +2876,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
     },
 });
 
-window.workflowDebugPanel = () => ({
+window.workflowDebugPanel = (historicalSettings = {}) => ({
     selectedIndex: -1, selectedDebugId: null, playing: false, busy: false,
     debugTab: 'output', debugError: '', debugRequestName: null, followDebug: true,
     historyOptions: null, historyQuery: '', historyLoading: false, historyError: '',
@@ -2879,6 +2886,7 @@ window.workflowDebugPanel = () => ({
             if (!open) this.playing = false;
             this.publishDebugInspection(); this.syncDebugSettings();
         });
+        this.$watch('$wire.debugState.status', () => { this.syncDebugTabs(); this.syncDebugSettings(); });
     },
     destroy() { this.playing = false; },
     debugResults() {
@@ -2960,18 +2968,24 @@ window.workflowDebugPanel = () => ({
     debugOccurrencePosition() { return this.debugOccurrences().findIndex(result => result.index === this.selectedIndex); },
     canMoveDebugNode(direction) { const index = this.debugNodes().findIndex(node => node.id === this.selectedDebugId) + direction; return index >= 0 && index < this.debugNodes().length; },
     moveDebugNode(direction) { if (this.canMoveDebugNode(direction)) this.selectDebugNode(this.debugNodes()[this.debugNodes().findIndex(node => node.id === this.selectedDebugId) + direction].id); },
-    setDebugTab(tab) { this.debugTab = tab; this.syncDebugSettings(); },
+    debugHistoryView() { return this.$wire.debugState.status === 'historical' || this.$wire.replayRecordedOnly === true; },
+    debugTabs() { return this.debugHistoryView() ? ['settings', 'output'] : ['settings', 'input', 'output']; },
+    syncDebugTabs() {
+        if (!this.debugTabs().includes(this.debugTab)) this.setDebugTab('output');
+    },
+    setDebugTab(tab) { this.debugTab = this.debugTabs().includes(tab) ? tab : 'output'; this.syncDebugSettings(); },
     nextDebugTab(direction) {
-        const tabs = ['settings', 'input', 'output'];
+        const tabs = this.debugTabs();
         this.setDebugTab(tabs[(tabs.indexOf(this.debugTab) + direction + tabs.length) % tabs.length]);
         this.$nextTick(() => this.$el.querySelector('.workflow-debug-tabs [aria-selected=true]')?.focus());
     },
     debugSettingsAvailable() {
-        if (this.$wire.replayRecordedOnly) return false;
+        if (this.debugHistoryView()) return false;
         const wire = window.workflowEditorWire(this.$wire);
         return this.debugSelectedTrigger() ? ['schedule', 'generic-webhook'].includes(this.selectedDebugId === 'trigger' ? wire.trigger?.type : wire.definition?.additional_triggers?.find(node => node.id === this.selectedDebugId)?.type)
             : Boolean(this.selectedDebugId && this.debugNodes().some(node => node.id === this.selectedDebugId && !node.historical));
     },
+    debugHistoricalSettings() { return historicalSettings[this.selectedDebugId] ?? {}; },
     syncDebugSettings() {
         const open = Boolean(this.$wire.debugOpen && this.debugTab === 'settings' && this.debugSettingsAvailable());
         const detail = {componentId:this.$wire.$id, open, nodeId:this.debugSelectedTrigger() ? this.selectedDebugId : 'action:' + this.selectedDebugId, name:this.debugNodeName(this.selectedDebugId), slotId:'workflow-debug-settings-' + this.$wire.$id};
@@ -2991,6 +3005,7 @@ window.workflowDebugPanel = () => ({
         if (this.busy || this.playing) return;
         const selected = this.selectedDebugId;
         if (await this.debugRequest('inspectWorkflowDebugRun', Number(id)) === false) return;
+        this.syncDebugTabs();
         this.$refs.debugHistory.open = false;
         this.selectDebugNode(this.debugNodes().some(node => node.id === selected) ? selected : this.debugResults().at(-1)?.id || this.$wire.debugState.start_node_id || 'trigger');
     },

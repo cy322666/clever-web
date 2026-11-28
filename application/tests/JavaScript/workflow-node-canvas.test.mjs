@@ -342,7 +342,7 @@ function gridGeometry(canvas) {
 test('grid marks stay on the same world coordinates through fractional zoom, pan and native scroll', () => {
     const {canvas} = fixture();
     for (const view of ['vendor/filament-workflows/components/workflow-builder', 'filament/workflow-builder/workflow-execution-canvas']) {
-        assert.match(readFileSync(new URL(`../../resources/views/${view}.blade.php`, import.meta.url), 'utf8'), /@include\('filament\.workflow-builder\.workflow-canvas-grid'\)/);
+        assert.match(readFileSync(new URL(`../../resources/views/${view}.blade.php`, import.meta.url), 'utf8'), /@include\('filament\.workflow-builder\.workflow-canvas-grid', \['gridCrosses' => (?:\$isReadOnly|true)\]\)/);
     }
     for (const scale of [0.01, 0.05, 0.249, 0.25, 0.499, 0.5, 0.599, 0.6, 0.601, 0.999, 1, 1.333, 2]) {
         canvas.scale = scale;

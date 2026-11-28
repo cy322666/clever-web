@@ -5,12 +5,17 @@ namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource;
 use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource;
 use App\Models\Workflows\WorkflowRun;
+use App\Services\Workflows\Testing\WorkflowReportSanitizer;
+use App\Services\Workflows\WorkflowGraph;
 use App\Services\Workflows\WorkflowRunReplay;
+use App\Services\Workflows\WorkflowStartNodes;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Locked;
 
 class ReplayWorkflow extends EditWorkflow
 {
+    use GuardsWorkflowReplay;
+
     protected string $view = 'filament.workflow-builder.workflow-replay-page';
 
     #[Locked]
@@ -21,9 +26,6 @@ class ReplayWorkflow extends EditWorkflow
 
     #[Locked]
     public ?string $replayStartedAt = null;
-
-    #[Locked]
-    public array $replayContext = [];
 
     public function mount(int|string|null $run = null): void
     {
@@ -42,9 +44,7 @@ class ReplayWorkflow extends EditWorkflow
         $this->replayRunId = $replay['run_id'];
         $this->replayWorkflowId = $replay['workflow_id'];
         $this->replayStartedAt = $replay['started_at'];
-        $this->replayContext = $replay['context'];
         $this->replayRecordedOnly = $replay['historical_fallback'] ?? false;
-        $this->cacheWorkflowDebugHistory($replay);
         $this->definition = $replay['definition'];
         $this->loadFromDefinition();
         $this->debugInputMode = 'json';
@@ -73,19 +73,17 @@ class ReplayWorkflow extends EditWorkflow
 
     protected function refreshWorkflowRecordForSave(): void
     {
-        abort_if($this->replayRecordedOnly, 409, 'Исходная схема запуска не сохранена. Доступен только просмотр записанных шагов.');
-        parent::refreshWorkflowRecordForSave();
+        abort(403);
     }
 
     protected function refreshWorkflowRecordForRuntime(): void
     {
-        abort_if($this->replayRecordedOnly, 409, 'Исходная схема запуска не сохранена. Доступен только просмотр записанных шагов.');
-        parent::refreshWorkflowRecordForRuntime();
+        abort(403);
     }
 
     public function getTitle(): string
     {
-        return 'Редактор сохранённого запуска';
+        return 'Просмотр сохранённого запуска';
     }
 
     public function getReplayBackUrl(): string
@@ -93,21 +91,29 @@ class ReplayWorkflow extends EditWorkflow
         return WorkflowRunResource::getUrl('index', ['workflow_id' => $this->replayWorkflowId]);
     }
 
-    protected function workflowDebugContext(): array
+    public function getReplayNodeSettings(): array
     {
-        // A node may use the saved inputs; later node plays use the newly produced outputs.
-        return parent::workflowDebugContext()
-            ?: (($this->debugState['status'] ?? null) === 'historical' ? $this->replayContext : []);
-    }
+        if ($this->replayRecordedOnly) return [];
 
-    public function startWorkflowDebug(): bool
-    {
-        $started = parent::startWorkflowDebug();
-        if ($started) {
-            $this->nodeRunResults = [];
-            $this->replayContext = [];
+        $settings = [];
+        foreach (WorkflowStartNodes::all($this->definition) as $id => $start) {
+            $settings[$id] = $start['config'] ?? [];
+        }
+        foreach (WorkflowGraph::nodes($this->definition['actions'] ?? []) as $node) {
+            $action = $node['step'];
+            $settings[$action['id']] = $action['config'] ?? [];
         }
 
-        return $started;
+        return WorkflowReportSanitizer::sanitize($settings);
+    }
+
+    public function inspectWorkflowDebugRun(int $runId): bool
+    {
+        WorkflowRunReplay::ownedRuns((int) Auth::id())
+            ->where('workflow_id', $this->replayWorkflowId)
+            ->findOrFail($runId);
+        $this->redirect(WorkflowResource::getUrl('replay', ['run' => $runId]));
+
+        return true;
     }
 }

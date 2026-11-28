@@ -20,7 +20,8 @@
 
     $isReplay = method_exists($this, 'isWorkflowReplay') && $this->isWorkflowReplay();
     $isRecordedOnly = (bool) ($this->replayRecordedOnly ?? false);
-    $recordedNodes = $isRecordedOnly
+    $isReadOnly = $isReplay || $isRecordedOnly;
+    $recordedNodes = $isReadOnly
         ? array_column(\App\Services\Workflows\WorkflowExecutionGraph::build($this->definition, $this->debugState['results'] ?? [])['nodes'], null, 'id')
         : [];
     $workflowActionItems = collect($this->workflowActions)->values();
@@ -47,13 +48,13 @@
         'workflow-workbench--page' => $pageMode,
     ])
 >
-    @unless($isRecordedOnly)
+    @unless($isReadOnly)
         @include('filament.workflow-builder.workflow-draft-templates')
-    @endunless
     {{-- Keep the poll directive mounted: Filament may update only the node modal.
          The expression sends no request while there is no active preview. --}}
     <span wire:poll.2s="$wire.nodePreviewTaskId && $wire.pollWorkflowNodePreview()" aria-hidden="true"></span>
-    <div class="workflow-workbench__shell" x-data="workflowDebugPanel()" x-init="initDebugPanel()"
+    @endunless
+    <div class="workflow-workbench__shell" x-data="workflowDebugPanel(@if($isReplay) @js($this->getReplayNodeSettings()) @endif)" x-init="initDebugPanel()"
         x-on:workflow-debug-updated.window="$nextTick(() => updateDebugSelection($event.detail.state))"
         x-on:workflow-debug-select.window="selectDebugNode($event.detail.id)"
         x-on:workflow-debug-settings-dismissed.window="if ($event.detail.componentId === $wire.$id && debugTab === 'settings') setDebugTab('output')"
@@ -62,11 +63,14 @@
             <div class="workflow-workbench__toolbar-layout">
                 <div class="workflow-workbench__identity">
                     <a href="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}" class="workflow-workbench__quick-action" aria-label="Сценарии" title="К списку сценариев"><x-filament::icon icon="heroicon-o-arrow-left" class="h-5 w-5"/></a>
+                    @if($isReadOnly)
+                        <h1 class="workflow-workbench__identity-title">{{ $workflowTitle }}</h1>
+                    @else
                     <div class="workflow-identity-inline" x-data="workflowInlineWorkflowName()" x-id="['workflow-name-error']"
                         x-on:pointerdown.outside.capture="commitRename()"
                         x-on:focusout="if (editing && !$el.contains($event.relatedTarget)) commitRename()"
                         x-on:submit.window.capture="if ($event.target.contains($el)) finishBeforeSave($event)">
-                        <h1 class="workflow-workbench__identity-title" x-show="!editing"><button x-ref="title" type="button" @disabled($isRecordedOnly) title="Переименовать поток" x-text="workflowName" x-on:click="startRename()">{{ $workflowTitle }}</button></h1>
+                        <h1 class="workflow-workbench__identity-title" x-show="!editing"><button x-ref="title" type="button" title="Переименовать поток" x-text="workflowName" x-on:click="startRename()">{{ $workflowTitle }}</button></h1>
                         <input x-ref="name" x-model="nameDraft" x-show="editing" x-cloak maxlength="255" aria-label="Название потока"
                             x-bind:aria-invalid="!!renameError" x-bind:aria-describedby="renameError ? $id('workflow-name-error') : null"
                             x-on:input="updateRename($event.target.value)"
@@ -75,10 +79,11 @@
                         <small x-show="renameError" x-cloak x-text="renameError" x-bind:id="$id('workflow-name-error')" role="alert"></small>
                         @error('name')<small>{{ $message }}</small>@enderror
                     </div>
+                    @endif
                 </div>
 
                 <div class="workflow-workbench__quick-actions">
-                    @unless($isRecordedOnly)
+                    @unless($isReadOnly)
                     @if(($this->nodePreviewTaskId ?? null) && empty($this->mountedActions))
                         @include('filament.workflow-builder.workflow-preview-progress', ['progress' => $this->nodePreviewProgress])
                     @endif
@@ -125,6 +130,7 @@
         </div>
 
         <div class="workflow-workbench__main">
+            @unless($isReadOnly)
             <x-filament-workflows::workflows.node-library
                 :triggers="$workflowTriggerOptions"
                 :actions="$workflowActionOptions"
@@ -133,12 +139,13 @@
                 :system-id-groups="$systemIdGroups"
                 :trigger-definition="array_merge($this->definition, ['trigger' => $this->trigger, 'actions' => $this->workflowActions])"
             />
+            @endunless
 
             {{-- Keep Alpine directives stable across Livewire morphs. Replacing x-data
                  runs destroy() and disconnects layout observers on the live canvas. --}}
             <section
                 wire:key="workflow-canvas-{{ $workflowLayoutKey }}"
-                x-data="workflowNodeCanvas(@js($workflowLayoutKey), $wire.definition.canvas_layout ?? null, $wire.definition.canvas_edge_routes ?? null)"
+                x-data="workflowNodeCanvas(@js($workflowLayoutKey), $wire.definition.canvas_layout ?? null, $wire.definition.canvas_edge_routes ?? null, null, null, @js($isReadOnly))"
                 x-init="$nextTick(() => { initializeCanvas(); setExecutionState(debugCanvasState()); if ($wire.debugOpen && selectedDebugId) { selectedNodeIds = [selectedDebugId.startsWith('trigger') ? selectedDebugId : 'action:' + selectedDebugId]; applyNodeSelection(); } }); $watch('selectedDebugId', id => { if ($wire.debugOpen) { selectedNodeIds = id ? [id.startsWith('trigger') ? id : 'action:' + id] : []; applyNodeSelection(); } })"
                 x-on:pointermove.window="moveCanvas($event)"
                 x-on:pointerup.window="stopCanvasInteraction($event)"
@@ -148,6 +155,7 @@
                 x-on:workflow-debug-inspection.window="if ($event.detail.componentId === $wire.$id) setExecutionState($event.detail.state)"
                 x-on:keydown.escape.window="stopCanvasPan(true); stopAreaDrag(true); cancelConnection(); clearNodeSelection()"
                 x-on:blur.window="stopCanvasPan(true)"
+                @unless($isReadOnly)
                 x-on:keydown.window="undoShortcut($event)"
                 x-on:copy.window="copyCanvasSelection($event)"
                 x-on:paste.window="pasteCanvasClipboard($event)"
@@ -162,6 +170,7 @@
                 x-on:workflow-connections-updated.window="scheduleGraphRefresh()"
                 x-on:workflow-node-library-closed.window="pendingDropPosition = null; pendingInsertion = null; pendingTriggerPosition = null"
                 x-on:workflow-export.window="$wire.exportCurrentWorkflow(positions)"
+                @endunless
                 class="workflow-node-editor"
                 x-bind:data-workflow-debug-open="$wire.debugOpen"
             >
@@ -171,8 +180,10 @@
                 x-on:lostpointercapture="stopCanvasPan(true, $event.pointerId)"
                 x-on:wheel="onCanvasWheel($event)"
                 x-on:click.capture="suppressNodeClick($event)"
-                x-on:dblclick="openCanvasPalette($event)"
-                x-on:contextmenu="openCanvasPalette($event)"
+                @unless($isReadOnly)
+                    x-on:dblclick="openCanvasPalette($event)"
+                    x-on:contextmenu="openCanvasPalette($event)"
+                @endunless
                 x-bind:class="{
                     'is-node-dragging': draggingNodeId !== null,
                     'is-selecting': selectionBox !== null,
@@ -180,14 +191,14 @@
                 }"
                 class="workflow-node-editor__viewport"
             >
-                @include('filament.workflow-builder.workflow-canvas-grid')
+                @include('filament.workflow-builder.workflow-canvas-grid', ['gridCrosses' => $isReadOnly])
                 <div class="workflow-selection-box" x-show="selectionBox" x-bind:style="selectionStyle()" x-cloak></div>
                 <div class="workflow-canvas-note" x-data="{ open: false, note: @js($this->definition['description'] ?? '') }" x-on:pointerdown.stop>
                     <button type="button" x-on:click="open = !open" :aria-expanded="open" aria-label="Описание сценария" title="Описание сценария"><x-filament::icon icon="heroicon-o-document-text" class="h-4 w-4"/></button>
-                    <textarea x-show="open" x-cloak x-model="note" @readonly($isRecordedOnly) x-on:change="workflowEditorCall($wire, 'updateWorkflowDescription', note)" maxlength="10000" aria-label="Описание сценария" placeholder="Описание сценария…"></textarea>
+                    <textarea x-show="open" x-cloak x-model="note" @readonly($isReadOnly) @unless($isReadOnly) x-on:change="workflowEditorCall($wire, 'updateWorkflowDescription', note)" @endunless maxlength="10000" aria-label="Описание сценария" placeholder="Описание сценария…"></textarea>
                 </div>
                 <div class="workflow-canvas-controls" x-on:pointerdown.stop>
-                    @unless($isRecordedOnly)
+                    @unless($isReadOnly)
                     <button type="button" class="workflow-canvas-fit workflow-canvas-add-trigger" x-show="Boolean(editorWire.trigger)" x-cloak
                         x-on:click.stop="pendingDropPosition = null; pendingInsertion = null; workflowEditorCall($wire, 'beginTriggerAdd')"
                         aria-label="Добавить способ запуска" title="Добавить способ запуска">
@@ -198,9 +209,9 @@
                     @endunless
                     <button type="button" class="workflow-canvas-fit" x-on:click.stop="fitView()" aria-label="Показать весь сценарий" title="Показать весь сценарий"><x-filament::icon icon="heroicon-o-arrows-pointing-in" class="h-4 w-4"/></button>
                 </div>
-                <div class="workflow-canvas-execution-controls" role="toolbar" aria-label="Запуск и отладка" x-on:pointerdown.stop x-on:click.stop>
-                    <button type="button" class="workflow-canvas-execution-action" data-workflow-reference-toggle x-on:click="window.dispatchEvent(new CustomEvent('workflow-masks-open', { detail: { anchor: {x: $event.currentTarget.getBoundingClientRect().left, y: $event.currentTarget.getBoundingClientRect().top, placement: 'above'} } }))" aria-label="Справочники" title="Справочники и переменные"><x-filament::icon icon="heroicon-o-book-open" class="h-5 w-5"/></button>
-                    @unless($isRecordedOnly)
+                <div class="workflow-canvas-execution-controls" role="toolbar" aria-label="{{ $isReadOnly ? 'Просмотр запуска' : 'Запуск и отладка' }}" x-on:pointerdown.stop x-on:click.stop>
+                    @unless($isReadOnly)
+                    <button type="button" class="workflow-canvas-execution-action" data-workflow-reference-toggle x-on:click="window.dispatchEvent(new CustomEvent('workflow-masks-open'))" aria-label="Справочники" title="Справочники и переменные"><x-filament::icon icon="heroicon-o-book-open" class="h-5 w-5"/></button>
                     <button type="button" class="workflow-canvas-run" x-cloak
                         x-on:pointerdown.stop x-on:click.stop="if (playing) playing = false; else if (!$wire.debugOpen) openDebug(); else if ($wire.debugState.status === 'ready') runDebug(); else startDebug(true)"
                         x-bind:disabled="busy && !playing" x-bind:aria-busy="busy"
@@ -223,16 +234,18 @@
                         @endif
                     @endif
                 </div>
+                @unless($isReadOnly)
                 <div class="workflow-connection-hint" x-show="connecting || connectionError" x-cloak x-on:pointerdown.stop>
                     <span x-text="connectionError || 'Выберите другую ноду'"></span><button type="button" x-show="selectedEdge" x-on:click="removeSelectedEdge()">Удалить связь</button><button type="button" x-on:click="cancelConnection()">Закрыть</button>
                 </div>
+                @endunless
                 <div
                     x-ref="stage"
                     wire:ignore.self
                     x-bind:style="stageStyle()"
                     class="workflow-node-editor__stage"
                 >
-                    @include('filament.workflow-builder.workflow-canvas-areas', ['readOnlyAreas' => $isRecordedOnly])
+                    @include('filament.workflow-builder.workflow-canvas-areas', ['readOnlyAreas' => $isReadOnly])
                     <svg
                         x-ref="edgeLayer"
                         class="workflow-node-edge-layer"
@@ -251,7 +264,7 @@
                             wire:key="workflow-start-{{ $startId }}"
                         >
                             @if($startMetadata)
-                                @if($isRecordedOnly)<div tabindex="0" x-on:click="selectDebugNode(@js($startId))" x-on:keydown.enter="selectDebugNode(@js($startId))">@endif
+                                @if($isReadOnly)<div tabindex="0" x-on:click="openDebug(); selectDebugNode(@js($startId))" x-on:keydown.enter="openDebug(); selectDebugNode(@js($startId))">@endif
                                 <x-filament-workflows::workflows.trigger-card
                                     :node-id="$startId"
                                     :node-name="$start['name'] ?? null"
@@ -259,13 +272,13 @@
                                     :config="$start['config'] ?? []"
                                     :disabled="$start['disabled'] ?? false"
                                     :metadata="$startMetadata"
-                                    :read-only="$isRecordedOnly"
+                                    :read-only="$isReadOnly"
                                 />
-                                @if($isRecordedOnly)</div>@endif
+                                @if($isReadOnly)</div>@endif
                             @endif
                         </div>
                         @endforeach
-                        @if($workflowStarts === [])
+                        @if(!$isReadOnly && $workflowStarts === [])
                         <div class="workflow-node-shell workflow-node-shell--trigger" data-workflow-start-add data-workflow-node-id="trigger">
                             <button
                                 type="button"
@@ -288,17 +301,19 @@
                         @if($workflowActionItems->isNotEmpty())
                                 <x-filament-workflows::workflows.action-list
                                     :actions="$workflowActionItems->all()"
-                                    :read-only="$isRecordedOnly"
-                                    :debug-inspection="$isRecordedOnly"
+                                    :read-only="$isReadOnly"
+                                    :debug-inspection="$isReadOnly"
                                     :execution-nodes="$recordedNodes"
                                 />
                         @endif
                     </main>
 
-                    @if($isRecordedOnly)
+                    @if($isReadOnly)
                         <div x-ref="edgeControls" hidden>
-                            @foreach($this->definition['connections'] ?? [] as $edge)
-                                <span data-workflow-edge-source="{{ $edge['sourceId'] }}" data-workflow-edge-port="{{ $edge['sourcePort'] }}" data-workflow-edge-target="{{ $edge['targetId'] }}" data-workflow-edge-active="true"></span>
+                            @foreach(\App\Services\Workflows\WorkflowCanvasGraph::edges($workflowActionItems->all(), $this->definition['connections'] ?? null, false, array_keys($workflowStarts)) as $edge)
+                                @if(!empty($edge['targetId']))
+                                    <span data-workflow-edge-source="{{ $edge['sourceId'] }}" data-workflow-edge-port="{{ $edge['sourcePort'] }}" data-workflow-edge-target="{{ $edge['targetId'] }}" data-workflow-loop-return="{{ !empty($edge['loopReturn']) ? 'true' : 'false' }}" data-workflow-loop-feedback="{{ !empty($edge['loopFeedback']) ? 'true' : 'false' }}"></span>
+                                @endif
                             @endforeach
                         </div>
                     @elseif(!$isReplay || $this->trigger || $workflowActionItems->isNotEmpty())

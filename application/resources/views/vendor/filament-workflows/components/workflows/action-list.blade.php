@@ -21,7 +21,13 @@
             data-workflow-node-id="{{ $nodeId }}"
             data-workflow-detached="{{ array_key_exists('connections', $this->definition ?? []) && ! collect($this->definition['connections'])->contains('targetId', $nodeId) ? 'true' : 'false' }}"
             wire:key="workflow-sortable-{{ $actionId }}"
-            @if($readOnly) x-on:click.stop="{{ $debugInspection ? 'selectDebugNode' : 'selectNode' }}(@js($debugInspection ? $actionId : $nodeId))" x-on:keydown.enter="{{ $debugInspection ? 'selectDebugNode' : 'selectNode' }}(@js($debugInspection ? $actionId : $nodeId))" @endif
+            @if($readOnly && $debugInspection)
+                x-on:click.stop="openDebug(); selectDebugNode(@js($actionId))"
+                x-on:keydown.enter.prevent="openDebug(); selectDebugNode(@js($actionId))"
+            @elseif($readOnly)
+                x-on:click.stop="selectNode(@js($nodeId))"
+                x-on:keydown.enter.prevent="selectNode(@js($nodeId))"
+            @endif
         >
             <x-filament-workflows::workflows.action-card
                 :action="$action"

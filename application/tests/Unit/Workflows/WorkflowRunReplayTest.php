@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Workflows;
 
+use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\EditWorkflow;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ReplayWorkflow;
 use App\Models\User;
 use App\Models\Workflows\Workflow;
@@ -114,14 +115,14 @@ class WorkflowRunReplayTest extends TestCase
         DB::table('workflow_runs')->where('id', 1)->update(['context_data' => null]);
         $before = DB::table('workflows')->get()->toJson();
         $beforeRuns = DB::table('workflow_runs')->get()->toJson();
-        Livewire::test(ReplayWorkflow::class, ['run' => 1])->call('save')->assertStatus(409);
-        Livewire::test(ReplayWorkflow::class, ['run' => 1])->call('runWorkflowCanvasNode', 'fetch')->assertStatus(409);
+        Livewire::test(ReplayWorkflow::class, ['run' => 1])->call('save')->assertForbidden();
+        Livewire::test(ReplayWorkflow::class, ['run' => 1])->call('runWorkflowCanvasNode', 'fetch')->assertForbidden();
         $this->assertSame($before, DB::table('workflows')->get()->toJson());
         $this->assertSame($beforeRuns, DB::table('workflow_runs')->get()->toJson());
         Http::assertNothingSent();
     }
 
-    public function test_editor_opens_without_executing_or_modifying_the_original(): void
+    public function test_snapshot_opens_as_read_only_with_recorded_outputs_and_settings(): void
     {
         $before = DB::table('workflows')->where('id', 1)->first();
         $page = Livewire::test(ReplayWorkflow::class, ['run' => 1])
@@ -130,66 +131,60 @@ class WorkflowRunReplayTest extends TestCase
             ->assertSet('debugState.start_node_id', 'trigger')
             ->assertSet('debugReal', false)->assertSet('debugSessionId', null)
             ->assertSet('debugInputMode', 'json')->assertSet('nodeRunResults.yes.output.id', 99)
-            ->assertSee('Сохранить')->assertDontSee('Сохранить как новый поток')
-            ->assertDontSee('Рабочий поток не изменяется.')
-            ->assertDontSee('Отдельный черновик.')
+            ->assertSee('Только просмотр.')
+            ->assertSee('data-workflow-grid-mark="cross"', false)
+            ->assertDontSee('x-bind:x="gridSpacing / 2 - 1"', false)
+            ->assertDontSee('aria-label="Сохранить"', false)
+            ->assertDontSee('aria-label="Запустить отладку"', false)
+            ->assertDontSee('aria-label="Добавить ноду"', false)
+            ->assertDontSee('wire:submit="save"', false)
             ->assertDontSee('wire:click="toggleWorkflowActivation"', false)
-            ->call('runEditingWorkflowNode')->assertSet('debugState.status', 'historical')
-            ->call('nextWorkflowDebugStep')->assertReturned(false);
+            ->set('debugSelectedResultIndex', 1)->assertSet('debugSelectedResultIndex', 1);
+        $this->assertSame('Найдено: {{ $node["fetch"].json.count }}', $page->instance()->getReplayNodeSettings()['yes']['text']);
         $this->assertEquals($before, DB::table('workflows')->where('id', 1)->first());
         $this->assertSame(2, Workflow::withoutGlobalScopes()->count());
         Http::assertNothingSent();
     }
 
-    public function test_new_debug_session_does_not_reuse_recorded_outputs(): void
-    {
-        Livewire::test(ReplayWorkflow::class, ['run' => 1])->call('startWorkflowDebug')
-            ->assertReturned(true)->assertSet('debugState.real', false)->assertSet('nodeRunResults', [])
-            ->assertSet('replayContext', [])->assertSet('debugState.results', []);
-        Http::assertNothingSent();
-    }
-
-    public function test_node_play_uses_historical_data_then_new_outputs_without_modifying_saved_history(): void
+    public function test_snapshot_cannot_be_edited_saved_or_executed(): void
     {
         $beforeRuns = DB::table('workflow_runs')->get()->toJson();
         $beforeSteps = DB::table('workflow_run_steps')->get()->toJson();
         $beforeFlows = DB::table('workflows')->get()->toJson();
-        $calls = [];
-        $executor = $this->createMock(\App\Services\Workflows\WorkflowAmoCrmActionExecutor::class);
-        $executor->expects($this->exactly(3))->method('execute')->willReturnCallback(function ($type, $config, $context) use (&$calls): array {
-            $this->assertFalse($context->getVariable('_dry_run'));
-            $this->assertFalse($context->getVariable('_test_mode'));
-            $this->assertNull($context->getWorkflowRunId());
-            $calls[] = [$type, $config];
-            return ['success'=>true, 'output'=>$type === 'amocrm_query_leads' ? ['count'=>2] : ['id'=>100]];
-        });
-        $this->app->instance(\App\Services\Workflows\WorkflowAmoCrmActionExecutor::class, $executor);
-        $page = Livewire::test(ReplayWorkflow::class, ['run'=>1])
-            ->call('runWorkflowCanvasNode', 'yes')->assertHasNoErrors()
-            ->assertSet('nodeRunResults.yes.status', 'completed')->assertSet('nodeRunResults.yes.output.id', 100)
-            ->assertDispatched('workflow-debug-updated', fn ($event, $params) => ($params['state']['preview_node_id'] ?? null) === 'yes')
-            ->call('unmountAction')->call('runWorkflowCanvasNode', 'fetch')->assertHasNoErrors()
-            ->assertSet('nodeRunResults.fetch.output.count', 2)
-            ->call('unmountAction')->call('openWorkflowActionEditor', 'yes')
-            ->set('mountedActions.0.data.target_entity_id', '{{lead.id}}')
-            ->call('runEditingWorkflowNode')->assertHasNoErrors();
-        $this->assertSame('Найдено: 1', $calls[0][1]['text']);
-        $this->assertSame('Найдено: 2', $calls[2][1]['text']);
+        foreach ([
+            ['renameWorkflow', 'Изменённое название'],
+            ['removeWorkflowAction', 'fetch'],
+            ['openWorkflowInspector', 'action:fetch'],
+            ['mountAction', 'importWorkflow'],
+            ['mountAction', 'deleteWorkflow'],
+            ['duplicateCurrentWorkflow'],
+            ['toggleWorkflowActivation'],
+            ['save', false],
+            ['startWorkflowDebug'],
+            ['runWorkflowCanvasNode', 'fetch'],
+            ['runEditingWorkflowNode'],
+        ] as $call) {
+            Livewire::test(ReplayWorkflow::class, ['run' => 1])->call(...$call)->assertForbidden();
+        }
+        Livewire::test(ReplayWorkflow::class, ['run' => 1])->set('definition.description', 'Правка')->assertForbidden();
         $this->assertSame($beforeRuns, DB::table('workflow_runs')->get()->toJson());
         $this->assertSame($beforeSteps, DB::table('workflow_run_steps')->get()->toJson());
         $this->assertSame($beforeFlows, DB::table('workflows')->get()->toJson());
         Http::assertNothingSent();
     }
 
-    public function test_saving_replaces_the_current_workflow_without_creating_a_copy(): void
+    public function test_normal_editor_still_saves_the_current_workflow(): void
     {
-        Livewire::test(ReplayWorkflow::class, ['run' => 1])->call('save', false)->assertHasNoErrors();
+        Livewire::test(EditWorkflow::class, ['record' => 1])
+            ->assertSee('aria-label="Сохранить"', false)
+            ->assertSee('x-bind:x="gridSpacing / 2 - 1"', false)
+            ->assertDontSee('data-workflow-grid-mark="cross"', false)
+            ->call('renameWorkflow', 'Обновлённый поток')
+            ->call('save', false)->assertHasNoErrors();
         $workflow = Workflow::withoutGlobalScopes()->findOrFail(1);
         $this->assertSame(2, Workflow::withoutGlobalScopes()->count());
-        $this->assertSame('Рабочий поток', $workflow->name);
-        $this->assertFalse($workflow->is_active);
-        $this->assertCount(2, $workflow->definition['actions']);
-        $this->assertSame(['x' => 45, 'y' => 92], $workflow->definition['canvas_layout']['trigger']);
+        $this->assertSame('Обновлённый поток', $workflow->name);
+        $this->assertSame([], $workflow->definition['actions']);
         Http::assertNothingSent();
     }
 
@@ -211,10 +206,9 @@ class WorkflowRunReplayTest extends TestCase
         $page = Livewire::test(ReplayWorkflow::class, ['run' => 1]);
         $this->assertSame(3, count($page->get('debugState.results')));
         $this->assertStringEndsWith('/panel/workflow-runs?workflow_id=1', $page->instance()->getReplayBackUrl());
-        $page->call('renameWorkflow', 'Отлаженный поток')->assertSet('data.name', 'Отлаженный поток');
-        $this->assertSame('Рабочий поток', Workflow::findOrFail(1)->name);
-        $page->call('save')->assertHasNoErrors();
-        $this->assertSame('Отлаженный поток', Workflow::findOrFail(1)->name);
+        $page->call('recentDebugRuns')->assertStatus(200);
+        $page->call('inspectWorkflowDebugRun', 1)->assertRedirect(\App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('replay', ['run' => 1]));
+        Livewire::test(ReplayWorkflow::class, ['run' => 1])->call('inspectWorkflowDebugRun', 2)->assertNotFound();
     }
 
     public function test_data_selection_preserves_the_current_definition_unsaved_form_and_saved_history(): void

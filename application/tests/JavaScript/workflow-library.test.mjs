@@ -114,7 +114,7 @@ test('empty start, plus controls, node hover and toolbar have distinct visual fe
     assert.match(builder,/icon="heroicon-o-plus"/);
     assert.match(builder, /data-workflow-start-add/);
     assert.match(builder, /Выбрать событие/);
-    assert.match(builder, /@if\(\$workflowStarts === \[\]\)\s*<div class="workflow-node-shell workflow-node-shell--trigger" data-workflow-start-add/s);
+    assert.match(builder, /@if\(!\$isReadOnly && \$workflowStarts === \[\]\)\s*<div class="workflow-node-shell workflow-node-shell--trigger" data-workflow-start-add/s);
     assert.match(builder, /class="workflow-canvas-fit workflow-canvas-add-trigger"[^>]*x-show="Boolean\(editorWire\.trigger\)"/);
     assert.match(builder, /aria-label="Добавить способ запуска" title="Добавить способ запуска"/);
     assert.doesNotMatch(builder, /<span>Добавить запуск<\/span>/);

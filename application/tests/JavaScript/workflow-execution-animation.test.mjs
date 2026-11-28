@@ -105,7 +105,8 @@ test('run state updates redraw paths once without an animation timer or server r
 test('card execution uses stronger geometry-safe pulse without a spinner and respects reduced motion', () => {
     const status = readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-node-status.blade.php', import.meta.url), 'utf8');
     assert.doesNotMatch(status, /workflow-run-spinner|workflow-node-status--running/);
-    assert.match(status, /workflow-node-status--success/);
+    assert.match(status, /class="sr-only workflow-node-status--success">Выполнено<\/span>/);
+    assert.doesNotMatch(status, /heroicon-o-check/);
     assert.match(status, /workflow-node-status--error/);
     const pulse = readFileSync(new URL('../../resources/css/workflow-inspector.css', import.meta.url), 'utf8');
     assert.match(pulse, /\[data-node-running="true"\]::after\s*\{[^}]*border: 2px solid[^}]*pointer-events: none; animation: workflow-node-pulse 1s/s);
