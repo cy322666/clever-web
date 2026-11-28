@@ -270,16 +270,17 @@ export class WorkflowLocalInspector {
         rows.splice(to,0,rows.splice(from,1)[0]);setPath(this.config,path,rows);
         this.revision++;this.flush();this.rebuild?.();
     }
-    sources() {
-        if (this.sourceCache) return this.sourceCache;
+    sources({previousOnly = false} = {}) {
+        if (!previousOnly && this.sourceCache) return this.sourceCache;
         const actions=flatActions(this.wire.workflowActions), byId=new Map(actions.map(node=>['action:'+node.id,node]));
         const edges=this.wire.definition.connections || [];
+        const editingTrigger = this.id === 'trigger' || this.id?.startsWith('trigger:');
         const ancestors=new Set(), pending=[this.id];
         while(pending.length) {
             const id=pending.pop();
             for(const edge of edges.filter(edge=>edge.targetId===id)) if (!ancestors.has(edge.sourceId) && edge.sourceId!==this.id) {ancestors.add(edge.sourceId);pending.push(edge.sourceId);}
         }
-        if (!edges.length) for (const node of actions) {if('action:'+node.id===this.id) break;ancestors.add('action:'+node.id);}
+        if (!edges.length && !(previousOnly && editingTrigger)) for (const node of actions) {if('action:'+node.id===this.id) break;ancestors.add('action:'+node.id);}
         const recorded=this.wire.debugState?.results || [];
         const index=this.wire.debugSelectedResultIndex;
         const results=new Map((Number.isInteger(index) ? recorded.slice(0,index) : recorded).map(result=>[result.id,result]));
@@ -289,7 +290,7 @@ export class WorkflowLocalInspector {
         const hasDebugInput = this.wire.debugState?.display_trigger_data !== undefined;
         let input=this.wire.debugState?.display_trigger_data;
         if (input===undefined) {try{input=JSON.parse(this.wire.debugInput || '{}');}catch{input={};}}
-        const sourceIds = new Set([trigger]);
+        const sourceIds = new Set(previousOnly && (edges.length || editingTrigger) ? [] : [trigger]);
         for (const id of ancestors) if (id === 'trigger' || id.startsWith('trigger:')) sourceIds.add(id);
         const sources = [...sourceIds].map(id => {
             const start = this.node(id);
@@ -329,10 +330,12 @@ export class WorkflowLocalInspector {
             source.fields=source.fields.map(field=>({...field,expression:field.expression?'{{ $vars'+field.key+' }}':null,available:field.key==='' || known.has(field.key.match(/^\.([A-Za-z][A-Za-z0-9_]*)/)?.[1])}));
             sources.push(source);
         }
-        return this.sourceCache=sources.map(source => {
+        const resolved = sources.map(source => {
             const node=byId.get('action:'+source.id), entity=node && compactPickerEntity(node.type,node.config);
             return entity ? {...source,entity} : source;
         });
+        if (!previousOnly) this.sourceCache = resolved;
+        return resolved;
     }
     triggerReference() {
         return this.id?.startsWith('trigger') ? this.boot.triggerReferences?.[this.node()?.type] : null;
@@ -727,7 +730,7 @@ export function installLocalInspector(panel, boot, root) {
                 const start = preserveText ? input.selectionStart ?? prior.length : 0;
                 const end = preserveText ? input.selectionEnd ?? start : 0;
                 anchor.dispatchEvent(new CustomEvent('workflow-compact-picker-open', {bubbles:true, detail:{
-                    anchor, sources:local.sources(),
+                    anchor, sources:local.sources({previousOnly: true}),
                     collectionOnly:Boolean(this.collectionRulesPath) || (local.type === 'workflow_loop' && path === 'items'),
                     allowStructured:local.type === 'workflow_set_variable' || (local.type === 'http_request' && path === 'body') || ['condition','control-condition'].includes(local.type),
                     target:{label:this.label,path,choices:['target_entity','linked_entity'].includes(path) ? this.options : null,entity:path === 'linked_entity_id' ? linkEntityType(local.value('linked_entity'))

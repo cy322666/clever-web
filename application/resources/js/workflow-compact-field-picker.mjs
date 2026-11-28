@@ -90,6 +90,7 @@ export function compactPickerFields(source, query = '', collectionOnly = false, 
         return [...(allowStructured ? [{...field, label: collectionLabel(source, field), collection: true}] : []), ...paths
             .filter(path => allowStructured || (!['object','array'].includes(field.item_examples?.[path]?.type) && !paths.some(other => other.startsWith(path + '.'))))
             .map(path => ({...field.item_examples?.[path], available:field.available, label: path.split('.').at(-1), key: path, projected: true, entity,
+                collectionPath: field.key ?? field.path ?? '',
                 detail: 'Первый в списке', expression: '{{ ' + base + '.first().' + path + ' }}'}))];
     });
     const fields = candidates.flatMap(field => {
@@ -121,142 +122,153 @@ export function compactPickerFields(source, query = '', collectionOnly = false, 
 export function compactPickerGroups(sources, query = '', options = {}) {
     return [...(sources || [])].reverse().flatMap(source => {
         const fields = compactPickerFields(source, query, Boolean(options.collectionOnly), {...options, forMenu: true});
-        return fields.length ? [{id:source.id, name:source.id === '$vars' ? 'Переменные' : source.name, entity:source.entity,
+        return fields.length || options.includeEmpty ? [{id:source.id, name:source.id === '$vars' ? 'Переменные' : source.name, entity:source.entity,
             available:source.available, fields}] : [];
     });
 }
 
-export function compactPickerPosition(panel, anchor, viewport, size) {
-    const gap = 8;
-    const width = Math.min(size.width, Math.max(0, viewport.width - gap * 2));
-    const height = Math.min(size.height, Math.max(0, viewport.height - gap * 2));
-    const clamp = (value, max) => Math.max(gap, Math.min(value, max - gap));
-    const below = anchor.bottom + gap;
-    const above = anchor.top - height - gap;
-    const aligned = clamp(anchor.right - width, viewport.width - width);
-    if (below + height <= viewport.height - gap) return {left: aligned, top: below};
-    if (above >= gap) return {left: aligned, top: above};
-    const left = panel.left - width - gap;
-    const right = panel.right + gap;
-    if (left >= gap || right + width <= viewport.width - gap) {
-        return {left: left >= gap ? left : right, top: clamp(anchor.top, viewport.height - height)};
-    }
-    return {
-        left: aligned,
-        top: clamp(below <= viewport.height - anchor.top ? below : above, viewport.height - height),
+const technicalKeys = new Set(['headers', 'params', 'query', 'meta', 'metadata', 'debug', 'raw', 'raw_body',
+    'request', 'response', 'status_code', 'statuscode', 'http_status', 'content_type', 'trace']);
+
+function pickerPathSegments(path) {
+    return Array.from(String(path ?? '').matchAll(/(?:^|\.)([^.[\]]+)|\[("(?:\\.|[^"\\])*")\]|\[(\d+)\]/g),
+        ([, name, quoted, index]) => name ?? (quoted ? JSON.parse(quoted) : index));
+}
+
+export function compactPickerTree(fields) {
+    const roots = [], technical = [], branches = new Map(), parents = new Set();
+    const entries = fields.map(field => {
+        const parts = pickerPathSegments(field.key ?? field.path);
+        const path = field.projected ? [...pickerPathSegments(field.collectionPath), null, ...parts] : parts;
+        const top = path[0]?.toLowerCase() ?? '';
+        const isTechnical = technicalKeys.has(top) || top.startsWith('x-') || (!path.length && field.type === 'object');
+        for (let depth = 1; depth < path.length; depth++) parents.add(JSON.stringify([isTechnical, ...path.slice(0, depth)]));
+        return {field, path, isTechnical};
+    });
+    const addBranches = (path, isTechnical) => {
+        let children = isTechnical ? technical : roots;
+        path.forEach((part, index) => {
+            const id = JSON.stringify([isTechnical, ...path.slice(0, index + 1)]);
+            if (!branches.has(id)) {
+                const branch = {id, label: part === null ? 'Первый элемент' : Object.hasOwn(fieldLabels, part) ? fieldLabels[part] : part, children: []};
+                branches.set(id, branch);
+                children.push(branch);
+            }
+            children = branches.get(id).children;
+        });
+        return children;
     };
+    for (const {field, path, isTechnical} of entries) {
+        const wholeGroup = parents.has(JSON.stringify([isTechnical, ...path])) && ['object', 'array'].includes(field.type);
+        const children = addBranches(wholeGroup ? path : path.slice(0, -1), isTechnical);
+        const label = wholeGroup ? (field.type === 'array' ? 'Весь список' : 'Весь объект') : field.label;
+        children.push({id: field.expression, label, field});
+    }
+    if (technical.length) roots.push({id: 'technical', label: 'Технические поля', children: technical, collapsed: true});
+    return roots;
+}
+
+export function compactPickerPosition(anchor, viewport) {
+    const gap = 8;
+    const clamp = (value, max) => Math.max(gap, Math.min(value, max - gap));
+    const width = Math.min(380, Math.max(0, viewport.width - gap * 2));
+    const left = clamp(anchor.right - width, viewport.width - width);
+    const below = clamp(anchor.bottom + gap, viewport.height);
+    const above = clamp(viewport.height - anchor.top + gap, viewport.height);
+    const belowRoom = Math.max(0, viewport.height - below - gap);
+    const aboveRoom = Math.max(0, viewport.height - above - gap);
+    // Choose from the space around the field, not from the number of rows currently shown.
+    return belowRoom >= 220 || belowRoom >= aboveRoom
+        ? {left, width, top: below, maxHeight: Math.min(360, belowRoom)}
+        : {left, width, bottom: above, maxHeight: Math.min(360, aboveRoom)};
 }
 
 export const workflowCompactFieldPicker = () => ({
-    pickerOpen: false, pickerEditExpression: null, pickerSources: [], pickerGroups: [], pickerSourceId: null,
-    pickerBrowsingSources: false, pickerIndex: 0, pickerTarget: {}, pickerAllFields: false,
-    pickerPosition: {left: '8px', top: '8px'},
-    get pickerSource() { return this.pickerGroups.find(group => group.id === this.pickerSourceId); },
-    get pickerFields() {
-        const fields = this.pickerSource?.fields ?? [];
-        return this.pickerAllFields ? fields : fields.slice(0, 3);
+    pickerOpen: false, pickerEditExpression: null, pickerGroups: [], pickerSourceId: null,
+    pickerSelectedId: null, pickerTarget: {}, pickerBranchState: {},
+    pickerPosition: {},
+    get pickerRows() {
+        const rows = [];
+        const walk = (entries, depth = 0) => {
+            for (const item of entries) {
+                const expanded = item.children && (this.pickerBranchState[item.id] ?? !item.collapsed);
+                rows.push({...item, depth, expanded});
+                if (expanded) walk(item.children, depth + 1);
+            }
+        };
+        walk(this.pickerGroups.find(group => group.id === this.pickerSourceId)?.tree ?? []);
+        return rows;
     },
-    get pickerHasMore() { return this.pickerFields.length < (this.pickerSource?.fields.length ?? 0); },
-    get pickerEmptyHint() {
-        const previous = this.pickerSources.filter(source => source.id !== 'trigger' && !String(source.id).startsWith('trigger:') && source.id !== '$vars');
-        if (!previous.length) return 'Сначала добавьте шаг, который получает данные.';
-        return previous.some(source => source.available) ? 'В результате нет подходящих полей. Проверьте предыдущий шаг.'
-            : 'Протестируйте предыдущий шаг, чтобы увидеть его данные.';
-    },
-    togglePickerSources() {
-        if (this.pickerGroups.length < 2) return;
-        this.pickerBrowsingSources = !this.pickerBrowsingSources;
-        this.$nextTick(() => {
-            this.positionCompactPicker();
-            if (this.pickerBrowsingSources) this.$refs.compactPicker?.querySelector('[data-workflow-picker-source][aria-current="true"]')?.focus({preventScroll: true});
-        });
-    },
-    selectPickerSource(id) {
+    get pickerSelectedField() { return this.pickerRows.find(row => row.id === this.pickerSelectedId)?.field; },
+    togglePickerSource(id) {
         if (!this.pickerGroups.some(group => group.id === id)) return;
-        this.pickerSourceId = id;
-        this.pickerBrowsingSources = false;
-        this.pickerIndex = 0;
-        this.pickerAllFields = false;
-        this.$nextTick(() => {
-            this.positionCompactPicker();
-            this.focusPickerField();
-        });
+        this.pickerSourceId = this.pickerSourceId === id ? null : id;
+        this.pickerSelectedId = null;
+        this.pickerBranchState = {};
     },
-    showAllPickerFields() {
-        const firstNewIndex = this.pickerFields.length;
-        this.pickerAllFields = true;
-        this.$nextTick(() => {
-            this.positionCompactPicker();
-            this.focusPickerField(firstNewIndex, false);
-        });
-    },
-    focusPickerField(index = this.pickerIndex, preventScroll = true) {
-        this.$refs.compactPicker?.querySelector('[data-workflow-picker-row="' + index + '"]')?.focus({preventScroll});
-    },
-    selectPickerField(index) {
-        if (!this.pickerFields[index]) return;
-        this.pickerIndex = index;
-        this.$nextTick(() => this.positionCompactPicker());
-    },
-    pickerFieldDescription(item) {
-        if (item.detail || item.preview) return [item.detail, item.preview].filter(Boolean).join(' · ');
-        return item.label.startsWith('ID ') ? 'Номер ' + item.label.slice(3) : '';
+    togglePickerRow(row) {
+        if (row.children) {
+            this.pickerBranchState[row.id] = !row.expanded;
+            if (!this.pickerSelectedField) this.pickerSelectedId = null;
+        } else this.pickerSelectedId = row.id;
     },
     openCompactPicker({anchor, sources, onSelect, onEditExpression, collectionOnly, allowStructured = false, target = {}}) {
-        if (!anchor?.isConnected || typeof onSelect !== 'function') return;
+        if (!anchor?.isConnected || !anchor.getClientRects().length || typeof onSelect !== 'function') return;
         if (this.pickerOpen && this.pickerAnchor === anchor) {
             this.closeCompactPicker(true);
             return;
         }
         this.closeCompactPicker(false);
         this.pickerAnchor = anchor; this.pickerSelect = onSelect; this.pickerEditExpression = onEditExpression;
-        this.pickerTarget = target; this.pickerSources = Array.isArray(sources) ? sources : [];
-        this.pickerIndex = 0; this.pickerAllFields = false; this.pickerBrowsingSources = false;
-        const groups = compactPickerGroups(this.pickerSources, '', {collectionOnly, allowStructured, target});
-        const matching = target.entity ? groups.filter(group => group.entity === target.entity) : [];
-        const preferred = matching.find(group => group.available) || matching[0] || groups.find(group => group.available) || groups[0];
-        this.pickerGroups = groups;
-        this.pickerSourceId = preferred?.id ?? null;
+        this.pickerTarget = target;
+        this.pickerSourceId = null; this.pickerSelectedId = null; this.pickerBranchState = {};
+        this.pickerGroups = compactPickerGroups(Array.isArray(sources) ? sources : [], '', {collectionOnly, allowStructured, target, includeEmpty: true})
+            .map(group => ({...group, tree: compactPickerTree(group.fields)}));
+        this.positionCompactPicker();
         this.pickerOpen = true;
         anchor.setAttribute('aria-expanded', 'true');
         this.$nextTick(() => {
             if (!this.pickerOpen || this.pickerAnchor !== anchor) return;
-            this.positionCompactPicker();
-            if (preferred) this.focusPickerField();
-            else this.$refs.compactPicker?.focus({preventScroll: true});
+            const first = this.$refs.compactPicker?.querySelector('[data-workflow-picker-source]') ?? this.$refs.compactPicker;
+            first?.focus({preventScroll: true});
         });
         const onKey = event => {
             if (event.key !== 'Escape') return;
             event.preventDefault(); event.stopImmediatePropagation();
-            if (this.pickerBrowsingSources) {
-                this.togglePickerSources();
-                this.$refs.pickerSourceToggle?.focus({preventScroll: true});
-            } else this.closeCompactPicker(true);
+            this.closeCompactPicker(true);
         };
         const onPointer = event => {
             if (this.pickerAnchor?.contains(event.target) || this.$refs.compactPicker?.contains(event.target)) return;
             this.closeCompactPicker(false);
         };
         const onMove = () => this.positionCompactPicker();
+        const onScroll = event => {
+            if (event.target instanceof Element && this.$refs.compactPicker?.contains(event.target)) return;
+            onMove();
+        };
         window.addEventListener('keydown', onKey, true); document.addEventListener('pointerdown', onPointer, true);
-        window.addEventListener('resize', onMove); document.addEventListener('scroll', onMove, true);
+        window.addEventListener('resize', onMove); document.addEventListener('scroll', onScroll, true);
         this.pickerCleanup = () => {
             window.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onPointer, true);
-            window.removeEventListener('resize', onMove); document.removeEventListener('scroll', onMove, true);
+            window.removeEventListener('resize', onMove); document.removeEventListener('scroll', onScroll, true);
         };
     },
     positionCompactPicker() {
-        const popup = this.$refs.compactPicker;
         const anchor = this.pickerAnchor;
-        if (!popup || !anchor?.isConnected || !anchor.getClientRects().length) {
+        if (!anchor?.isConnected || !anchor.getClientRects().length) {
             this.closeCompactPicker(false);
             return;
         }
         const triggerRect = anchor.getBoundingClientRect();
-        const panel = anchor.closest('.workflow-inspector')?.getBoundingClientRect() ?? triggerRect;
         const viewport = {width: document.documentElement.clientWidth, height: document.documentElement.clientHeight};
-        const position = compactPickerPosition(panel, triggerRect, viewport, {width: popup.offsetWidth, height: popup.offsetHeight});
-        this.pickerPosition = {left: position.left + 'px', top: position.top + 'px'};
+        const {left, width, top, bottom, maxHeight} = compactPickerPosition(triggerRect, viewport);
+        this.pickerPosition = {
+            left: left + 'px',
+            width: width + 'px',
+            top: top === undefined ? 'auto' : top + 'px',
+            bottom: bottom === undefined ? 'auto' : bottom + 'px',
+            height: maxHeight + 'px',
+        };
     },
     closeCompactPicker(restoreFocus = false) {
         this.pickerCleanup?.();
@@ -267,7 +279,6 @@ export const workflowCompactFieldPicker = () => ({
         this.pickerAnchor = null;
         this.pickerSelect = null;
         this.pickerEditExpression = null;
-        this.pickerSources = [];
         this.pickerGroups = [];
     },
     chooseCompactField(item) {
@@ -288,20 +299,12 @@ export const workflowCompactFieldPicker = () => ({
     compactPickerKey(event) {
         const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         if (!direction) return;
-        const row = event.target.closest('[data-workflow-picker-row]');
-        const source = event.target.closest('[data-workflow-picker-source]');
-        if (!row && !source) return;
+        const current = event.target.closest('[data-workflow-picker-row], [data-workflow-picker-source]');
+        if (!current) return;
         event.preventDefault();
         event.stopPropagation();
-        if (source) {
-            const options = [...this.$refs.compactPicker.querySelectorAll('[data-workflow-picker-source]')];
-            options[(options.indexOf(source) + direction + options.length) % options.length]?.focus();
-        } else {
-            const count = this.pickerFields.length;
-            if (!count) return;
-            this.selectPickerField((Number(row.dataset.workflowPickerRow) + direction + count) % count);
-            this.focusPickerField(this.pickerIndex, false);
-        }
+        const options = [...this.$refs.compactPicker.querySelectorAll('[data-workflow-picker-row], [data-workflow-picker-source]')];
+        options[(options.indexOf(current) + direction + options.length) % options.length]?.focus();
     },
     destroy() { this.closeCompactPicker(false); },
 });

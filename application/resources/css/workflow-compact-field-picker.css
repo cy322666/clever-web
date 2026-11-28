@@ -10,8 +10,7 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    width: min(380px, calc(100vw - 16px));
-    max-height: min(360px, calc(100dvh - 16px));
+    overflow: hidden;
     color: var(--field-picker-text);
     background: var(--field-picker-panel);
     border: 1px solid var(--field-picker-border);
@@ -26,76 +25,73 @@
     --field-picker-accent: #ffa16e;
 }
 .workflow-compact-picker button:focus-visible { outline: 2px solid var(--field-picker-accent); outline-offset: -2px; }
-.workflow-compact-picker__head { flex: 0 0 auto; border-bottom: 1px solid var(--field-picker-border); }
+.workflow-compact-picker__scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 4px 6px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+.workflow-compact-picker__source + .workflow-compact-picker__source { border-top: 1px solid var(--field-picker-border); }
 .workflow-compact-picker__source-toggle,
-.workflow-compact-picker__source-option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 42px;
-    padding: 6px 10px;
-    text-align: start;
-}
-.workflow-compact-picker__source-toggle:disabled { cursor: default; }
-.workflow-compact-picker__source-icon { flex: 0 0 auto; color: var(--field-picker-accent); }
-.workflow-compact-picker__source-prefix { flex: 0 0 auto; color: var(--field-picker-muted); font-size: 12px; }
-.workflow-compact-picker__source-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workflow-compact-picker__source-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.workflow-compact-picker__chevron { flex: 0 0 auto; color: var(--field-picker-muted); }
-.workflow-compact-picker__source-toggle[aria-expanded=true] .workflow-compact-picker__chevron { transform: rotate(180deg); }
-.workflow-compact-picker__source-toggle:disabled .workflow-compact-picker__chevron { visibility: hidden; }
-.workflow-compact-picker__source-check { visibility: hidden; flex: 0 0 auto; color: var(--field-picker-accent); }
-.workflow-compact-picker__source-option[aria-current=true] .workflow-compact-picker__source-check { visibility: visible; }
-.workflow-compact-picker__scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.workflow-compact-picker__fields { padding: 6px 8px; }
-.workflow-compact-picker__field { display: flex; align-items: center; gap: 4px; min-height: 38px; }
-.workflow-compact-picker__field + .workflow-compact-picker__field { border-top: 1px solid var(--field-picker-border); }
-.workflow-compact-picker__field.is-current { background: var(--field-picker-hover); border-radius: 4px; }
 .workflow-compact-picker__field-select {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    min-height: inherit;
-    flex-direction: column;
-    justify-content: center;
-    overflow-wrap: anywhere;
-    padding: 6px 8px;
+    display: grid;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 34px;
+    padding-inline: 6px;
+    border-radius: 3px;
     text-align: start;
 }
-.workflow-compact-picker__field-select small { color: var(--field-picker-muted); font-size: 11px; }
-.workflow-compact-picker__insert {
-    flex: 0 0 auto;
-    min-height: 30px;
-    margin-inline-end: 6px;
-    padding: 3px 10px;
-    border-radius: 4px;
-    background: #f69379;
-    color: #231713;
-    font-size: 12px;
-    font-weight: 650;
+.workflow-compact-picker__source-toggle { grid-template-columns: auto auto minmax(0, 1fr); font-weight: 600; }
+.workflow-compact-picker__field-select {
+    grid-template-columns: 16px minmax(0, 6fr) minmax(0, 4fr);
+    padding-inline-start: calc(14px + var(--picker-depth, 0) * 10px);
 }
-.workflow-compact-picker__insert:hover { background: #ffa992; }
+.workflow-compact-picker__field-select > .workflow-compact-picker__chevron { grid-column: 1; }
+.workflow-compact-picker__field-name { grid-column: 2; }
+.workflow-compact-picker__field-select[aria-expanded] > .workflow-compact-picker__field-name { grid-column: 2 / -1; }
+.workflow-compact-picker__source-icon { color: var(--field-picker-accent); }
+.workflow-compact-picker__chevron { color: var(--field-picker-muted); }
+.workflow-compact-picker [aria-expanded=true] > .workflow-compact-picker__chevron { transform: rotate(90deg); }
+.workflow-compact-picker__source-name,
+.workflow-compact-picker__field-name,
+.workflow-compact-picker__sample { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-compact-picker__sample { grid-column: 3; color: var(--field-picker-muted); font-size: 12px; }
+.workflow-compact-picker__field-select[aria-expanded] { color: var(--field-picker-muted); }
+.workflow-compact-picker__field-select[aria-pressed=true] { box-shadow: inset 2px 0 var(--field-picker-accent); }
+.workflow-compact-picker__source-toggle:hover,
+.workflow-compact-picker__field-select:is(:hover, [aria-pressed=true]) { background: var(--field-picker-hover); }
 .workflow-compact-picker__footer {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    flex: 0 0 auto;
-    min-height: 34px;
+    gap: 6px;
+    flex: 0 0 40px;
+    margin-top: auto;
     padding-inline: 8px;
     border-top: 1px solid var(--field-picker-border);
     color: var(--field-picker-muted);
     font-size: 12px;
 }
 .workflow-compact-picker__footer button { min-height: 30px; padding: 3px 4px; }
-.workflow-compact-picker__edit { margin-inline-start: auto; }
 .workflow-compact-picker__footer button:hover { color: var(--field-picker-text); }
-.workflow-compact-picker__source-toggle:enabled:hover,
-.workflow-compact-picker__source-option:is(:hover, [aria-current=true]),
-.workflow-compact-picker__field-select:hover { background: var(--field-picker-hover); }
-.workflow-compact-picker__empty { display: grid; gap: 4px; padding: 12px; }
-.workflow-compact-picker__empty > strong { font-weight: 500; }
-.workflow-compact-picker__empty > span { color: var(--field-picker-muted); font-size: 12px; }
+.workflow-compact-picker__footer .workflow-compact-picker__insert {
+    margin-inline-start: auto;
+    padding-inline: 10px;
+    border-radius: 4px;
+    background: #f69379;
+    color: #231713;
+    font-weight: 650;
+}
+.workflow-compact-picker__footer .workflow-compact-picker__insert:enabled:hover { background: #ffa992; }
+.workflow-compact-picker__footer .workflow-compact-picker__insert:disabled {
+    background: var(--field-picker-hover);
+    color: var(--field-picker-muted);
+    cursor: default;
+}
+.workflow-compact-picker__empty { padding: 8px 12px; color: var(--field-picker-muted); font-size: 12px; }
 .workflow-compact-field-toggle {
     display: grid;
     flex: 0 0 34px;

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compactPickerFields, compactPickerGroups, compactPickerPosition, workflowCompactFieldPicker} from '../../resources/js/workflow-compact-field-picker.mjs';
+import {compactPickerFields, compactPickerGroups, compactPickerPosition, compactPickerTree, workflowCompactFieldPicker} from '../../resources/js/workflow-compact-field-picker.mjs';
+import {WorkflowLocalInspector, inspectorSource} from '../../resources/js/workflow-local-inspector.mjs';
 
 const source = {
     id: 'contact-find', name: 'Получить контакты',
@@ -27,12 +28,13 @@ test('compact picker keeps collections intact and uses existing first-item synta
     assert.deepEqual(compactPickerFields(array, '', true).map(item => item.expression), ['{{ $("Контакты") }}']);
 });
 
-test('popup aligns under the field and flips above near the bottom edge', () => {
-    const size = {width:295, height:229};
+test('popup stays aligned to the field and uses available height, not the popup content', () => {
     const screen = {width:1280,height:720};
-    assert.deepEqual(compactPickerPosition({left:700,right:1128},{top:470,bottom:504,right:1112},screen,size), {left:817,top:233});
-    assert.deepEqual(compactPickerPosition({left:32,right:460},{top:200,bottom:234,right:444},screen,size), {left:149,top:242});
-    assert.deepEqual(compactPickerPosition({left:8,right:352},{top:520,bottom:554,right:336},{width:360,height:640},size), {left:41,top:283});
+    assert.deepEqual(compactPickerPosition({top:470,bottom:504,right:1112},screen), {left:732,width:380,bottom:258,maxHeight:360});
+    assert.deepEqual(compactPickerPosition({top:200,bottom:234,right:444},screen), {left:64,width:380,top:242,maxHeight:360});
+    // The old layout jumped to the left when "All fields" enlarged the menu here.
+    assert.deepEqual(compactPickerPosition({top:313,bottom:347,right:1112},screen), {left:732,width:380,top:355,maxHeight:357});
+    assert.deepEqual(compactPickerPosition({top:520,bottom:554,right:336},{width:360,height:640}), {left:8,width:344,bottom:128,maxHeight:360});
 });
 
 test('business entity hints give IDs and names meaningful labels without guessing unrelated operations', async () => {
@@ -92,42 +94,63 @@ test('grouped search covers step names, field names and example values and omits
     assert.equal(compactPickerGroups(sources,'неизвестное').length,0);
 });
 
-test('source switcher shows three fields per node, expands and resets on a new source', () => {
-    const picker=workflowCompactFieldPicker();picker.$refs={};picker.$nextTick=callback=>callback();picker.positionCompactPicker=()=>{};
-    picker.pickerSources=[{id:'one',name:'Первый шаг',fields:Array.from({length:9},(_,i)=>({label:'Поле '+i,key:'.value'+i,expression:'one.'+i}))},
-        {id:'two',name:'Второй шаг',fields:[{label:'Телефон',key:'.phone',expression:'two.phone'}]}];
-    picker.pickerGroups=compactPickerGroups(picker.pickerSources);
-    picker.selectPickerSource('one');
-    assert.equal(picker.pickerFields.length,3);
-    assert.equal(picker.pickerHasMore,true);
-    picker.showAllPickerFields();
-    assert.equal(picker.pickerFields.length,9);
-    picker.togglePickerSources();
-    assert.equal(picker.pickerBrowsingSources,true);
-    picker.selectPickerSource('two');
-    assert.equal(picker.pickerBrowsingSources,false);
-    assert.equal(picker.pickerIndex,0);
-    assert.deepEqual(picker.pickerFields.map(field=>field.expression),['two.phone']);
-    picker.selectPickerSource('one');
-    assert.equal(picker.pickerFields.length,3);
+function pickerFixture(sources) {
+    const picker = workflowCompactFieldPicker();
+    picker.pickerGroups = compactPickerGroups(sources, '', {includeEmpty: true})
+        .map(group => ({...group, tree: compactPickerTree(group.fields)}));
+    return picker;
+}
+
+test('all previous nodes start closed; only one opens and switching clears selection and technical expansions', () => {
+    const picker = pickerFixture([
+        inspectorSource('one', 'Первый шаг', {body: {order: 42}, params: {offset: 0}}, true),
+        inspectorSource('two', 'Второй шаг', {phone: '1234'}, true),
+        inspectorSource('empty', 'Пустой шаг', {}, false),
+    ]);
+    assert.equal(picker.pickerGroups.length, 3);
+    assert.equal(picker.pickerSourceId, null);
+    assert.deepEqual(picker.pickerRows, []);
+    picker.togglePickerSource('one');
+    assert.ok(picker.pickerRows.some(row => row.field?.preview === '42'));
+    assert.ok(!picker.pickerRows.some(row => row.label === 'offset'));
+    picker.togglePickerRow(picker.pickerRows.find(row => row.id === 'technical'));
+    picker.togglePickerRow(picker.pickerRows.find(row => row.label === 'offset'));
+    assert.equal(picker.pickerSelectedField.preview, '0');
+    picker.togglePickerSource('two');
+    assert.equal(picker.pickerSourceId, 'two');
+    assert.equal(picker.pickerSelectedField, undefined);
+    assert.deepEqual(picker.pickerRows.map(row => row.label), ['Телефон', 'Технические поля']);
+    assert.equal(picker.pickerRows.at(-1).expanded, false);
+    picker.togglePickerSource('one');
+    assert.ok(!picker.pickerRows.some(row => row.label === 'offset'));
+    picker.togglePickerSource('one');
+    assert.deepEqual(picker.pickerRows, []);
+});
+
+test('field tree retains quoted keys, nested branches and first-item expressions', () => {
+    const source = inspectorSource('api', 'Запрос', {body: {'account[id]': 123, items: [{id: 9}]}}, true);
+    const [body] = compactPickerTree(compactPickerFields(source, '', false, {allowStructured: false}));
+    assert.equal(body.label, 'Ответ');
+    assert.equal(body.children[0].label, 'account[id]');
+    assert.equal(body.children[0].field.preview, '123');
+    const [first] = body.children[1].children;
+    assert.equal(first.label, 'Первый элемент');
+    assert.equal(first.children[0].field.expression, '{{ $("Запрос").body.items.first().id }}');
+    assert.equal(first.children[0].field.preview, '9');
 });
 
 test('choosing a row is a preview; explicit insert submits the unchanged reference', () => {
-    const picker=workflowCompactFieldPicker();
-    picker.$nextTick=callback=>callback();picker.positionCompactPicker=()=>{};
-    picker.pickerGroups=compactPickerGroups([{...source, fields:[
-        ...source.fields, {label:'id', key:'.id', expression:'contact.id'}
-    ]}]);
-    picker.pickerSourceId=source.id;
+    const picker = pickerFixture([source]);
+    picker.$nextTick=callback=>callback();picker.positionCompactPicker=()=>assert.fail('Preview should not reposition the popup');
+    picker.togglePickerSource(source.id);
     const writes=[];
     let focused=false;
     picker.pickerAnchor={isConnected:true, setAttribute(){}, focus(){focused=true;}};
     picker.pickerSelect=item=>writes.push(item.expression);
     picker.pickerOpen=true;
-    picker.selectPickerField(1);
+    picker.togglePickerRow(picker.pickerRows.find(row => row.field?.expression === source.fields[1].expression));
     assert.deepEqual(writes,[]);
-    assert.equal(picker.pickerIndex,1);
-    picker.chooseCompactField(picker.pickerFields[picker.pickerIndex]);
+    picker.chooseCompactField(picker.pickerSelectedField);
     assert.deepEqual(writes,[source.fields[1].expression]);
     assert.equal(picker.pickerOpen,false);
     assert.equal(focused,true);
@@ -165,15 +188,33 @@ test('entity type controls offer compatible type values rather than unrelated ID
     assert.equal(fields[0].preview,'Контакт');
 });
 
-test('empty states distinguish no previous step, an untested step and a tested empty result', async () => {
-    const {workflowCompactFieldPicker,compactPickerGroups}=await import('../../resources/js/workflow-compact-field-picker.mjs');
-    const picker=workflowCompactFieldPicker();picker.pickerSources=[{id:'trigger',available:false,fields:[]}];
-    assert.match(picker.pickerEmptyHint,/добавьте шаг/);
-    picker.pickerSources.push({id:'previous',available:false,fields:[]});
-    assert.match(picker.pickerEmptyHint,/Протестируйте/);
-    picker.pickerSources[1].available=true;
-    assert.match(picker.pickerEmptyHint,/нет подходящих полей/);
+test('nodes with no compatible fields can still appear in the picker', () => {
     const empty={id:'previous',available:true,fields:[{key:'',label:'Результат',type:'null',value:null,expression:'{{ $("Шаг") }}'}]};
     assert.deepEqual(compactPickerGroups([empty],'',{allowStructured:false}),[]);
+    assert.deepEqual(compactPickerGroups([empty],'',{allowStructured:false,includeEmpty:true})[0].fields,[]);
     assert.equal(compactPickerGroups([empty],'',{allowStructured:true})[0].fields[0].preview,'Не заполнено');
+});
+
+test('picker sources exclude the current node, sibling branches, and unrelated triggers', () => {
+    const node = id => ({id, name: id, type: 'manual', config: {}});
+    const local = new WorkflowLocalInspector({
+        trigger: node('trigger'),
+        workflowActions: ['before', 'current', 'other', 'after'].map(node),
+        definition: {
+            additional_triggers: [node('trigger:b')],
+            connections: [
+                {sourceId: 'trigger:b', targetId: 'action:before'},
+                {sourceId: 'action:before', targetId: 'action:current'},
+                {sourceId: 'action:current', targetId: 'action:after'},
+                {sourceId: 'trigger', targetId: 'action:other'},
+            ],
+        },
+    }, {sources: []});
+    local.id = 'action:current';
+    assert.deepEqual(local.sources({previousOnly: true}).map(source => source.id), ['trigger:b', 'before']);
+    local.id = 'trigger';
+    assert.deepEqual(local.sources({previousOnly: true}), []);
+    local.wire.definition.connections = [];
+    local.id = 'trigger:b';
+    assert.deepEqual(local.sources({previousOnly: true}), []);
 });
