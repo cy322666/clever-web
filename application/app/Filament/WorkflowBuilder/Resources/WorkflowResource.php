@@ -608,6 +608,8 @@ class WorkflowResource extends BaseWorkflowResource
             'created_at',
             'updated_at',
             'deleted_at',
+            'runs_count',
+            'queued_runs_count',
             ...static::workflowCopyUniqueColumns($record),
         ])));
     }
