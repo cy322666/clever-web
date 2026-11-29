@@ -140,8 +140,8 @@ test('stage areas match the selected solid panel with an unnumbered title and co
     const css = readFileSync(new URL('../../resources/css/filament-workflows.css', import.meta.url), 'utf8');
     const view = readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-canvas-areas.blade.php', import.meta.url), 'utf8');
     const styles = css.slice(css.indexOf('.workflow-canvas-areas {'), css.indexOf('.workflow-node-edge {'));
-    assert.match(styles, /background: #f1f4f8/);
-    assert.match(styles, /\.dark \.workflow-canvas-area \{[^}]*background: #2b2e35/);
+    assert.match(styles, /background: #f4f4f4/);
+    assert.match(styles, /\.dark \.workflow-canvas-area \{[^}]*background: #2e2e2e/);
     assert.match(styles, /\.workflow-canvas-area__header \{[^}]*border: 0;[^}]*background: transparent/);
     assert.match(styles, /\.workflow-canvas-area__header input \{[^}]*font-size: 16px/);
     assert.match(styles, /\.workflow-canvas-area__header button \{[^}]*opacity: 0/);
@@ -302,7 +302,7 @@ test('canvas uses subtle square grid marks and keeps the ports round', () => {
     const grid = readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-canvas-grid.blade.php',import.meta.url),'utf8');
     assert.doesNotMatch(css,/radial-gradient\(circle/,'Do not reintroduce fractionally rounded CSS background tiles');
     assert.match(css,/\.workflow-canvas-grid\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;/s);
-    assert.match(css,/\.dark \.workflow-canvas-grid\s*\{[^}]*fill:\s*#687181;/s);
+    assert.match(css,/\.dark \.workflow-canvas-grid\s*\{[^}]*fill:\s*#707070;/s);
     assert.match(grid,/aria-hidden="true" focusable="false" x-id="\['workflow-grid'\]" wire:ignore/);
     assert.match(grid,/patternUnits="userSpaceOnUse"/);
     assert.match(grid,/x-bind:width="gridSpacing" x-bind:height="gridSpacing"/);
@@ -314,7 +314,7 @@ test('canvas uses subtle square grid marks and keeps the ports round', () => {
     assert.match(css,/\.workflow-node-port--input::before\s*\{[^}]*width:\s*10px;[^}]*height:\s*10px;[^}]*border-radius:\s*50%;/s);
     assert.match(css,/\.workflow-node-port--input\s*\{[^}]*width:\s*14px !important;[^}]*height:\s*20px !important;/s);
     assert.match(css,/\.workflow-node-port--output\s*\{[^}]*width:\s*14px !important;[^}]*height:\s*20px !important;/s);
-    assert.match(css,/\.dark [^{]+\.workflow-node-port::before\s*\{ border-color: #b4c6d8;[^}]*\}/);
+    assert.match(css,/\.dark [^{]+\.workflow-node-port::before\s*\{ border-color: #c3c3c3;[^}]*\}/);
     assert.match(css,/\[data-connection-source="true"\]\.workflow-node-port--output::before/);
     const buttonRule=css.match(/button\.workflow-node-port\s*\{([^}]+)\}/)?.[1];
     assert.ok(buttonRule);
@@ -466,9 +466,9 @@ test('curve and loop bend handles snap independently without moving endpoints or
 test('connections are crisp without changing node borders or edge hit targets', () => {
     const css = readFileSync(new URL('../../resources/css/filament-workflows.css',import.meta.url),'utf8');
     assert.match(css, /\.workflow-node-edge\s*\{[^}]*stroke-width:\s*1;[^}]*vector-effect:\s*non-scaling-stroke;/s);
-    assert.match(css, /border:\s*1px solid #9da6b3 !important;/);
-    assert.doesNotMatch(css, /border:\s*2px solid #9da6b3/);
-    assert.match(css, /\.workflow-node-card--selected\s*\{\s*outline:\s*1px solid #339dc7/);
+    assert.match(css, /border:\s*1px solid #a5a5a5 !important;/);
+    assert.doesNotMatch(css, /border:\s*2px solid #a5a5a5/);
+    assert.match(css, /\.workflow-node-card--selected\s*\{\s*outline:\s*1px solid #ff4e36/);
     assert.match(css, /\.workflow-node-edge\.is-selected\s*\{\s*stroke-width:\s*2;/);
     assert.match(css, /\.workflow-node-edge-hit\s*\{[^}]*stroke-width:\s*16;[^}]*pointer-events:\s*stroke;/s);
     assert.match(css,/\.workflow-node-edge\s*\{[^}]*shape-rendering:\s*crispEdges;[^}]*filter:\s*none;/s);

@@ -37,7 +37,7 @@ if (str_starts_with($previous, $origin.'/') && !str_contains($previous, '\\')
     <meta name="referrer" content="no-referrer">
     <title>404 · <?= $copy['title'] ?> | Clever</title>
     <?= view('components.favicon')->render() ?>
-    <link rel="stylesheet" href="/fonts/clevercrm/clevercrm-v1.css">
+    <link rel="stylesheet" href="/fonts/clevercrm/clevercrm-brandbook-v2.css">
     <script>
         try {
             const theme = localStorage.getItem('theme');
@@ -48,22 +48,22 @@ if (str_starts_with($previous, $origin.'/') && !str_contains($previous, '\\')
     <style>
         :root {
             color-scheme: light;
-            --page: #f6f4f0;
+            --page: #f7f7f7;
             --surface: #fff;
-            --text: #292524;
-            --muted: #706860;
-            --border: #e8e1d7;
-            --accent: #ff6a00;
-            --glow: #ffead8;
+            --text: #262626;
+            --muted: #4f4f4f;
+            --border: #d9d9d9;
+            --accent: #ff4e36;
+            --glow: #ffe2dd;
         }
         :root[data-theme="dark"] {
             color-scheme: dark;
-            --page: #151413;
-            --surface: #211f1d;
-            --text: #faf7f2;
-            --muted: #b5ada5;
-            --border: #403a34;
-            --glow: #332214;
+            --page: #141414;
+            --surface: #262626;
+            --text: #f7f7f7;
+            --muted: #a3a3a3;
+            --border: #4f4f4f;
+            --glow: #262626;
         }
         * { box-sizing: border-box; }
         body {
@@ -75,7 +75,7 @@ if (str_starts_with($previous, $origin.'/') && !str_contains($previous, '\\')
             padding: 40px 20px;
             color: var(--text);
             background: radial-gradient(ellipse at 80% 0, var(--glow), transparent 45%), var(--page);
-            font-family: 'Manrope', 'Segoe UI', sans-serif;
+            font-family: 'Mulish', 'Segoe UI', sans-serif;
             -webkit-font-smoothing: antialiased;
         }
         .error-shell { width: 100%; max-width: 620px; }
@@ -91,13 +91,13 @@ if (str_starts_with($previous, $origin.'/') && !str_contains($previous, '\\')
         .error-code {
             margin: 0 0 24px;
             color: var(--accent);
-            font-family: 'Barlow', 'Manrope', sans-serif;
+            font-family: 'Jost', 'Mulish', sans-serif;
             font-size: clamp(84px, 16vw, 112px);
             font-weight: 600;
             line-height: 1;
             letter-spacing: -.045em;
         }
-        h1 { margin: 0; font-size: clamp(27px, 4vw, 36px); font-weight: 750; line-height: 1.2; letter-spacing: -.035em; }
+        h1 { font-family: 'Jost', 'Mulish', sans-serif; margin: 0; font-size: clamp(27px, 4vw, 36px); font-weight: 750; line-height: 1.2; letter-spacing: -.035em; }
         .description { max-width: 400px; margin: 16px 0 30px; color: var(--muted); font-size: 15px; line-height: 1.75; }
         .actions { display: flex; flex-wrap: wrap; gap: 12px; }
         .button {

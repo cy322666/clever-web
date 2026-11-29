@@ -1,11 +1,11 @@
 /* Uses the existing workbench, forms, icons and JSON tree in both themes. */
-.workflow-debug-ui { --debug-bg: #fff; --debug-surface: #f6f8fa; --debug-input: #fff; --debug-line: #dde3eb; --debug-text: #394452; --debug-muted: #748093; background: var(--debug-bg); color: var(--debug-text); font-size: 13px; line-height: 1.5; }
-.dark .workflow-debug-ui { --debug-bg: var(--workflow-dark-panel); --debug-surface: var(--workflow-dark-surface); --debug-input: var(--workflow-dark-input); --debug-line: var(--workflow-dark-line); --debug-text: #e4e5e9; --debug-muted: #b0b3be; }
+.workflow-debug-ui { --debug-bg: #fff; --debug-surface: #f7f7f7; --debug-input: #fff; --debug-line: #e2e2e2; --debug-text: #4f4f4f; --debug-muted: #7f7f7f; background: var(--debug-bg); color: var(--debug-text); font-size: 13px; line-height: 1.5; }
+.dark .workflow-debug-ui { --debug-bg: var(--workflow-dark-panel); --debug-surface: var(--workflow-dark-surface); --debug-input: var(--workflow-dark-input); --debug-line: var(--workflow-dark-line); --debug-text: #e5e5e5; --debug-muted: #b3b3b3; }
 .workflow-debug-ui[hidden] { display: none !important; }
 .workflow-debug-ui button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 6px 10px; border: 1px solid var(--debug-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; white-space: nowrap; }
-.workflow-debug-ui button:hover:not(:disabled) { background: var(--debug-surface); border-color: #9099a9; }
+.workflow-debug-ui button:hover:not(:disabled) { background: var(--debug-surface); border-color: #989898; }
 .workflow-debug-ui button:disabled { opacity: .4; cursor: default; }
-.workflow-debug-ui :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid #ee795a; outline-offset: 2px; }
+.workflow-debug-ui :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid #ff4e36; outline-offset: 2px; }
 .workflow-debug-ui :is(select, textarea, input[type=search]) { min-width: 0; width: 100%; background-color: var(--debug-input); color: var(--debug-text); border: 1px solid var(--debug-line); border-radius: 6px; padding: 8px 28px 8px 10px; font-size: 13px; }
 .workflow-debug-ui textarea { padding: 10px; font: 12px/1.6 ui-monospace, monospace; resize: vertical; }
 .workflow-debug-error { padding: 8px 18px; margin: 0; color: #c23d3d; overflow-wrap: anywhere; }
@@ -25,18 +25,18 @@
 .workflow-debug-history__menu p { padding: 10px; color: var(--debug-muted); }
 .workflow-debug-history__run { width: 100%; text-align: left; justify-content: flex-start !important; border-color: transparent !important; padding: 10px !important; }
 .workflow-debug-history__run > span { flex: 1; font-size: 11px; white-space: normal; }
-.workflow-debug-history__run[aria-current=true] { background: var(--debug-surface); color: #cf6044; }
+.workflow-debug-history__run[aria-current=true] { background: var(--debug-surface); color: #ff4e36; }
 .workflow-debug-history__run.is-failed { color: #b91c1c; }
 .dark .workflow-debug-history__run.is-failed { color: #fda4a4; }
 .workflow-debug-tabs { display: flex; border-bottom: 1px solid var(--debug-line); padding: 0 18px; }
 .workflow-debug-tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; min-height: 38px; padding: 8px 4px; color: var(--debug-muted); font-size: 12px; }
-.workflow-debug-tabs button[aria-selected=true] { border-bottom-color: #ee795a; color: var(--debug-text); font-weight: 600; }
+.workflow-debug-tabs button[aria-selected=true] { border-bottom-color: #ff4e36; color: var(--debug-text); font-weight: 600; }
 .workflow-debug-side__body { display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
 .workflow-debug-data { padding: 18px; display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; gap: 10px; }
 .workflow-debug-records { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .workflow-debug-records button { padding: 5px; min-height: 28px; }
 .workflow-debug-records select { width: auto; max-width: 100%; padding-block: 4px; }
-.workflow-debug-error--inline { display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 6px; background: #fff0ef; font-weight: 500; font-size: 13px; flex-shrink: 0; }
+.workflow-debug-error--inline { display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 6px; background: #f3f3f3; font-weight: 500; font-size: 13px; flex-shrink: 0; }
 .workflow-debug-error--inline svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .dark .workflow-debug-error--inline { background: #482f31; }
 .workflow-debug-json { display: flex; flex: 1 1 0; min-height: 190px; }
@@ -76,7 +76,7 @@
 .workflow-replay-value__content { min-height: 0; padding: 12px 13px; overflow: auto; overscroll-behavior: contain; }
 .workflow-replay-value__text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .workflow-replay-value .workflow-json-tree__viewport { max-height: none; padding: 0; }
-.workflow-node-editor #workflow-canvas .workflow-node-card[data-node-family][data-debug-selected=true]:not(.workflow-node-card--disabled) { outline: 2px solid #ee795a; outline-offset: 4px; }
+.workflow-node-editor #workflow-canvas .workflow-node-card[data-node-family][data-debug-selected=true]:not(.workflow-node-card--disabled) { outline: 2px solid #ff4e36; outline-offset: 4px; }
 /* Mount the existing settings form in the tab without duplicating its fields. */
 .workflow-inspector[data-debug-embedded] { right: auto; border: 0; box-shadow: none; animation: none; }
 .workflow-inspector[data-debug-embedded] > :is(.workflow-inspector__header, .workflow-inspector__tabs), .workflow-inspector[data-debug-embedded] .workflow-inspector__footer { display: none; }

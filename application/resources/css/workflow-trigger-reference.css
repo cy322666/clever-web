@@ -11,7 +11,7 @@
 }
 .workflow-trigger-reference__event,
 .workflow-trigger-reference__body {
-    border: 1px solid var(--inspector-border, #dce1e8);
+    border: 1px solid var(--inspector-border, #d9d9d9);
     border-radius: 6px;
 }
 .workflow-trigger-reference__event {
@@ -42,6 +42,6 @@
 .workflow-trigger-reference__leaf { padding-inline-start: 17px; }
 .dark .workflow-trigger-reference__event,
 .dark .workflow-trigger-reference__body {
-    background: #24252a;
-    border-color: #464954;
+    background: #252525;
+    border-color: #494949;
 }

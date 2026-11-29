@@ -128,7 +128,7 @@ class WorkflowNodeAppearanceTest extends TestCase
         }
     }
 
-    public function test_entity_operations_share_blue_while_other_types_keep_their_colors_in_editor_and_history(): void
+    public function test_node_colors_use_the_brandbook_palette_in_editor_and_history(): void
     {
         $types = ['amocrm_find_entity'=>'query', 'amocrm_create_contact'=>'create', 'amocrm_update_contact_fields'=>'update', 'amocrm_link_entity'=>'link',
             'control-condition'=>'condition', 'workflow_loop'=>'loop', 'workflow_filter_list'=>'filter', 'workflow_delay'=>'delay',
@@ -147,11 +147,15 @@ class WorkflowNodeAppearanceTest extends TestCase
                 $this->assertStringContainsString('data-node-tone="'.$tone.'"', $html);
             }
         }
-        $this->assertSame('#2665b7', $colors['query']);
+        $this->assertSame('#4f4f4f', $colors['query']);
         $this->assertSame($colors['query'], $colors['create']);
         $this->assertSame($colors['query'], $colors['update']);
         $this->assertSame($colors['query'], $colors['link']);
-        $this->assertCount(count($types) - 3, array_unique($colors));
+        foreach ($colors as $color) {
+            $this->assertContains($color, ['#262626', '#4f4f4f', '#ff4e36']);
+        }
+        $this->assertSame('#ff4e36', $colors['condition']);
+        $this->assertSame('#ff4e36', $colors['loop']);
         $this->assertStringContainsString('background: var(--workflow-dark-surface) !important;', $css);
         $this->assertStringContainsString('color: var(--workflow-node-ink) !important;', $css);
         $this->assertStringContainsString('color: var(--workflow-node-bright) !important;', $css);

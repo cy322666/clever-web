@@ -59,15 +59,15 @@ class AppPanelProvider extends PanelProvider
             ->brandLogoHeight('2rem')
             ->renderHook(\Filament\View\PanelsRenderHook::HEAD_START, fn () => view('components.favicon'))
             ->font(
-                'Manrope',
-                asset('fonts/clevercrm/clevercrm-v1.css'),
+                'Mulish',
+                asset('fonts/clevercrm/clevercrm-brandbook-v2.css'),
                 LocalFontProvider::class,
             )
 //            ->emailVerification()
 //            ->profile(UserResource\Pages\EditUser::class)//TODO
             ->colors([
-                'primary' => Color::hex('#ff6a00'),
-                'gray' => Color::Stone,
+                'primary' => Color::hex('#ff4e36'),
+                'gray' => Color::Neutral,
             ])
             ->plugins($plugins)
             ->pages([
