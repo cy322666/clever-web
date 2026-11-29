@@ -2876,10 +2876,12 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
     },
 });
 
-window.workflowDebugPanel = (historicalSettings = {}) => ({
+window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
     selectedIndex: -1, selectedDebugId: null, playing: false, busy: false,
     debugTab: 'output', debugError: '', debugRequestName: null, followDebug: true,
-    historyOptions: null, historyQuery: '', historyLoading: false, historyError: '',
+    historyOptions: null, historyLoading: false, historyError: '',
+    replaySettingsOpen: false, replaySettingsPosition: {}, replaySettingsPlacement: null,
+    replayAnchor: null, replayFrame: null,
     initDebugPanel() {
         this.updateDebugSelection();
         this.$watch('$wire.debugOpen', open => {
@@ -2888,7 +2890,7 @@ window.workflowDebugPanel = (historicalSettings = {}) => ({
         });
         this.$watch('$wire.debugState.status', () => { this.syncDebugTabs(); this.syncDebugSettings(); });
     },
-    destroy() { this.playing = false; },
+    destroy() { this.playing = false; this.closeReplaySettings(); },
     debugResults() {
         const recorded = this.$wire.debugState.results || [];
         const previews = Object.values(this.$wire.nodeRunResults || {}).filter(result => result?.id && !result.historical);
@@ -2911,10 +2913,10 @@ window.workflowDebugPanel = (historicalSettings = {}) => ({
         const wire = window.workflowEditorWire(this.$wire);
         const definition = wire.definition || {};
         const primary = wire.trigger || definition.trigger;
-        if (primary) nodes.push({id:'trigger',name:primary.name || 'Запуск'});
-        for (const start of definition.additional_triggers || []) nodes.push({id:start.id,name:start.name || 'Запуск'});
+        if (primary) nodes.push({id:'trigger',name:primary.name || 'Запуск',type:primary.type});
+        for (const start of definition.additional_triggers || []) nodes.push({id:start.id,name:start.name || 'Запуск',type:start.type});
         const visit = actions => (actions || []).forEach(action => {
-            nodes.push({id: action.id, name: action.name || action.type});
+            nodes.push({id: action.id, name: action.name || action.type, type: action.type});
             visit(action.config?.true_actions); visit(action.config?.false_actions);
         });
         visit(wire.workflowActions);
@@ -2933,7 +2935,7 @@ window.workflowDebugPanel = (historicalSettings = {}) => ({
         this.selectedIndex = this.debugResults().findLastIndex(result => result.id === id);
         this.deferDebugRecord();
         this.publishDebugInspection();
-        if (this.debugTab === 'settings') this.openDebugSettings();
+        if (!replay && this.debugTab === 'settings') this.openDebugSettings();
     },
     selectDebugResult(index) {
         this.followDebug = false;
@@ -2969,11 +2971,14 @@ window.workflowDebugPanel = (historicalSettings = {}) => ({
     canMoveDebugNode(direction) { const index = this.debugNodes().findIndex(node => node.id === this.selectedDebugId) + direction; return index >= 0 && index < this.debugNodes().length; },
     moveDebugNode(direction) { if (this.canMoveDebugNode(direction)) this.selectDebugNode(this.debugNodes()[this.debugNodes().findIndex(node => node.id === this.selectedDebugId) + direction].id); },
     debugHistoryView() { return this.$wire.debugState.status === 'historical' || this.$wire.replayRecordedOnly === true; },
-    debugTabs() { return this.debugHistoryView() ? ['settings', 'output'] : ['settings', 'input', 'output']; },
+    debugTabs() { return replay ? ['output'] : this.debugHistoryView() ? ['settings', 'output'] : ['settings', 'input', 'output']; },
     syncDebugTabs() {
         if (!this.debugTabs().includes(this.debugTab)) this.setDebugTab('output');
     },
-    setDebugTab(tab) { this.debugTab = this.debugTabs().includes(tab) ? tab : 'output'; this.syncDebugSettings(); },
+    setDebugTab(tab) {
+        this.debugTab = this.debugTabs().includes(tab) ? tab : 'output';
+        this.syncDebugSettings();
+    },
     nextDebugTab(direction) {
         const tabs = this.debugTabs();
         this.setDebugTab(tabs[(tabs.indexOf(this.debugTab) + direction + tabs.length) % tabs.length]);
@@ -2986,6 +2991,77 @@ window.workflowDebugPanel = (historicalSettings = {}) => ({
             : Boolean(this.selectedDebugId && this.debugNodes().some(node => node.id === this.selectedDebugId && !node.historical));
     },
     debugHistoricalSettings() { return historicalSettings[this.selectedDebugId] ?? {}; },
+    inspectReplayNode(id, wrapper) {
+        if (!this.$wire.debugOpen) this.openDebug();
+        this.selectDebugNode(id);
+        const card = wrapper?.querySelector('[data-workflow-node-card]');
+        if (!replay || !card || !this.$refs?.replayInspector) return;
+
+        this.replayAnchor = card;
+        this.replaySettingsPosition = {visibility: 'hidden'};
+        this.replaySettingsOpen = true;
+        const stage = card.closest('.workflow-node-editor__stage');
+        if (stage && typeof MutationObserver !== 'undefined') {
+            this.replayCanvasObserver ??= new MutationObserver(() => this.queueReplaySettingsPosition());
+            this.replayCanvasObserver.observe(stage, {attributes: true, attributeFilter: ['style'], subtree: true});
+        }
+        this.$nextTick(() => this.queueReplaySettingsPosition());
+        return this.renderReplaySettings();
+    },
+    async renderReplaySettings() {
+        const root = this.$refs.replayInspector;
+        const id = this.selectedDebugId;
+        const target = root.querySelector('[data-local-inspector-fields]');
+        if (!target) return;
+        target.replaceChildren();
+        const isCurrent = () => this.replaySettingsOpen && this.selectedDebugId === id;
+        try {
+            this.replayInspectorReady ??= import('./workflow-local-inspector.mjs')
+                .then(({installReplayInspector}) => installReplayInspector(root));
+            const render = await this.replayInspectorReady;
+            if (isCurrent()) {
+                render(this.debugNodes().find(node => node.id === id), this.debugHistoricalSettings());
+            }
+        } catch {
+            this.replayInspectorReady = null;
+            if (isCurrent()) target.textContent = 'Не удалось показать сохранённые настройки. Обновите страницу.';
+        }
+        if (isCurrent()) this.queueReplaySettingsPosition();
+    },
+    queueReplaySettingsPosition() {
+        if (!this.replaySettingsOpen || this.replayFrame !== null) return;
+        this.replayFrame = window.requestAnimationFrame(() => {
+            this.replayFrame = null;
+            this.positionReplaySettings();
+        });
+    },
+    positionReplaySettings() {
+        const card = this.replayAnchor;
+        const area = card?.closest('.workflow-node-editor')?.getBoundingClientRect();
+        if (!card?.isConnected || !area) return this.closeReplaySettings();
+        const bounds = {left: Math.max(0, area.left), right: Math.min(window.innerWidth, area.right),
+            top: Math.max(0, area.top), bottom: Math.min(window.innerHeight, area.bottom)};
+        const width = Math.max(1, Math.min(428, bounds.right - bounds.left - 20));
+        const fields = this.$refs.replayInspector.querySelector('.workflow-inspector__fields');
+        const height = Math.min(window.innerHeight * .7, Math.max(56, fields.scrollHeight + 2));
+        const caption = card.querySelector('.workflow-node-card__caption')?.getBoundingClientRect();
+        const placed = window.workflowInspectorPlacement(card.getBoundingClientRect(), bounds, width, height, false, 0, caption);
+        this.replaySettingsPlacement = placed.arrow;
+        this.replaySettingsPosition = {left: placed.left + 'px', top: placed.top + 'px', width: width + 'px',
+            maxHeight: placed.maxHeight + 'px', '--inspector-arrow-offset': (placed.offset ?? width / 2) + 'px'};
+    },
+    dismissReplaySettings(event) {
+        if (!this.replaySettingsOpen || this.$refs.replayInspector.contains(event.target)) return;
+        if (event.target.closest?.('[data-workflow-node-card], .workflow-canvas-controls, .workflow-canvas-execution-controls')) return;
+        this.closeReplaySettings();
+    },
+    closeReplaySettings() {
+        this.replaySettingsOpen = false;
+        this.replayAnchor = null;
+        this.replayCanvasObserver?.disconnect();
+        if (this.replayFrame !== null) window.cancelAnimationFrame(this.replayFrame);
+        this.replayFrame = null;
+    },
     syncDebugSettings() {
         const open = Boolean(this.$wire.debugOpen && this.debugTab === 'settings' && this.debugSettingsAvailable());
         const detail = {componentId:this.$wire.$id, open, nodeId:this.debugSelectedTrigger() ? this.selectedDebugId : 'action:' + this.selectedDebugId, name:this.debugNodeName(this.selectedDebugId), slotId:'workflow-debug-settings-' + this.$wire.$id};
@@ -2993,11 +3069,15 @@ window.workflowDebugPanel = (historicalSettings = {}) => ({
         if (this.$nextTick) this.$nextTick(announce); else announce();
     },
     debugHistoryLabel() { return this.$wire.debugState.run_id ? 'История · #' + this.$wire.debugState.run_id : 'История'; },
-    filteredDebugHistory() { return (this.historyOptions || []).filter(run => ('#' + run.id + ' ' + run.label).toLocaleLowerCase('ru').includes(this.historyQuery.toLocaleLowerCase('ru'))); },
     async loadDebugHistory(refresh = false) {
         if (this.historyLoading || (!refresh && this.historyOptions !== null)) return;
         this.historyLoading = true; this.historyError = '';
-        try { const runs = await this.$wire.recentDebugRuns(); this.historyOptions = Object.entries(runs || {}).map(([id,label]) => ({id:Number(id), label})).sort((a,b) => b.id - a.id); }
+        try {
+            const runs = await this.$wire.recentDebugRuns(true);
+            this.historyOptions = Object.entries(runs || {})
+                .map(([id, run]) => ({id: Number(id), ...(typeof run === 'string' ? {label: run} : run)}))
+                .sort((a, b) => b.id - a.id);
+        }
         catch { this.historyError = 'Не удалось загрузить историю. Попробуйте обновить список.'; }
         finally { this.historyLoading = false; }
     },

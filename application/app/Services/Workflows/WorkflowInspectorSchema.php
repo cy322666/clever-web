@@ -25,11 +25,13 @@ final class WorkflowInspectorSchema
 {
     private array $fields = [];
     private array $defaults = [];
+    private bool $includeViews = true;
 
-    public function describe(LivewireComponent $page, array $components, array $defaults = []): array
+    public function describe(LivewireComponent $page, array $components, array $defaults = [], bool $includeViews = true): array
     {
         $this->fields = [];
         $this->defaults = $defaults;
+        $this->includeViews = $includeViews;
         $schema = Schema::make($page)->components($components);
         $components = $schema->getComponents(withHidden: true);
         $this->index($components);
@@ -52,6 +54,7 @@ final class WorkflowInspectorSchema
         $result = [];
         foreach ($components as $component) {
             if (!$component instanceof Component) continue;
+            if (!$this->includeViews && $component instanceof \Filament\Schemas\Components\View) continue;
             // The browser places the same global logic control between rows itself.
             if ($component->getExtraAttributes()['data-workflow-native-condition-connector'] ?? false) continue;
             $name = $this->raw($component, 'statePath') ?? '';

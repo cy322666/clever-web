@@ -21,14 +21,17 @@
 .workflow-debug-history__navigation { margin-left: auto; display: flex; gap: 6px; }
 .workflow-debug-history__navigation button { width: 28px; min-height: 28px; padding: 5px; }
 .workflow-debug-history__menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 48; width: min(370px, calc(100vw - 40px)); max-height: 370px; overflow: auto; background: var(--debug-bg); border: 1px solid var(--debug-line); box-shadow: 0 10px 30px rgb(26 41 62 / .13); border-radius: 8px; padding: 8px; }
-.workflow-debug-history__search { display: flex; gap: 6px; position: sticky; top: 0; background: var(--debug-bg); padding-bottom: 6px; }
+.workflow-debug-history__actions { display: flex; justify-content: flex-end; position: sticky; top: 0; background: var(--debug-bg); padding-bottom: 6px; }
 .workflow-debug-history__menu p { padding: 10px; color: var(--debug-muted); }
 .workflow-debug-history__run { width: 100%; text-align: left; justify-content: flex-start !important; border-color: transparent !important; padding: 10px !important; }
 .workflow-debug-history__run > span { flex: 1; font-size: 11px; white-space: normal; }
 .workflow-debug-history__run[aria-current=true] { background: var(--debug-surface); color: #cf6044; }
+.workflow-debug-history__run.is-failed { color: #b91c1c; }
+.dark .workflow-debug-history__run.is-failed { color: #fda4a4; }
 .workflow-debug-tabs { display: flex; border-bottom: 1px solid var(--debug-line); padding: 0 18px; }
 .workflow-debug-tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; min-height: 38px; padding: 8px 4px; color: var(--debug-muted); font-size: 12px; }
 .workflow-debug-tabs button[aria-selected=true] { border-bottom-color: #ee795a; color: var(--debug-text); font-weight: 600; }
+.workflow-debug-output-heading { padding: 10px 18px; border-bottom: 1px solid var(--debug-line); font-weight: 600; }
 .workflow-debug-side__body { display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
 .workflow-debug-data { padding: 18px; display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; gap: 10px; }
 .workflow-debug-records { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -39,6 +42,7 @@
 .dark .workflow-debug-error--inline { background: #482f31; }
 .workflow-debug-json { display: flex; flex: 1 1 0; min-height: 190px; }
 .workflow-debug-side .workflow-json-tree--framed { position: relative; width: 100%; display: flex; flex: 1 1 0; min-width: 0; min-height: 0; border: 1px solid var(--debug-line); border-radius: 6px; background: var(--debug-bg); overflow: hidden; }
+.workflow-debug-json--borderless > .workflow-json-tree--framed { border: 0; }
 .workflow-debug-side .workflow-json-tree__viewport { padding: 12px; max-height: none; flex: 1 1 0; min-height: 0; overflow: auto; }
 .workflow-debug-side .workflow-json-tree .workflow-input-json { padding: 0; font: 12px/22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: normal; }
 .workflow-debug-side .workflow-input-json__line { min-height: 22px; position: relative; width: max-content; min-width: 100%; white-space: normal; }
@@ -53,6 +57,11 @@
 .workflow-debug-empty { padding: 26px 8px; }
 .workflow-debug-settings { flex: 1 1 0; min-height: 160px; }
 .workflow-debug-settings > p { padding: 18px; color: var(--debug-muted); }
+.workflow-replay-inspector fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.workflow-replay-inspector .fi-sc { row-gap: 12px; }
+.workflow-replay-inspector .fi-input-wrp { background: var(--inspector-hover); }
+.workflow-replay-inspector .fi-input { width: 100%; min-height: 34px; padding: 6px 10px; opacity: 1; color: var(--inspector-muted); cursor: default; }
+.workflow-replay-inspector__empty { color: var(--inspector-muted); }
 .workflow-node-editor #workflow-canvas .workflow-node-card[data-node-family][data-debug-selected=true]:not(.workflow-node-card--disabled) { outline: 2px solid #ee795a; outline-offset: 4px; }
 /* Mount the existing settings form in the tab without duplicating its fields. */
 .workflow-inspector[data-debug-embedded] { right: auto; border: 0; box-shadow: none; animation: none; }

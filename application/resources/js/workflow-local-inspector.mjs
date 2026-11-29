@@ -477,20 +477,38 @@ function itemExamples(items) {
 const el = (tag, className = '', text = '') => { const node = document.createElement(tag); node.className = className; node.textContent = text; return node; };
 const json = value => JSON.stringify(value ?? null);
 
+export function installReplayInspector(root) {
+    const schemas = JSON.parse(root.querySelector('[data-workflow-replay-schemas]').textContent);
+    const local = installLocalInspector(null, {schemas, conditionFields: []}, root, true);
+    return (node, saved) => {
+        local.id = node?.id;
+        local.type = node?.type;
+        local.config = clone(saved);
+        if (local.type === 'amocrm_read') local.config.operation_variant = local.config.operation;
+        if (local.type === 'schedule' && !local.config.rules && Object.keys(saved).length) local.config.rules = [clone(saved)];
+        const kind = local.id === 'trigger' || local.id?.startsWith('trigger:') ? 'trigger' : 'action';
+        local.schema = schemas[kind + ':' + local.type] || [];
+        if (!local.schema.length) {
+            local.schema = Object.keys(saved).map(path => ({kind: 'text', path, label: path, visible: true}));
+        }
+        local.render();
+    };
+}
+
 /** Keep the production field widgets and CSS. Only their state owner changes. */
-export function installLocalInspector(panel, boot, root) {
-    const draft = window.workflowDraftFor(panel.$wire);
-    const local = new WorkflowLocalInspector(draft?.wire || panel.$wire, boot);
+export function installLocalInspector(panel, boot, root, readOnly = false) {
+    const draft = readOnly ? null : window.workflowDraftFor(panel.$wire);
+    const local = new WorkflowLocalInspector(readOnly ? null : draft?.wire || panel.$wire, boot);
     local.draft = draft;
     if (draft) draft.flushInspector = () => local.flush();
     local.panel = panel;
     local.root = root;
-    local.widgetsReady = Promise.all([
+    if (!readOnly) local.widgetsReady = Promise.all([
         import(/* @vite-ignore */ boot.selectUrl).then(module => local.selectFactory=module.default),
         import(/* @vite-ignore */ boot.codeEditorUrl).then(module => local.codeFactory=module.default),
     ]);
     local.template = name => root.querySelector('[data-local-inspector-template="'+name+'"]')?.content.firstElementChild.cloneNode(true);
-    const pickerMount = root.querySelector('[data-local-compact-picker-mount]');
+    const pickerMount = readOnly ? null : root.querySelector('[data-local-compact-picker-mount]');
     if (pickerMount) window.Alpine.mutateDom(() => {
         const picker = local.template('compact-picker');
         if (picker) {
@@ -505,6 +523,7 @@ export function installLocalInspector(panel, boot, root) {
             for (const node of [...target.children]) window.Alpine.destroyTree(node);
             target.replaceChildren(); local.controls.clear();
             const schema=el('div','fi-sc fi-grid fi-sc-has-gap');grid(schema,{default:1});
+            if (readOnly && !local.schema.length) schema.append(el('p', 'workflow-replay-inspector__empty', 'У этой ноды нет сохранённых параметров.'));
             const {primary, secondary} = compactInspectorSections(local.schema, local.type);
             const core = el('div', 'workflow-inspector__primary fi-sc fi-grid');
             grid(core, {default:1});
@@ -516,14 +535,18 @@ export function installLocalInspector(panel, boot, root) {
                 const extras = el('div', 'fi-sc fi-grid fi-sc-has-gap');
                 grid(extras, {default:1});
                 append(secondary, extras, []);
-                const sectionKey = local.id + ':compact-advanced';
-                local.extraSettings = createInspectorExtras(extras, {
-                    open: Boolean(local.sections.get(sectionKey)) || inspectorSectionsHaveErrors(secondary, local.errors[local.id]),
-                    onToggle: open => local.sections.set(sectionKey, open),
-                });
-                schema.append(local.extraSettings.element);
+                if (readOnly) schema.append(extras);
+                else {
+                    const sectionKey = local.id + ':compact-advanced';
+                    local.extraSettings = createInspectorExtras(extras, {
+                        open: Boolean(local.sections.get(sectionKey)) || inspectorSectionsHaveErrors(secondary, local.errors[local.id]),
+                        onToggle: open => local.sections.set(sectionKey, open),
+                    });
+                    schema.append(local.extraSettings.element);
+                }
             }
-            target.append(schema);window.Alpine.initTree(schema);
+            target.append(schema);
+            if (!readOnly) window.Alpine.initTree(schema);
         });
         local.refresh();
     };
@@ -546,13 +569,13 @@ export function installLocalInspector(panel, boot, root) {
                 const messages=local.errors[local.id]?.[at(field.path,indexes)] || [];
                 control.errorNode.textContent=messages.join(' ');control.errorNode.hidden=!messages.length;
             }
-            node.dispatchEvent(new CustomEvent('workflow-local-field-refresh',{detail:{key}}));
+            if (!readOnly) node.dispatchEvent(new CustomEvent('workflow-local-field-refresh',{detail:{key}}));
         }
         if (local.extraSettings?.content.hidden && inspectorSectionsHaveErrors(local.extraFields, local.errors[local.id])) local.extraSettings.setOpen(true);
     };
     function append(fields, parent, indexes) {
         for (const field of fields) {
-            if (field.kind === 'hidden' || (local.conditionLogic && field.path === 'logic' && !field.betweenConditions)) continue;
+            if (field.kind === 'hidden' || (readOnly && field.kind === 'view') || (local.conditionLogic && field.path === 'logic' && !field.betweenConditions)) continue;
             const key = field.path + ':' + indexes.join('.') + ':' + local.controls.size;
             let node;
             if (['group','section','repeater'].includes(field.kind)) {
@@ -561,9 +584,9 @@ export function installLocalInspector(panel, boot, root) {
                 const content = el('div',field.kind === 'section' ? 'fi-section-content fi-sc fi-grid' : 'fi-sc fi-grid');
                 grid(content,field.columns);
                 if (field.kind === 'section' && field.collapsible && local.rule(field.label,indexes)) {
-                    const heading = el(field.collapsible?'button':'header','fi-section-header');
+                    const heading = el(readOnly ? 'header' : 'button','fi-section-header');
                     const title=el('div','fi-section-header-text-ctn');title.append(el('h3','fi-section-header-heading',local.rule(field.label,indexes)));heading.append(title);
-                    if (field.collapsible) {
+                    if (!readOnly) {
                         heading.append(local.template('collapse'));
                         const sectionKey=local.id+':'+key;
                         heading.type='button'; content.hidden=local.sections.get(sectionKey) ?? Boolean(local.rule(field.collapsed,indexes));
@@ -575,7 +598,9 @@ export function installLocalInspector(panel, boot, root) {
                 node.append(content);
                 if (field.kind === 'repeater') {
                     if (!field.labelHidden) content.append(el('label','fi-fo-field-label-content',local.rule(field.label,indexes) || ''));
-                    const rows = local.value(at(field.path,indexes)) || [];
+                    const stored = local.value(at(field.path,indexes)) || [];
+                    const rows = readOnly ? Object.values(stored) : stored;
+                    const keys = readOnly ? Object.keys(stored) : null;
                     rows.forEach((row,index) => {
                         if (field.path === 'conditions' && index > 0 && local.conditionLogic) {
                             const connector = el('div','workflow-condition-connector fi-sc fi-grid');
@@ -585,7 +610,7 @@ export function installLocalInspector(panel, boot, root) {
                         }
                         const item = el('div','fi-fo-repeater-item fi-fo-repeater-item-has-header');
                         const header = el('div','fi-fo-repeater-item-header');
-                        if (field.reorderable && rows.length > 1) {
+                        if (!readOnly && field.reorderable && rows.length > 1) {
                             const reorder=local.template('reorder');
                             reorder.addEventListener('dragstart',event=>{local.draggedRow={key, index};event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',String(index));event.stopPropagation();});
                             reorder.addEventListener('dragend',()=>{local.draggedRow=null;});
@@ -593,22 +618,25 @@ export function installLocalInspector(panel, boot, root) {
                             item.addEventListener('drop',event=>{if(local.draggedRow?.key!==key) return;event.preventDefault();event.stopPropagation();local.reorder(field,indexes,local.draggedRow.index,index);local.draggedRow=null;});
                             const start=el('ul','fi-fo-repeater-item-header-start-actions'),handle=el('li');handle.append(reorder);start.append(handle);header.append(start);
                         }
-                        const remove = local.template('remove');
-                        remove.disabled=rows.length <= (field.minItems || 0);
-                        if (!remove.disabled) {
+                        if (!readOnly && rows.length > (field.minItems || 0)) {
+                            const remove = local.template('remove');
                             const end=el('ul','fi-fo-repeater-item-header-end-actions'),removeItem=el('li');removeItem.append(remove);end.append(removeItem);
                             remove.addEventListener('click',()=>local.remove(field,indexes,index)); header.append(end);
                         }
                         item.classList.toggle('fi-fo-repeater-item-has-header',header.childElementCount > 0);
                         if (header.childElementCount) item.append(header);
                         const body = el('div','fi-fo-repeater-item-content fi-sc fi-grid'); grid(body,field.columns);
-                        append(field.children,body,[...indexes,index]); item.append(body); content.append(item);
+                        append(field.children,body,[...indexes,keys?.[index] ?? index]); item.append(body); content.append(item);
                     });
-                    const add = el('button','fi-btn fi-size-sm',field.addLabel || 'Добавить'); add.type='button';
-                    add.addEventListener('click',()=>local.add(field,indexes)); content.append(add);
+                    if (!readOnly) {
+                        const add = el('button','fi-btn fi-size-sm',field.addLabel || 'Добавить'); add.type='button';
+                        add.addEventListener('click',()=>local.add(field,indexes)); content.append(add);
+                    }
                 } else append(field.children,content,indexes);
             } else if (field.kind === 'view') {
                 node = el('div'); node.innerHTML=field.html || '';
+            } else if (readOnly) {
+                node = replayField(field,indexes);
             } else {
                 node = local.template(field.kind);
                 if (!node) throw new Error('Неизвестный тип поля: '+field.kind);
@@ -623,10 +651,37 @@ export function installLocalInspector(panel, boot, root) {
             }
             parent.append(node);
             let errorNode=null;
-            if(!['group','section','view'].includes(field.kind)) {errorNode=el('p','fi-fo-field-wrp-error-message');errorNode.setAttribute('role','alert');errorNode.hidden=true;node.append(errorNode);}
+            if(!readOnly && !['group','section','view'].includes(field.kind)) {errorNode=el('p','fi-fo-field-wrp-error-message');errorNode.setAttribute('role','alert');errorNode.hidden=true;node.append(errorNode);}
             local.controls.set(key,{field,indexes,node,errorNode});
         }
     }
+    function replayField(field, indexes) {
+        const label = local.rule(field.label, indexes) || field.name || field.path;
+        const value = local.value(at(field.path,indexes));
+        const options = local.rule(field.options,indexes) || {};
+        const format = item => item == null ? '' : Object.hasOwn(options, String(item)) ? String(options[String(item)])
+            : typeof item === 'boolean' ? (item ? 'Да' : 'Нет') : typeof item === 'object' ? JSON.stringify(item,null,2) : String(item);
+        const text = Array.isArray(value) && field.multiple ? value.map(format).join(', ') : format(value);
+        const node = el('div','fi-fo-field');
+        if (!field.labelHidden) node.append(el('span','fi-fo-field-label-content',label));
+        const wrapper = el('div','fi-input-wrp');
+        const multiline = ['code','textarea','headers'].includes(field.kind) || field.rows || text.includes('\n');
+        const select = !multiline && !Array.isArray(value) && ['select', 'buttons'].includes(field.kind);
+        const input = el(multiline ? 'textarea' : select ? 'select' : 'input','fi-input');
+        if (multiline) input.rows = Math.min(Math.max(text.split('\n').length, 2), 8);
+        else if (select) {
+            const option = el('option', '', text || '—');
+            option.value = text;
+            input.append(option);
+        } else input.type = 'text';
+        input.disabled = true;
+        input.value = text;
+        input.placeholder = '—';
+        input.setAttribute('aria-label',label);
+        wrapper.append(input);node.append(wrapper);
+        return node;
+    }
+    if (readOnly) return local;
     local.field = key => {
         const control = local.controls.get(key), {field,indexes} = control;
         const path = at(field.path,indexes);
@@ -731,6 +786,7 @@ export function installLocalInspector(panel, boot, root) {
                 const end = preserveText ? input.selectionEnd ?? start : 0;
                 anchor.dispatchEvent(new CustomEvent('workflow-compact-picker-open', {bubbles:true, detail:{
                     anchor, sources:local.sources({previousOnly: true}),
+                    canvas:local.panel.editorPage?.()?.querySelector('#workflow-canvas'),
                     collectionOnly:Boolean(this.collectionRulesPath) || (local.type === 'workflow_loop' && path === 'items'),
                     allowStructured:local.type === 'workflow_set_variable' || (local.type === 'http_request' && path === 'body') || ['condition','control-condition'].includes(local.type),
                     target:{label:this.label,path,choices:['target_entity','linked_entity'].includes(path) ? this.options : null,entity:path === 'linked_entity_id' ? linkEntityType(local.value('linked_entity'))

@@ -7,9 +7,13 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource;
 use App\Models\Workflows\WorkflowRun;
 use App\Services\Workflows\Testing\WorkflowReportSanitizer;
 use App\Services\Workflows\WorkflowGraph;
+use App\Services\Workflows\WorkflowInspectorSchema;
 use App\Services\Workflows\WorkflowRunReplay;
 use App\Services\Workflows\WorkflowStartNodes;
+use App\Workflows\Triggers\GenericWebhookTrigger;
+use App\Workflows\Triggers\ScheduleTrigger;
 use Illuminate\Support\Facades\Auth;
+use Leek\FilamentWorkflows\Actions\ActionRegistry;
 use Livewire\Attributes\Locked;
 
 class ReplayWorkflow extends EditWorkflow
@@ -105,6 +109,32 @@ class ReplayWorkflow extends EditWorkflow
         }
 
         return WorkflowReportSanitizer::sanitize($settings);
+    }
+
+    public function getReplayInspectorSchemas(): array
+    {
+        if ($this->replayRecordedOnly) return [];
+
+        $registry = app(ActionRegistry::class);
+        $compiler = app(WorkflowInspectorSchema::class);
+        $schemas = [];
+        foreach (WorkflowGraph::nodes($this->definition['actions'] ?? []) as $node) {
+            $type = $node['step']['type'];
+            if (!isset($schemas['action:'.$type]) && $registry->has($type)) {
+                $schemas['action:'.$type] = $compiler->describe($this, $registry->getConfigSchema($type), $registry->getDefaultConfig($type), includeViews: false);
+            }
+        }
+
+        foreach (WorkflowStartNodes::all($this->definition) as $start) {
+            $type = $start['type'];
+            if ($type === 'schedule') {
+                $schemas['trigger:schedule'] ??= $compiler->describe($this, ScheduleTrigger::configSchema(), ScheduleTrigger::defaultConfig(), includeViews: false);
+            } elseif ($type === 'generic-webhook') {
+                $schemas['trigger:generic-webhook'] ??= $compiler->describe($this, GenericWebhookTrigger::configSchema(), ['source' => 'webhook'], includeViews: false);
+            }
+        }
+
+        return $schemas;
     }
 
     public function inspectWorkflowDebugRun(int $runId): bool

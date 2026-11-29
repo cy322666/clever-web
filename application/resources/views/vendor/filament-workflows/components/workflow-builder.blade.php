@@ -54,7 +54,7 @@
          The expression sends no request while there is no active preview. --}}
     <span wire:poll.2s="$wire.nodePreviewTaskId && $wire.pollWorkflowNodePreview()" aria-hidden="true"></span>
     @endunless
-    <div class="workflow-workbench__shell" x-data="workflowDebugPanel(@if($isReplay) @js($this->getReplayNodeSettings()) @endif)" x-init="initDebugPanel()"
+    <div class="workflow-workbench__shell" x-data="workflowDebugPanel(@if($isReplay) @js($this->getReplayNodeSettings()), true @endif)" x-init="initDebugPanel()"
         x-on:workflow-debug-updated.window="$nextTick(() => updateDebugSelection($event.detail.state))"
         x-on:workflow-debug-select.window="selectDebugNode($event.detail.id)"
         x-on:workflow-debug-settings-dismissed.window="if ($event.detail.componentId === $wire.$id && debugTab === 'settings') setDebugTab('output')"
@@ -270,7 +270,7 @@
                             wire:key="workflow-start-{{ $startId }}"
                         >
                             @if($startMetadata)
-                                @if($isReadOnly)<div tabindex="0" x-on:click="openDebug(); selectDebugNode(@js($startId))" x-on:keydown.enter="openDebug(); selectDebugNode(@js($startId))">@endif
+                                @if($isReadOnly)<div tabindex="0" x-on:click="inspectReplayNode(@js($startId), $el)" x-on:keydown.enter.prevent="inspectReplayNode(@js($startId), $el)">@endif
                                 <x-filament-workflows::workflows.trigger-card
                                     :node-id="$startId"
                                     :node-name="$start['name'] ?? null"
@@ -330,6 +330,9 @@
             </section>
             @include('filament.workflow-builder.workflow-debugger')
         </div>
+        @if($isReplay)
+            @include('filament.workflow-builder.workflow-replay-inspector')
+        @endif
     </div>
 </div>
 

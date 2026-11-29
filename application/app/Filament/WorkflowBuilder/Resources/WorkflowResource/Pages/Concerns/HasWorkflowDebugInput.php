@@ -4,6 +4,7 @@ namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns
 
 use App\Models\Workflows\WorkflowRun;
 use Illuminate\Validation\ValidationException;
+use Leek\FilamentWorkflows\Enums\RunStatus;
 use Livewire\Attributes\Locked;
 
 trait HasWorkflowDebugInput
@@ -25,14 +26,39 @@ trait HasWorkflowDebugInput
     }
 
     #[\Livewire\Attributes\Renderless]
-    public function recentDebugRuns(): array
+    public function recentDebugRuns(bool $includeDetails = false): array
     {
         $record = method_exists($this, 'getRecord') ? $this->getRecord() : null;
         if (!$record?->exists || !auth()->id()) return [];
+
+        $columns = ['id', 'status', 'started_at', 'created_at'];
+        if ($includeDetails) $columns[] = 'completed_at';
+
         return WorkflowRun::query()->where('user_id', auth()->id())->where('workflow_id', $record->getKey())
-            ->latest('id')->limit(25)->get(['id', 'status', 'started_at', 'created_at'])->mapWithKeys(fn ($run) => [
-                $run->id => ($run->started_at ?? $run->created_at)?->timezone('Europe/Moscow')->format('d.m.Y H:i:s').' · '.($run->status?->getLabel() ?? 'Запуск'),
-            ])->all();
+            ->latest('id')->limit(25)->get($columns)->mapWithKeys(function (WorkflowRun $run) use ($includeDetails): array {
+                $label = ($run->started_at ?? $run->created_at)?->timezone('Europe/Moscow')->format('d.m.Y H:i:s')
+                    .' · '.($run->status?->getLabel() ?? 'Запуск');
+
+                return [$run->id => $includeDetails ? [
+                    'label' => $label,
+                    'failed' => $run->status === RunStatus::FAILED,
+                    'duration' => $this->debugHistoryDuration($run),
+                ] : $label];
+            })->all();
+    }
+
+    private function debugHistoryDuration(WorkflowRun $run): ?string
+    {
+        $start = $run->started_at;
+        $end = $run->completed_at;
+        if ($start === null || $end === null || $end->lessThan($start)) return null;
+
+        $seconds = $start->diffInSeconds($end);
+        if ($start->micro === 0 || $end->micro === 0) {
+            return $seconds < 1 ? 'менее 1 с' : '≈ '.round($seconds).' с';
+        }
+
+        return number_format($seconds, 1, ',', '').' с';
     }
 
     protected function prepareWorkflowDebugInput(): void

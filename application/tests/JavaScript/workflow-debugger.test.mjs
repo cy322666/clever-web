@@ -3,28 +3,43 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-function fixture(settings) {
+function fixture(settings, replay = false) {
     const events = [], window = {addEventListener() {}, dispatchEvent: event => events.push(event)};
     runInNewContext(readFileSync(new URL('../../resources/js/workflows.js', import.meta.url), 'utf8'), {
         window, document: {addEventListener() {}, querySelector: () => null},
         CustomEvent: class {constructor(type, props) {this.type = type; Object.assign(this, props);}},
     });
-    const panel = window.workflowDebugPanel(settings);
+    const panel = window.workflowDebugPanel(settings, replay);
     panel.$wire = {$id:'flow',debugOpen:true,debugState:{status:'ready',results:[],next_id:'a'},workflowActions:[{id:'a',name:'Проверка'},{id:'loop',name:'Каждый заказ'}]};
     panel.$watch = () => {};
     panel.initDebugPanel();
     return {panel, events};
 }
 
-test('historical settings are view data and never mount the editor', () => {
-    const {panel, events} = fixture({a: {limit: 50}});
+test('clicking a replay node opens its snapshot popover without replacing its output', () => {
+    const {panel, events} = fixture({a: {limit: 50}}, true);
     panel.$wire.debugState.status = 'historical';
-    panel.selectDebugNode('a');
-    panel.setDebugTab('settings');
+    panel.$wire.debugState.results = [{id:'a',display_output:{count:7}}];
+    panel.$refs = {replayInspector: {}};
+    panel.$nextTick = callback => callback();
+    panel.queueReplaySettingsPosition = () => {};
+    let settings;
+    panel.renderReplaySettings = () => { settings = panel.debugHistoricalSettings(); };
+    const card = {closest: () => null};
+    panel.inspectReplayNode('a', {querySelector: () => card});
+    assert.equal(panel.replaySettingsOpen, true);
+    assert.equal(panel.replayAnchor, card);
+    assert.equal(panel.debugTab, 'output');
+    assert.equal(panel.debugOutputValue().count, 7);
+    assert.equal(settings.limit, 50);
     assert.equal(panel.debugHistoricalSettings().limit, 50);
     assert.equal(panel.debugSettingsAvailable(), false);
-    assert.ok(events.some(event => event.type === 'workflow-debug-settings' && !event.detail.open));
     assert.ok(!events.some(event => event.type === 'workflow-debug-settings' && event.detail.open));
+    panel.setDebugTab('settings');
+    assert.equal(panel.debugTab, 'output');
+    panel.closeReplaySettings();
+    assert.equal(panel.replaySettingsOpen, false);
+    assert.equal(panel.debugOutputValue().count, 7);
 });
 
 test('old executions without saved settings expose data without opening an editable form', () => {
@@ -171,13 +186,19 @@ test('arrow keys skip Input in history and reach it in a live run', () => {
     assert.equal(panel.debugTab, 'output');
 });
 
-test('history is fetched once on demand, search and record navigation stay local', async () => {
+test('history loads detailed runs once on demand and record navigation stays local', async () => {
     const {panel}=fixture(); let calls=0;
-    panel.$wire.recentDebugRuns=async()=>{calls++;return {'10':'Вчера · Выполнено','11':'Сегодня · Ошибка'};};
+    panel.$wire.recentDebugRuns=async includeDetails=>{
+        assert.equal(includeDetails, true);
+        calls++;
+        return {'10':'Вчера · Выполнено','11':{label:'Сегодня · Ошибка',failed:true,duration:'1,2 с'}};
+    };
     assert.equal(calls,0);
     await panel.loadDebugHistory();await panel.loadDebugHistory();assert.equal(calls,1);
-    assert.equal(panel.filteredDebugHistory()[0].id,11);
-    panel.historyQuery='вчера';assert.equal(panel.filteredDebugHistory()[0].id,10);
+    assert.equal(panel.historyOptions[0].id,11);
+    assert.equal(panel.historyOptions[0].failed,true);
+    assert.equal(panel.historyOptions[0].duration,'1,2 с');
+    assert.equal(panel.historyOptions[1].label,'Вчера · Выполнено');
     await panel.loadDebugHistory(true);assert.equal(calls,2);
     const writes=[];
     panel.$wire.$set=(key,value,live)=>writes.push({key,value,live});
@@ -186,6 +207,16 @@ test('history is fetched once on demand, search and record navigation stay local
     assert.equal(panel.debugOccurrencePosition(),0);
     assert.equal(writes.at(-1).value,0);assert.equal(writes.at(-1).live,false);
     assert.equal(calls,2);
+});
+
+test('history menu shows failed rows and durations without a search field', () => {
+    const view = readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-history-picker.blade.php', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../../resources/css/workflow-debugger.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(view, /type="search"|historyQuery|filteredDebugHistory/);
+    assert.match(view, /loadDebugHistory\(true\)/);
+    assert.match(view, /'is-failed': run\.failed/);
+    assert.match(view, /run\.duration/);
+    assert.match(css, /\.workflow-debug-history__run\.is-failed\s*\{\s*color:/);
 });
 
 test('switching history keeps the browser draft, mounted settings and selection', async () => {

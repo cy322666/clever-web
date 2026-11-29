@@ -29,6 +29,7 @@ class WorkflowRunReplayTest extends TestCase
         });
         Schema::table('workflow_runs', function ($table): void {
             $table->timestamp('started_at')->nullable();
+            $table->timestamp('completed_at')->nullable();
             $table->json('context_data')->nullable();
         });
         (require database_path('migrations/2026_06_09_160734_create_workflow_run_steps_table.php'))->up();
@@ -59,6 +60,37 @@ class WorkflowRunReplayTest extends TestCase
             ['workflow_run_id' => 1, 'step_id' => 'yes', 'step_type' => 'action', 'action_type' => 'amocrm_add_note',
                 'status' => 'completed', 'input_data' => '{}', 'output_data' => '{"id":99}', 'attempt_number' => 2],
         ]);
+    }
+
+    public function test_history_reports_failed_runs_with_recorded_tenths_without_inventing_old_precision(): void
+    {
+        $start = now()->startOfSecond()->addMilliseconds(235);
+        DB::table('workflow_runs')->where('id', 1)->update([
+            'status' => 'failed',
+            'started_at' => $start->format('Y-m-d H:i:s.u'),
+            'completed_at' => $start->copy()->addMilliseconds(1244)->format('Y-m-d H:i:s.u'),
+        ]);
+
+        $page = Livewire::test(ReplayWorkflow::class, ['run' => 1]);
+        $page->call('recentDebugRuns', true)->assertStatus(200);
+        $history = $page->instance()->recentDebugRuns(true);
+        $this->assertSame([1], array_keys($history));
+        $this->assertTrue($history[1]['failed']);
+        $this->assertSame('1,2 с', $history[1]['duration']);
+        $this->assertSame($history[1]['label'], $page->instance()->recentDebugRuns()[1]);
+
+        DB::table('workflow_runs')->where('id', 1)->update([
+            'status' => 'completed',
+            'started_at' => $start->format('Y-m-d H:i:s'),
+            'completed_at' => $start->copy()->addSeconds(2)->format('Y-m-d H:i:s'),
+        ]);
+        $legacy = $page->instance()->recentDebugRuns(true)[1];
+        $this->assertFalse($legacy['failed']);
+        $this->assertSame('≈ 2 с', $legacy['duration']);
+
+        DB::table('workflow_runs')->where('id', 1)->update(['status' => 'running', 'completed_at' => null]);
+        $this->assertNull($page->instance()->recentDebugRuns(true)[1]['duration']);
+        Http::assertNothingSent();
     }
 
     public function test_snapshot_and_every_step_attempt_are_loaded_instead_of_todays_definition(): void
@@ -131,13 +163,20 @@ class WorkflowRunReplayTest extends TestCase
             ->assertSet('debugState.start_node_id', 'trigger')
             ->assertSet('debugReal', false)->assertSet('debugSessionId', null)
             ->assertSet('debugInputMode', 'json')->assertSet('nodeRunResults.yes.output.id', 99)
-            ->assertSee('Только просмотр.')
+            ->assertDontSee('workflow-execution-note', false)
+            ->assertSee('data-workflow-replay-schemas', false)
+            ->assertSee('fieldset disabled', false)
+            ->assertSee('aria-label="Выход ноды"', false)
+            ->assertSeeInOrder(['class="workflow-debug-side workflow-debug-ui"', 'aria-label="Выход ноды"', 'x-ref="replayInspector"'], false)
+            ->assertDontSee('aria-label="Настройки выбранной ноды"', false)
+            ->assertDontSee('data-local-inspector-boot', false)
             ->assertSeeInOrder(['workflow-workbench__identity', 'x-ref="debugHistory"', 'aria-label="Отладка ноды"'], false)
             ->assertSee('aria-label="Запись выполнения"', false)
             ->assertDontSee('aria-label="Предыдущая запись"', false)
             ->assertDontSee('aria-label="Следующая запись"', false)
             ->assertDontSee('aria-label="Закрыть отладку"', false)
             ->assertDontSee('class="workflow-debug-copy"', false)
+            ->assertSee('class="workflow-debug-json workflow-debug-json--borderless"', false)
             ->assertDontSee('workflow-node-editor__viewport--editable', false)
             ->assertSee('data-workflow-grid-mark="cross"', false)
             ->assertDontSee('x-bind:x="gridSpacing / 2 - 1"', false)
@@ -148,6 +187,9 @@ class WorkflowRunReplayTest extends TestCase
             ->assertDontSee('wire:click="toggleWorkflowActivation"', false)
             ->set('debugSelectedResultIndex', 1)->assertSet('debugSelectedResultIndex', 1);
         $this->assertSame('Найдено: {{ $node["fetch"].json.count }}', $page->instance()->getReplayNodeSettings()['yes']['text']);
+        $schemas = $page->instance()->getReplayInspectorSchemas();
+        $this->assertArrayHasKey('action:amocrm_add_note', $schemas);
+        $this->assertArrayNotHasKey('action:telegram_send_message', $schemas);
         $this->assertEquals($before, DB::table('workflows')->where('id', 1)->first());
         $this->assertSame(2, Workflow::withoutGlobalScopes()->count());
         Http::assertNothingSent();
@@ -162,6 +204,7 @@ class WorkflowRunReplayTest extends TestCase
             ['renameWorkflow', 'Изменённое название'],
             ['removeWorkflowAction', 'fetch'],
             ['openWorkflowInspector', 'action:fetch'],
+            ['getReplayInspectorSchemas'],
             ['mountAction', 'importWorkflow'],
             ['mountAction', 'deleteWorkflow'],
             ['duplicateCurrentWorkflow'],
@@ -187,6 +230,8 @@ class WorkflowRunReplayTest extends TestCase
             ->assertSeeInOrder(['aria-label="Отладка ноды"', 'x-ref="debugHistory"'], false)
             ->assertSee('aria-label="Закрыть отладку"', false)
             ->assertSee('workflow-node-editor__viewport--editable', false)
+            ->assertSee('class="workflow-debug-json"', false)
+            ->assertDontSee('workflow-debug-json--borderless', false)
             ->assertSee('x-bind:x="gridSpacing / 2 - 1"', false)
             ->assertDontSee('data-workflow-grid-mark="cross"', false)
             ->call('renameWorkflow', 'Обновлённый поток')
