@@ -480,10 +480,11 @@ const json = value => JSON.stringify(value ?? null);
 export function installReplayInspector(root) {
     const schemas = JSON.parse(root.querySelector('[data-workflow-replay-schemas]').textContent);
     const local = installLocalInspector(null, {schemas, conditionFields: []}, root, true);
-    return (node, saved) => {
+    return (node, saved, substitutions = {}) => {
         local.id = node?.id;
         local.type = node?.type;
         local.config = clone(saved);
+        local.replaySubstitutions = substitutions;
         if (local.type === 'amocrm_read') local.config.operation_variant = local.config.operation;
         if (local.type === 'schedule' && !local.config.rules && Object.keys(saved).length) local.config.rules = [clone(saved)];
         const kind = local.id === 'trigger' || local.id?.startsWith('trigger:') ? 'trigger' : 'action';
@@ -657,7 +658,8 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
     }
     function replayField(field, indexes) {
         const label = local.rule(field.label, indexes) || field.name || field.path;
-        const value = local.value(at(field.path,indexes));
+        const path = at(field.path,indexes);
+        const value = local.value(path);
         const options = local.rule(field.options,indexes) || {};
         const format = item => item == null ? '' : Object.hasOwn(options, String(item)) ? String(options[String(item)])
             : typeof item === 'boolean' ? (item ? 'Да' : 'Нет') : typeof item === 'object' ? JSON.stringify(item,null,2) : String(item);
@@ -679,6 +681,17 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
         input.placeholder = '—';
         input.setAttribute('aria-label',label);
         wrapper.append(input);node.append(wrapper);
+        if (typeof value === 'string' && /\{\{[\s\S]*?\}\}/.test(value)) {
+            const substitutions = local.replaySubstitutions;
+            const preview = el('p','workflow-replay-inspector__substitution');
+            if (Object.hasOwn(substitutions, path)) {
+                const actual = substitutions[path];
+                preview.append(el('span','','Подставилось: '), el('strong','',actual == null || actual === '' ? 'Пустое значение' : format(actual)));
+            } else {
+                preview.textContent = 'Подстановка не записана';
+            }
+            node.append(preview);
+        }
         return node;
     }
     if (readOnly) return local;

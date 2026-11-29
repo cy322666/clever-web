@@ -51,6 +51,7 @@ final class WorkflowExecutionStats
     public static function entities(array $result): int
     {
         if (!in_array($result['status'] ?? '', ['completed', 'success'], true)) return 0;
+        if (isset($result['replay_output_count'])) return $result['replay_output_count'];
         $output = WorkflowOutputView::value($result['output'] ?? null);
         if (is_array($output['items'] ?? null) && array_is_list($output['items'])) return count($output['items']);
         return is_array($output) && array_is_list($output) ? count($output) : 1;

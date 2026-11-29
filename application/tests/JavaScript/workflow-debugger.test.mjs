@@ -29,7 +29,7 @@ test('clicking a replay node opens its snapshot popover without replacing its ou
     panel.inspectReplayNode('a', {querySelector: () => card});
     assert.equal(panel.replaySettingsOpen, true);
     assert.equal(panel.replayAnchor, card);
-    assert.equal(panel.debugTab, 'output');
+    assert.equal(panel.replayTab, 'settings');
     assert.equal(panel.debugOutputValue().count, 7);
     assert.equal(settings.limit, 50);
     assert.equal(panel.debugHistoricalSettings().limit, 50);
@@ -37,9 +37,54 @@ test('clicking a replay node opens its snapshot popover without replacing its ou
     assert.ok(!events.some(event => event.type === 'workflow-debug-settings' && event.detail.open));
     panel.setDebugTab('settings');
     assert.equal(panel.debugTab, 'output');
+    panel.setReplayTab('result');
+    assert.equal(panel.replayTab, 'result');
+    assert.equal(panel.debugOutputValue().count, 7);
     panel.closeReplaySettings();
     assert.equal(panel.replaySettingsOpen, false);
     assert.equal(panel.debugOutputValue().count, 7);
+});
+
+test('switching the replay attempt refreshes the substitution without changing the active tab', () => {
+    const {panel} = fixture({}, true);
+    panel.$wire.debugState.status = 'historical';
+    panel.$wire.debugState.results = [
+        {id: 'a', replay_substitutions: {id: 0}},
+        {id: 'a', replay_substitutions: {id: 42}},
+    ];
+    panel.$refs = {replayInspector: {}};
+    panel.$nextTick = callback => callback();
+    panel.queueReplaySettingsPosition = () => {};
+    const rendered = [];
+    panel.renderReplaySettings = () => rendered.push(panel.debugCurrent().replay_substitutions.id);
+    panel.inspectReplayNode('a', {querySelector: () => ({closest: () => null})});
+    panel.setReplayTab('result');
+    panel.selectDebugResult(0);
+    assert.deepEqual(rendered, [42, 0]);
+    assert.equal(panel.replayTab, 'result');
+});
+
+test('an amoCRM start opens its recorded webhook body instead of a settings form', () => {
+    const {panel} = fixture({}, true);
+    panel.$wire.debugState = {
+        status: 'historical', results: [], start_node_id: 'trigger:amo',
+        replay_webhook_bodies: {'trigger:other': null, 'trigger:amo': {leads: {status: [{id: 77}]}}},
+    };
+    panel.$refs = {replayInspector: {}};
+    panel.$nextTick = callback => callback();
+    panel.queueReplaySettingsPosition = () => {};
+    panel.renderReplaySettings = () => assert.fail('Webhook data should replace the settings form');
+    const wrapper = {querySelector: () => ({closest: () => null})};
+    panel.inspectReplayNode('trigger:amo', wrapper);
+    assert.equal(panel.replayShowsWebhookBody(), true);
+    assert.equal(panel.replayWebhookBody().leads.status[0].id, 77);
+    assert.equal(panel.replayActiveStart(), true);
+    panel.inspectReplayNode('trigger:other', wrapper);
+    assert.equal(panel.replayShowsWebhookBody(), true);
+    assert.equal(panel.replayWebhookBody(), null);
+    assert.equal(panel.replayActiveStart(), false);
+    panel.selectDebugNode('a');
+    assert.equal(panel.replayShowsWebhookBody(), false);
 });
 
 test('old executions without saved settings expose data without opening an editable form', () => {

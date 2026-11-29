@@ -67,7 +67,7 @@ final class WorkflowRunReplay
             ->whereHas('workflow', fn (Builder $query) => $query->where('user_id', $userId));
     }
 
-    public static function load(int $runId, int $userId, ?int $workflowId = null): array
+    public static function load(int $runId, int $userId, ?int $workflowId = null, bool $includeSubstitutions = false): array
     {
         $run = self::ownedRuns($userId)->when($workflowId !== null, fn (Builder $query) => $query->where('workflow_id', $workflowId))
             ->with(['workflow', 'steps'])->findOrFail($runId);
@@ -76,6 +76,13 @@ final class WorkflowRunReplay
             'historical' => true,
             'status' => $result['status'] === 'failed' ? 'error' : $result['status'],
         ]), $graph['results']);
+        if ($includeSubstitutions && ! $graph['historical_fallback']) {
+            $steps = $run->steps->keyBy('id');
+            foreach ($results as &$result) {
+                $result['replay_substitutions'] = WorkflowReplayPresentation::substitutions($steps[$result['execution_id']]->input_data ?? []);
+            }
+            unset($result);
+        }
 
         return [
             'run_id' => $run->getKey(),

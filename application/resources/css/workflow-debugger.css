@@ -31,7 +31,6 @@
 .workflow-debug-tabs { display: flex; border-bottom: 1px solid var(--debug-line); padding: 0 18px; }
 .workflow-debug-tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; min-height: 38px; padding: 8px 4px; color: var(--debug-muted); font-size: 12px; }
 .workflow-debug-tabs button[aria-selected=true] { border-bottom-color: #ee795a; color: var(--debug-text); font-weight: 600; }
-.workflow-debug-output-heading { padding: 10px 18px; border-bottom: 1px solid var(--debug-line); font-weight: 600; }
 .workflow-debug-side__body { display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
 .workflow-debug-data { padding: 18px; display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; gap: 10px; }
 .workflow-debug-records { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -62,6 +61,23 @@
 .workflow-replay-inspector .fi-input-wrp { background: var(--inspector-hover); }
 .workflow-replay-inspector .fi-input { width: 100%; min-height: 34px; padding: 6px 10px; opacity: 1; color: var(--inspector-muted); cursor: default; }
 .workflow-replay-inspector__empty { color: var(--inspector-muted); }
+.workflow-replay-inspector__body-title { margin-bottom: 8px; font-weight: 600; }
+.workflow-replay-inspector__tabs { display: flex; gap: 16px; margin-bottom: 12px; border-bottom: 1px solid var(--inspector-border); }
+.workflow-replay-inspector__tabs button { min-height: 34px; padding: 0 2px; border-bottom: 2px solid transparent; color: var(--inspector-muted); }
+.workflow-replay-inspector__tabs button[aria-pressed=true] { border-bottom-color: #ee795a; color: inherit; font-weight: 600; }
+.workflow-replay-inspector .workflow-debug-records { margin-bottom: 12px; }
+.workflow-replay-inspector .workflow-debug-records select { border: 1px solid var(--inspector-border); background: var(--inspector-hover); color: inherit; }
+.workflow-replay-inspector__substitution { margin-top: 4px; color: var(--inspector-muted); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.workflow-replay-inspector__substitution strong { color: inherit; font-weight: 600; }
+.workflow-replay-inspector__summary { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.workflow-replay-inspector__summary[data-tone=success] > strong { color: #16824d; }
+.dark .workflow-replay-inspector__summary[data-tone=success] > strong { color: #82d6a5; }
+.workflow-replay-inspector__summary[data-tone=error] > strong { color: #c23d3d; }
+.dark .workflow-replay-inspector__summary[data-tone=error] > strong { color: #ffaba3; }
+.workflow-replay-inspector__summary dl { display: grid; gap: 4px; font-size: 12px; }
+.workflow-replay-inspector__summary dl > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 8px; }
+.workflow-replay-inspector__summary dt { color: var(--inspector-muted); }
+.workflow-replay-inspector__message { white-space: pre-wrap; }
 .workflow-node-editor #workflow-canvas .workflow-node-card[data-node-family][data-debug-selected=true]:not(.workflow-node-card--disabled) { outline: 2px solid #ee795a; outline-offset: 4px; }
 /* Mount the existing settings form in the tab without duplicating its fields. */
 .workflow-inspector[data-debug-embedded] { right: auto; border: 0; box-shadow: none; animation: none; }

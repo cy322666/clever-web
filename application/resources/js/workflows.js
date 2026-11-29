@@ -2943,6 +2943,7 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         this.selectedDebugId = this.debugCurrent().id || null;
         this.deferDebugRecord();
         this.publishDebugInspection();
+        if (replay && this.replaySettingsOpen) return this.renderReplaySettings();
     },
     moveDebugOccurrence(direction) {
         const results = this.debugOccurrences();
@@ -2991,6 +2992,11 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
             : Boolean(this.selectedDebugId && this.debugNodes().some(node => node.id === this.selectedDebugId && !node.historical));
     },
     debugHistoricalSettings() { return historicalSettings[this.selectedDebugId] ?? {}; },
+    replayShowsWebhookBody() {
+        return replay && Object.hasOwn(this.$wire.debugState.replay_webhook_bodies ?? {}, this.selectedDebugId);
+    },
+    replayWebhookBody() { return this.$wire.debugState.replay_webhook_bodies?.[this.selectedDebugId] ?? null; },
+    replayActiveStart() { return this.selectedDebugId === (this.$wire.debugState.start_node_id || 'trigger'); },
     inspectReplayNode(id, wrapper) {
         if (!this.$wire.debugOpen) this.openDebug();
         this.selectDebugNode(id);
@@ -2998,6 +3004,7 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         if (!replay || !card || !this.$refs?.replayInspector) return;
 
         this.replayAnchor = card;
+        this.replayTab = 'settings';
         this.replaySettingsPosition = {visibility: 'hidden'};
         this.replaySettingsOpen = true;
         const stage = card.closest('.workflow-node-editor__stage');
@@ -3006,21 +3013,26 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
             this.replayCanvasObserver.observe(stage, {attributes: true, attributeFilter: ['style'], subtree: true});
         }
         this.$nextTick(() => this.queueReplaySettingsPosition());
-        return this.renderReplaySettings();
+        if (!this.replayShowsWebhookBody()) return this.renderReplaySettings();
+    },
+    setReplayTab(tab) {
+        this.replayTab = tab;
+        this.$nextTick(() => this.queueReplaySettingsPosition());
     },
     async renderReplaySettings() {
         const root = this.$refs.replayInspector;
         const id = this.selectedDebugId;
+        const index = this.selectedIndex;
         const target = root.querySelector('[data-local-inspector-fields]');
         if (!target) return;
         target.replaceChildren();
-        const isCurrent = () => this.replaySettingsOpen && this.selectedDebugId === id;
+        const isCurrent = () => this.replaySettingsOpen && this.selectedDebugId === id && this.selectedIndex === index;
         try {
             this.replayInspectorReady ??= import('./workflow-local-inspector.mjs')
                 .then(({installReplayInspector}) => installReplayInspector(root));
             const render = await this.replayInspectorReady;
             if (isCurrent()) {
-                render(this.debugNodes().find(node => node.id === id), this.debugHistoricalSettings());
+                render(this.debugNodes().find(node => node.id === id), this.debugHistoricalSettings(), this.debugCurrent().replay_substitutions ?? {});
             }
         } catch {
             this.replayInspectorReady = null;

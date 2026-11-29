@@ -6,6 +6,7 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\EditWorkflow;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ReplayWorkflow;
 use App\Models\User;
 use App\Models\Workflows\Workflow;
+use App\Services\Workflows\WorkflowReplayPresentation;
 use App\Services\Workflows\WorkflowRunReplay;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -166,17 +167,18 @@ class WorkflowRunReplayTest extends TestCase
             ->assertDontSee('workflow-execution-note', false)
             ->assertSee('data-workflow-replay-schemas', false)
             ->assertSee('fieldset disabled', false)
-            ->assertSee('aria-label="Выход ноды"', false)
-            ->assertSeeInOrder(['class="workflow-debug-side workflow-debug-ui"', 'aria-label="Выход ноды"', 'x-ref="replayInspector"'], false)
+            ->assertSeeInOrder(['x-ref="replayInspector"', 'aria-label="Настройки ноды"', 'aria-label="Результат ноды"'], false)
+            ->assertDontSee('class="workflow-debug-side workflow-debug-ui"', false)
+            ->assertDontSee('aria-label="Данные шагов"', false)
             ->assertDontSee('aria-label="Настройки выбранной ноды"', false)
             ->assertDontSee('data-local-inspector-boot', false)
-            ->assertSeeInOrder(['workflow-workbench__identity', 'x-ref="debugHistory"', 'aria-label="Отладка ноды"'], false)
+            ->assertSeeInOrder(['workflow-workbench__identity', 'x-ref="debugHistory"', 'x-ref="replayInspector"'], false)
             ->assertSee('aria-label="Запись выполнения"', false)
             ->assertDontSee('aria-label="Предыдущая запись"', false)
             ->assertDontSee('aria-label="Следующая запись"', false)
             ->assertDontSee('aria-label="Закрыть отладку"', false)
             ->assertDontSee('class="workflow-debug-copy"', false)
-            ->assertSee('class="workflow-debug-json workflow-debug-json--borderless"', false)
+            ->assertDontSee('class="workflow-json-tree workflow-json-tree--framed"', false)
             ->assertDontSee('workflow-node-editor__viewport--editable', false)
             ->assertSee('data-workflow-grid-mark="cross"', false)
             ->assertDontSee('x-bind:x="gridSpacing / 2 - 1"', false)
@@ -193,6 +195,101 @@ class WorkflowRunReplayTest extends TestCase
         $this->assertEquals($before, DB::table('workflows')->where('id', 1)->first());
         $this->assertSame(2, Workflow::withoutGlobalScopes()->count());
         Http::assertNothingSent();
+    }
+
+    public function test_replay_shows_only_recorded_substitutions_for_each_attempt(): void
+    {
+        $steps = DB::table('workflow_run_steps')->where('workflow_run_id', 1)->where('step_id', 'yes');
+        foreach ([1 => 'Найдено: 0', 2 => 'Найдено: 3'] as $attempt => $text) {
+            (clone $steps)->where('attempt_number', $attempt)->update(['input_data' => json_encode([
+                'text' => 'Найдено: {{ count }}',
+                'id' => '{{ id }}',
+                'rules' => [['left' => '{{ status_id }}'], ['left' => '{{ unknown }}']],
+                'headers' => [['name' => 'Authorization', 'value' => '{{ secret }}']],
+                '_resolved_input' => [
+                    'text' => $text, 'id' => null,
+                    'rules' => [['left' => 0], ['left' => '{{ unknown }}']],
+                    'headers' => [['name' => 'Authorization', 'value' => 'private-test-credential']],
+                    'not_a_saved_formula' => 'hidden-metadata',
+                ],
+            ])]);
+        }
+
+        $page = Livewire::test(ReplayWorkflow::class, ['run' => 1])->assertStatus(200);
+        $results = $page->instance()->debugState['results'];
+        $this->assertSame([], $results[0]['replay_substitutions']);
+        $this->assertSame(['text' => 'Найдено: 0', 'id' => null, 'rules.0.left' => 0, 'headers.0.value' => '[REDACTED]'], $results[1]['replay_substitutions']);
+        $this->assertSame('Найдено: 3', $results[2]['replay_substitutions']['text']);
+        $this->assertArrayNotHasKey('resolved_input', $results[2]);
+        $this->assertArrayNotHasKey('replay_substitutions', WorkflowRunReplay::load(1, 1)['results'][2]);
+    }
+
+    public function test_amo_crm_trigger_replay_shows_the_whole_saved_body_only_for_the_active_start(): void
+    {
+        $step = DB::table('workflow_runs')->where('id', 1);
+        $context = json_decode($step->value('context_data'), true, flags: JSON_THROW_ON_ERROR);
+        $amo = ['type' => 'amocrm-status-lead', 'config' => ['source' => 'amocrm', 'event' => 'status_lead', 'entity' => 'lead', 'action' => 'status']];
+        $context['variables']['_definition_snapshot']['trigger'] = $amo;
+        $context['variables']['_definition_snapshot']['additional_triggers'] = [
+            ['id' => 'trigger:status', 'name' => 'Сменился статус'] + $amo,
+        ];
+        $item = ['id' => '77', 'old_status_id' => '100', 'status_id' => '200'];
+        $payload = ['account' => ['id' => '11'], 'leads' => ['status' => [$item, ['id' => '78']]], 'token' => 'test-secret'];
+        $context['trigger_data'] = $amo['config'] + [
+            '_workflow_start_node_id' => 'trigger:status', 'payload' => $payload, 'item' => $item,
+            'webhook' => ['headers' => ['x-test' => 'not-part-of-the-body']],
+        ];
+        $step->update(['context_data' => json_encode($context, JSON_THROW_ON_ERROR)]);
+
+        $page = Livewire::test(ReplayWorkflow::class, ['run' => 1])->assertStatus(200)
+            ->assertSee('aria-label="Тело события"', false)
+            ->assertSet('debugState.start_node_id', 'trigger:status')
+            ->assertSet('debugState.display_trigger_data.id', '77');
+        $safePayload = array_replace($payload, ['token' => '[REDACTED]']);
+        $this->assertSame(['trigger' => null, 'trigger:status' => $safePayload], $page->instance()->debugState['replay_webhook_bodies']);
+        $this->assertArrayNotHasKey('trigger:status', $page->instance()->getReplayNodeSettings());
+        $storedContext = DB::table('workflow_runs')->where('id', 1)->value('context_data');
+        $this->assertSame($payload, json_decode($storedContext, true, flags: JSON_THROW_ON_ERROR)['trigger_data']['payload']);
+        Http::assertNothingSent();
+    }
+
+    public function test_legacy_amo_crm_replay_does_not_rebuild_a_missing_webhook_body_from_the_item(): void
+    {
+        $input = ['source' => 'amocrm', 'entity' => 'lead', 'item' => ['id' => 77]];
+        $this->assertSame(['trigger' => null], WorkflowReplayPresentation::amoWebhookBodies([], $input, 'trigger', true));
+        $this->assertSame([], WorkflowReplayPresentation::amoWebhookBodies(['trigger' => ['type' => 'manual']], $input, 'trigger', false));
+    }
+
+    public function test_telegram_replay_returns_a_summary_without_the_raw_response(): void
+    {
+        $step = DB::table('workflow_run_steps')->where('workflow_run_id', 1)->where('step_id', 'yes')->where('attempt_number', 2);
+        $output = ['message_id' => 41, 'chat' => ['title' => 'Поддержка', 'id' => -21], 'text' => "Строка 1\nСтрока 2",
+            'date' => 1795878610, 'from' => ['id' => 51], 'entities' => [['type' => 'url']]];
+        $step->update(['action_type' => 'telegram_send_message', 'output_data' => json_encode($output)]);
+
+        $page = Livewire::test(ReplayWorkflow::class, ['run' => 1])->assertStatus(200);
+        $result = $page->instance()->debugState['results'][2];
+        $this->assertSame('Сообщение отправлено', $result['replay_summary']['title']);
+        $this->assertSame($output['text'], $result['replay_summary']['text']);
+        $this->assertSame('Поддержка', $result['replay_summary']['chat']);
+        $this->assertNotEmpty($result['replay_summary']['time']);
+        $this->assertSame(1, $result['replay_output_count']);
+        $this->assertArrayNotHasKey('output', $result);
+        $this->assertArrayNotHasKey('display_output', $result);
+        $this->assertArrayNotHasKey('output', $page->instance()->nodeRunResults['yes']);
+        $this->assertSame($output, json_decode($step->first()->output_data, true));
+        Http::assertNothingSent();
+    }
+
+    public function test_telegram_replay_does_not_infer_delivery(): void
+    {
+        $result = ['type' => 'telegram_send_message', 'status' => 'completed'];
+        $view = fn (array $item) => WorkflowReplayPresentation::presentResult($item + $result)['replay_summary'];
+
+        $this->assertSame('Подтверждение отправки не сохранено', $view([])['title']);
+        $this->assertSame('Симуляция: сообщение не отправлялось', $view(['output' => ['dry_run' => true]])['title']);
+        $this->assertSame('Отправка не подтверждена', $view(['status' => 'error', 'error' => 'Telegram не подтвердил отправку.'])['title']);
+        $this->assertSame('Нода пропущена', $view(['status' => 'skipped'])['title']);
     }
 
     public function test_snapshot_cannot_be_edited_saved_or_executed(): void

@@ -9,9 +9,6 @@
         </div>
     </header>
     @endunless
-    @if($isReplay)
-    <header class="workflow-debug-output-heading">Выход</header>
-    @else
     <nav class="workflow-debug-tabs" role="tablist" aria-label="Данные ноды" x-show="debugConfigured() || selectedDebugId">
         @foreach(['settings' => 'Настройки', 'input' => 'Вход', 'output' => 'Выход'] as $tab => $label)
             <button type="button" role="tab" id="debug-{{ $tab }}-{{ $this->getId() }}" aria-controls="{{ $tab === 'settings' ? 'workflow-debug-settings-' : 'debug-data-' }}{{ $this->getId() }}"
@@ -19,7 +16,6 @@
                 :aria-selected="debugTab === @js($tab)" :tabindex="debugTab === @js($tab) ? 0 : -1" x-on:click="setDebugTab(@js($tab))" x-on:keydown.arrow-right.prevent="nextDebugTab(1)" x-on:keydown.arrow-left.prevent="nextDebugTab(-1)">{{ $label }}</button>
         @endforeach
     </nav>
-    @endif
     <div class="workflow-debug-side__body">
         @unless($isReadOnly)
         <section x-show="!debugConfigured() && !selectedDebugId" class="workflow-debug-start">
@@ -32,15 +28,12 @@
             </fieldset>
         </section>
         @endunless
-        @unless($isReplay)
         <section id="workflow-debug-settings-{{ $this->getId() }}" role="tabpanel" aria-labelledby="debug-settings-{{ $this->getId() }}" :aria-owns="debugTab === 'settings' && debugSettingsAvailable() ? 'workflow-node-inspector-{{ $this->getId() }}' : null" class="workflow-debug-settings" x-show="debugTab === 'settings' && selectedDebugId" aria-label="Настройки выбранной ноды">
             <p x-show="!debugSettingsAvailable()" x-text="debugHistoryView() ? 'Откройте сохранённый запуск из списка истории, чтобы посмотреть настройки.' : 'У этой ноды нет параметров. Выберите «Вход» или «Выход», чтобы посмотреть данные.'"></p>
         </section>
-        @endunless
         {{-- Livewire updates the state, Alpine owns the JSON rows and record selection. --}}
         <section wire:ignore id="debug-data-{{ $this->getId() }}"
-            @if($isReplay) role="region" aria-label="Выход ноды"
-            @else role="tabpanel" :aria-labelledby="'debug-' + debugTab + '-{{ $this->getId() }}'" @endif
+            role="tabpanel" :aria-labelledby="'debug-' + debugTab + '-{{ $this->getId() }}'"
             class="workflow-debug-data" x-show="debugTab !== 'settings' && (debugConfigured() || selectedDebugId)">
             @unless($isReadOnly)
             <div class="workflow-debug-records" x-show="!debugHistoryView()" x-cloak>

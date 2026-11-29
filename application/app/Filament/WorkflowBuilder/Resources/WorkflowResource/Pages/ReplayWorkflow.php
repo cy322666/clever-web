@@ -8,6 +8,7 @@ use App\Models\Workflows\WorkflowRun;
 use App\Services\Workflows\Testing\WorkflowReportSanitizer;
 use App\Services\Workflows\WorkflowGraph;
 use App\Services\Workflows\WorkflowInspectorSchema;
+use App\Services\Workflows\WorkflowReplayPresentation;
 use App\Services\Workflows\WorkflowRunReplay;
 use App\Services\Workflows\WorkflowStartNodes;
 use App\Workflows\Triggers\GenericWebhookTrigger;
@@ -37,7 +38,7 @@ class ReplayWorkflow extends EditWorkflow
         $ownerId = (bool) Auth::user()?->is_root
             ? (int) WorkflowRun::withoutGlobalScope('tenant')->findOrFail((int) $run)->user_id
             : (int) Auth::id();
-        $replay = WorkflowRunReplay::load((int) $run, $ownerId);
+        $replay = WorkflowRunReplay::load((int) $run, $ownerId, includeSubstitutions: true);
 
         parent::mount($replay['workflow_id']);
         $this->loadHistoricalRun($replay);
@@ -56,11 +57,13 @@ class ReplayWorkflow extends EditWorkflow
         $this->debugStartNodeId = $replay['input']['_workflow_start_node_id'] ?? 'trigger';
         $this->debugOpen = true;
         $this->debugReal = $this->debugRealConfirmed = false;
-        $this->debugState = ['status' => 'historical', 'real' => false, 'run_id' => $replay['run_id'], 'results' => $this->explainDebugResults($replay['results']),
+        $results = array_map(WorkflowReplayPresentation::presentResult(...), $this->explainDebugResults($replay['results']));
+        $this->debugState = ['status' => 'historical', 'real' => false, 'run_id' => $replay['run_id'], 'results' => $results,
             'start_node_id' => $this->debugStartNodeId,
             'display_trigger_data' => \App\Services\Workflows\WorkflowOutputView::trigger($replay['input']),
+            'replay_webhook_bodies' => WorkflowReplayPresentation::amoWebhookBodies($this->definition, $replay['input'], $this->debugStartNodeId, $this->replayRecordedOnly),
             'next_id' => null, 'error' => null];
-        $this->nodeRunResults = collect($replay['results'])->keyBy('id')->all();
+        $this->nodeRunResults = collect($results)->keyBy('id')->all();
         $this->nodeRunResults[$this->debugStartNodeId] = ['historical' => true, 'status' => 'completed', 'output' => $replay['input']];
     }
 
@@ -101,6 +104,8 @@ class ReplayWorkflow extends EditWorkflow
 
         $settings = [];
         foreach (WorkflowStartNodes::all($this->definition) as $id => $start) {
+            if (array_key_exists($id, $this->debugState['replay_webhook_bodies'] ?? [])) continue;
+
             $settings[$id] = $start['config'] ?? [];
         }
         foreach (WorkflowGraph::nodes($this->definition['actions'] ?? []) as $node) {
