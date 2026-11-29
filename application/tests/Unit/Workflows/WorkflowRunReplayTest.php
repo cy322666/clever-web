@@ -166,8 +166,10 @@ class WorkflowRunReplayTest extends TestCase
             ->assertSet('debugInputMode', 'json')->assertSet('nodeRunResults.yes.output.id', 99)
             ->assertDontSee('workflow-execution-note', false)
             ->assertSee('data-workflow-replay-schemas', false)
-            ->assertSee('fieldset disabled', false)
-            ->assertSeeInOrder(['x-ref="replayInspector"', 'aria-label="Настройки ноды"', 'aria-label="Результат ноды"'], false)
+            ->assertSee('fieldset aria-label="Сохранённые настройки ноды"', false)
+            ->assertSee('role="dialog" aria-label="Подставленное значение"', false)
+            ->assertSeeInOrder(['x-ref="replayInspector"', 'aria-label="Настройки ноды"'], false)
+            ->assertDontSee('aria-label="Результат ноды"', false)
             ->assertDontSee('class="workflow-debug-side workflow-debug-ui"', false)
             ->assertDontSee('aria-label="Данные шагов"', false)
             ->assertDontSee('aria-label="Настройки выбранной ноды"', false)
@@ -179,7 +181,7 @@ class WorkflowRunReplayTest extends TestCase
             ->assertDontSee('aria-label="Закрыть отладку"', false)
             ->assertDontSee('class="workflow-debug-copy"', false)
             ->assertDontSee('class="workflow-json-tree workflow-json-tree--framed"', false)
-            ->assertDontSee('workflow-node-editor__viewport--editable', false)
+            ->assertSee('workflow-node-editor__viewport--replay', false)
             ->assertSee('data-workflow-grid-mark="cross"', false)
             ->assertDontSee('x-bind:x="gridSpacing / 2 - 1"', false)
             ->assertDontSee('aria-label="Сохранить"', false)
@@ -243,6 +245,7 @@ class WorkflowRunReplayTest extends TestCase
 
         $page = Livewire::test(ReplayWorkflow::class, ['run' => 1])->assertStatus(200)
             ->assertSee('aria-label="Тело события"', false)
+            ->assertSee('workflowJsonViewer(null, true)', false)
             ->assertSet('debugState.start_node_id', 'trigger:status')
             ->assertSet('debugState.display_trigger_data.id', '77');
         $safePayload = array_replace($payload, ['token' => '[REDACTED]']);
@@ -260,7 +263,7 @@ class WorkflowRunReplayTest extends TestCase
         $this->assertSame([], WorkflowReplayPresentation::amoWebhookBodies(['trigger' => ['type' => 'manual']], $input, 'trigger', false));
     }
 
-    public function test_telegram_replay_returns_a_summary_without_the_raw_response(): void
+    public function test_telegram_replay_keeps_the_canvas_count_without_sending_the_raw_response(): void
     {
         $step = DB::table('workflow_run_steps')->where('workflow_run_id', 1)->where('step_id', 'yes')->where('attempt_number', 2);
         $output = ['message_id' => 41, 'chat' => ['title' => 'Поддержка', 'id' => -21], 'text' => "Строка 1\nСтрока 2",
@@ -269,27 +272,12 @@ class WorkflowRunReplayTest extends TestCase
 
         $page = Livewire::test(ReplayWorkflow::class, ['run' => 1])->assertStatus(200);
         $result = $page->instance()->debugState['results'][2];
-        $this->assertSame('Сообщение отправлено', $result['replay_summary']['title']);
-        $this->assertSame($output['text'], $result['replay_summary']['text']);
-        $this->assertSame('Поддержка', $result['replay_summary']['chat']);
-        $this->assertNotEmpty($result['replay_summary']['time']);
         $this->assertSame(1, $result['replay_output_count']);
         $this->assertArrayNotHasKey('output', $result);
         $this->assertArrayNotHasKey('display_output', $result);
         $this->assertArrayNotHasKey('output', $page->instance()->nodeRunResults['yes']);
         $this->assertSame($output, json_decode($step->first()->output_data, true));
         Http::assertNothingSent();
-    }
-
-    public function test_telegram_replay_does_not_infer_delivery(): void
-    {
-        $result = ['type' => 'telegram_send_message', 'status' => 'completed'];
-        $view = fn (array $item) => WorkflowReplayPresentation::presentResult($item + $result)['replay_summary'];
-
-        $this->assertSame('Подтверждение отправки не сохранено', $view([])['title']);
-        $this->assertSame('Симуляция: сообщение не отправлялось', $view(['output' => ['dry_run' => true]])['title']);
-        $this->assertSame('Отправка не подтверждена', $view(['status' => 'error', 'error' => 'Telegram не подтвердил отправку.'])['title']);
-        $this->assertSame('Нода пропущена', $view(['status' => 'skipped'])['title']);
     }
 
     public function test_snapshot_cannot_be_edited_saved_or_executed(): void
@@ -326,7 +314,7 @@ class WorkflowRunReplayTest extends TestCase
             ->assertSee('aria-label="Сохранить"', false)
             ->assertSeeInOrder(['aria-label="Отладка ноды"', 'x-ref="debugHistory"'], false)
             ->assertSee('aria-label="Закрыть отладку"', false)
-            ->assertSee('workflow-node-editor__viewport--editable', false)
+            ->assertDontSee('workflow-node-editor__viewport--replay', false)
             ->assertSee('class="workflow-debug-json"', false)
             ->assertDontSee('workflow-debug-json--borderless', false)
             ->assertSee('x-bind:x="gridSpacing / 2 - 1"', false)

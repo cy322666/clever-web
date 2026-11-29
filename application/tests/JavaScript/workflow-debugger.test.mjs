@@ -13,7 +13,7 @@ function fixture(settings, replay = false) {
     panel.$wire = {$id:'flow',debugOpen:true,debugState:{status:'ready',results:[],next_id:'a'},workflowActions:[{id:'a',name:'Проверка'},{id:'loop',name:'Каждый заказ'}]};
     panel.$watch = () => {};
     panel.initDebugPanel();
-    return {panel, events};
+    return {panel, events, window};
 }
 
 test('clicking a replay node opens its snapshot popover without replacing its output', () => {
@@ -29,7 +29,6 @@ test('clicking a replay node opens its snapshot popover without replacing its ou
     panel.inspectReplayNode('a', {querySelector: () => card});
     assert.equal(panel.replaySettingsOpen, true);
     assert.equal(panel.replayAnchor, card);
-    assert.equal(panel.replayTab, 'settings');
     assert.equal(panel.debugOutputValue().count, 7);
     assert.equal(settings.limit, 50);
     assert.equal(panel.debugHistoricalSettings().limit, 50);
@@ -37,15 +36,12 @@ test('clicking a replay node opens its snapshot popover without replacing its ou
     assert.ok(!events.some(event => event.type === 'workflow-debug-settings' && event.detail.open));
     panel.setDebugTab('settings');
     assert.equal(panel.debugTab, 'output');
-    panel.setReplayTab('result');
-    assert.equal(panel.replayTab, 'result');
-    assert.equal(panel.debugOutputValue().count, 7);
     panel.closeReplaySettings();
     assert.equal(panel.replaySettingsOpen, false);
     assert.equal(panel.debugOutputValue().count, 7);
 });
 
-test('switching the replay attempt refreshes the substitution without changing the active tab', () => {
+test('switching the replay attempt refreshes the substitutions shown by the popover', () => {
     const {panel} = fixture({}, true);
     panel.$wire.debugState.status = 'historical';
     panel.$wire.debugState.results = [
@@ -58,10 +54,61 @@ test('switching the replay attempt refreshes the substitution without changing t
     const rendered = [];
     panel.renderReplaySettings = () => rendered.push(panel.debugCurrent().replay_substitutions.id);
     panel.inspectReplayNode('a', {querySelector: () => ({closest: () => null})});
-    panel.setReplayTab('result');
     panel.selectDebugResult(0);
     assert.deepEqual(rendered, [42, 0]);
-    assert.equal(panel.replayTab, 'result');
+    assert.equal(panel.replaySettingsOpen, true);
+});
+
+test('only the most recently clicked expression shows a substitution window', () => {
+    const {panel} = fixture({}, true);
+    panel.replaySettingsOpen = true;
+    panel.$nextTick = callback => callback();
+    panel.queueReplaySettingsPosition = () => {};
+    const field = () => ({
+        isConnected: true,
+        setAttribute(name, value) { this[name] = value; },
+        focus() { this.focused = true; },
+    });
+    const first = field(), second = field();
+    panel.openReplayValue(first, {path:'text', recorded:true, value:'First line\nSecond line'});
+    assert.equal(first['aria-expanded'], 'true');
+    const nested = {items: [{id:0, active:false}]};
+    panel.openReplayValue(second, {path:'data', recorded:true, value:nested});
+    assert.equal(first['aria-expanded'], 'false');
+    assert.equal(second['aria-expanded'], 'true');
+    assert.equal(panel.replayValue.value, nested);
+    panel.escapeReplaySettings();
+    assert.equal(panel.replayValue, null);
+    assert.equal(panel.replaySettingsOpen, true);
+    assert.equal(second.focused, true);
+
+    panel.openReplayValue(first, {path:'text', recorded:true, value:null});
+    panel.renderReplaySettings = () => assert.equal(panel.replayValue, null);
+    panel.selectDebugResult(0);
+    assert.equal(first['aria-expanded'], 'false');
+});
+
+test('the preview fits to the right of settings, or along the bottom of narrow canvases', () => {
+    const {panel, window} = fixture({}, true);
+    window.innerWidth = 1120;
+    window.innerHeight = 800;
+    const area = {left:0, right:1120, top:84, bottom:790};
+    window.workflowInspectorPlacement = () => ({left:640, top:250, maxHeight:420, arrow:'above', offset:214});
+    panel.replayAnchor = {
+        closest: () => ({getBoundingClientRect: () => area}), isConnected: true,
+        getBoundingClientRect: () => ({}), querySelector: () => null,
+    };
+    panel.$refs = {replayInspector: {querySelector: () => ({scrollHeight:400})}};
+    panel.replayValue = {path:'id'};
+    panel.positionReplaySettings();
+    const px = value => parseFloat(value);
+    assert.equal(px(panel.replayValuePosition.left), px(panel.replaySettingsPosition.left) + px(panel.replaySettingsPosition.width) + 12);
+    assert.ok(px(panel.replayValuePosition.left) + px(panel.replayValuePosition.width) <= area.right - 10);
+    window.innerWidth = area.right = 390;
+    panel.positionReplaySettings();
+    assert.equal(panel.replayValuePosition.bottom, '20px');
+    assert.equal(panel.replayValuePosition.right, '10px');
+    assert.equal(panel.replayValuePosition.width, '370px');
 });
 
 test('an amoCRM start opens its recorded webhook body instead of a settings form', () => {

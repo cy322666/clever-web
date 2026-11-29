@@ -2880,8 +2880,10 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
     selectedIndex: -1, selectedDebugId: null, playing: false, busy: false,
     debugTab: 'output', debugError: '', debugRequestName: null, followDebug: true,
     historyOptions: null, historyLoading: false, historyError: '',
+    historyStatus: '', historyDate: '', historyFilteredOptions: null,
     replaySettingsOpen: false, replaySettingsPosition: {}, replaySettingsPlacement: null,
     replayAnchor: null, replayFrame: null,
+    replayValue: null, replayValueAnchor: null, replayValuePosition: {},
     initDebugPanel() {
         this.updateDebugSelection();
         this.$watch('$wire.debugOpen', open => {
@@ -2943,7 +2945,10 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         this.selectedDebugId = this.debugCurrent().id || null;
         this.deferDebugRecord();
         this.publishDebugInspection();
-        if (replay && this.replaySettingsOpen) return this.renderReplaySettings();
+        if (replay && this.replaySettingsOpen) {
+            this.closeReplayValue();
+            return this.renderReplaySettings();
+        }
     },
     moveDebugOccurrence(direction) {
         const results = this.debugOccurrences();
@@ -3003,8 +3008,8 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         const card = wrapper?.querySelector('[data-workflow-node-card]');
         if (!replay || !card || !this.$refs?.replayInspector) return;
 
+        this.closeReplayValue();
         this.replayAnchor = card;
-        this.replayTab = 'settings';
         this.replaySettingsPosition = {visibility: 'hidden'};
         this.replaySettingsOpen = true;
         const stage = card.closest('.workflow-node-editor__stage');
@@ -3014,10 +3019,6 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         }
         this.$nextTick(() => this.queueReplaySettingsPosition());
         if (!this.replayShowsWebhookBody()) return this.renderReplaySettings();
-    },
-    setReplayTab(tab) {
-        this.replayTab = tab;
-        this.$nextTick(() => this.queueReplaySettingsPosition());
     },
     async renderReplaySettings() {
         const root = this.$refs.replayInspector;
@@ -3029,7 +3030,7 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         const isCurrent = () => this.replaySettingsOpen && this.selectedDebugId === id && this.selectedIndex === index;
         try {
             this.replayInspectorReady ??= import('./workflow-local-inspector.mjs')
-                .then(({installReplayInspector}) => installReplayInspector(root));
+                .then(({installReplayInspector}) => installReplayInspector(root, (field, value) => this.openReplayValue(field, value)));
             const render = await this.replayInspectorReady;
             if (isCurrent()) {
                 render(this.debugNodes().find(node => node.id === id), this.debugHistoricalSettings(), this.debugCurrent().replay_substitutions ?? {});
@@ -3039,6 +3040,28 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
             if (isCurrent()) target.textContent = 'Не удалось показать сохранённые настройки. Обновите страницу.';
         }
         if (isCurrent()) this.queueReplaySettingsPosition();
+    },
+    openReplayValue(field, preview) {
+        if (!this.replaySettingsOpen) return;
+        this.replayValueAnchor?.setAttribute('aria-expanded', 'false');
+        this.replayValueAnchor = field;
+        field.setAttribute('aria-expanded', 'true');
+        if (!this.replayValue) this.replayValuePosition = {visibility: 'hidden'};
+        this.replayValue = preview;
+        this.queueReplaySettingsPosition();
+    },
+    closeReplayValue(restoreFocus = false) {
+        const field = this.replayValueAnchor;
+        if (!field) return;
+        field.setAttribute('aria-expanded', 'false');
+        this.replayValueAnchor = null;
+        this.replayValue = null;
+        if (restoreFocus && field.isConnected) field.focus({preventScroll: true});
+        this.queueReplaySettingsPosition();
+    },
+    escapeReplaySettings() {
+        if (this.replayValue) this.closeReplayValue(true);
+        else this.closeReplaySettings();
     },
     queueReplaySettingsPosition() {
         if (!this.replaySettingsOpen || this.replayFrame !== null) return;
@@ -3058,17 +3081,33 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         const height = Math.min(window.innerHeight * .7, Math.max(56, fields.scrollHeight + 2));
         const caption = card.querySelector('.workflow-node-card__caption')?.getBoundingClientRect();
         const placed = window.workflowInspectorPlacement(card.getBoundingClientRect(), bounds, width, height, false, 0, caption);
+        let left = placed.left;
+        if (this.replayValue) {
+            const available = bounds.right - bounds.left - 20;
+            const gap = 12;
+            if (available >= width + gap + 272) {
+                const valueWidth = Math.min(380, available - width - gap);
+                left = Math.min(left, bounds.right - 10 - width - gap - valueWidth);
+                const maxHeight = Math.min(bounds.bottom - bounds.top - 20, window.innerHeight * .65);
+                const top = Math.min(placed.top, bounds.bottom - maxHeight - 10);
+                this.replayValuePosition = {left: left + width + gap + 'px', top: top + 'px', width: valueWidth + 'px', maxHeight: maxHeight + 'px'};
+            } else {
+                this.replayValuePosition = {right: window.innerWidth - bounds.right + 10 + 'px', bottom: window.innerHeight - bounds.bottom + 10 + 'px',
+                    width: Math.max(1, Math.min(380, available)) + 'px', maxHeight: Math.min(bounds.bottom - bounds.top - 20, window.innerHeight * .4) + 'px'};
+            }
+        }
         this.replaySettingsPlacement = placed.arrow;
-        this.replaySettingsPosition = {left: placed.left + 'px', top: placed.top + 'px', width: width + 'px',
-            maxHeight: placed.maxHeight + 'px', '--inspector-arrow-offset': (placed.offset ?? width / 2) + 'px'};
+        this.replaySettingsPosition = {left: left + 'px', top: placed.top + 'px', width: width + 'px',
+            maxHeight: placed.maxHeight + 'px', '--inspector-arrow-offset': Math.max(14, Math.min(width - 14, (placed.offset ?? width / 2) + placed.left - left)) + 'px'};
     },
     dismissReplaySettings(event) {
-        if (!this.replaySettingsOpen || this.$refs.replayInspector.contains(event.target)) return;
+        if (!this.replaySettingsOpen || this.$refs.replayInspector.contains(event.target) || this.$refs.replayValuePanel?.contains(event.target)) return;
         if (event.target.closest?.('[data-workflow-node-card], .workflow-canvas-controls, .workflow-canvas-execution-controls')) return;
         this.closeReplaySettings();
     },
     closeReplaySettings() {
         this.replaySettingsOpen = false;
+        this.closeReplayValue();
         this.replayAnchor = null;
         this.replayCanvasObserver?.disconnect();
         if (this.replayFrame !== null) window.cancelAnimationFrame(this.replayFrame);
@@ -3081,12 +3120,18 @@ window.workflowDebugPanel = (historicalSettings = {}, replay = false) => ({
         if (this.$nextTick) this.$nextTick(announce); else announce();
     },
     debugHistoryLabel() { return this.$wire.debugState.run_id ? 'История · #' + this.$wire.debugState.run_id : 'История'; },
-    async loadDebugHistory(refresh = false) {
-        if (this.historyLoading || (!refresh && this.historyOptions !== null)) return;
+    historyMenuRuns() { return ((this.historyStatus || this.historyDate) ? this.historyFilteredOptions : this.historyOptions) ?? []; },
+    async loadDebugHistory(refresh = false, menu = false) {
+        const status = menu ? this.historyStatus : '';
+        const date = menu ? this.historyDate : '';
+        const filtered = Boolean(status || date);
+        const key = filtered ? 'historyFilteredOptions' : 'historyOptions';
+        if (this.historyLoading || (!refresh && this[key] !== null)) return;
         this.historyLoading = true; this.historyError = '';
+        if (filtered) this.historyFilteredOptions = null;
         try {
-            const runs = await this.$wire.recentDebugRuns(true);
-            this.historyOptions = Object.entries(runs || {})
+            const runs = filtered ? await this.$wire.recentDebugRuns(true, status || null, date || null) : await this.$wire.recentDebugRuns(true);
+            this[key] = Object.entries(runs || {})
                 .map(([id, run]) => ({id: Number(id), ...(typeof run === 'string' ? {label: run} : run)}))
                 .sort((a, b) => b.id - a.id);
         }
@@ -3218,7 +3263,7 @@ window.workflowValueClipboard = () => ({
     },
 });
 
-window.workflowJsonViewer = (initialValue) => ({
+window.workflowJsonViewer = (initialValue, expandedByDefault = false) => ({
     ...window.workflowValueClipboard(),
     value: initialValue,
     signature: null,
@@ -3226,7 +3271,7 @@ window.workflowJsonViewer = (initialValue) => ({
     initialized: false,
     init() {
         this.signature = JSON.stringify(this.value);
-        this.collapseNested();
+        this.resetFolding();
         this.initialized = true;
     },
     setValue(value) {
@@ -3234,7 +3279,7 @@ window.workflowJsonViewer = (initialValue) => ({
         if (this.signature === signature && this.initialized) return;
         this.value = value;
         this.signature = signature;
-        this.collapseNested();
+        this.resetFolding();
         this.initialized = true;
     },
     type(value) {
@@ -3257,8 +3302,8 @@ window.workflowJsonViewer = (initialValue) => ({
         });
         return result;
     },
-    collapseNested() {
-        this.collapsed = this.branchPaths().filter((branch) => branch.depth >= 1).map((branch) => branch.path);
+    resetFolding() {
+        this.collapsed = expandedByDefault ? [] : this.branchPaths().filter((branch) => branch.depth >= 1).map((branch) => branch.path);
     },
     toggle(path) {
         this.collapsed = this.collapsed.includes(path)

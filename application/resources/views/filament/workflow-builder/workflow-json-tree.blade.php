@@ -5,11 +5,9 @@
 
 <div
     @class(['workflow-json-tree', 'workflow-json-tree--framed' => $framed ?? false])
+    x-data="workflowJsonViewer(@js($usesExpression ? null : ($value ?? null)), @js($expandedByDefault ?? false))"
     @if($usesExpression)
-        x-data="workflowJsonViewer(null)"
         x-effect="setValue({!! $expression !!})"
-    @else
-        x-data="workflowJsonViewer(@js($value ?? null))"
     @endif
 >
     @if(($framed ?? false) && $copyWhen !== 'false')

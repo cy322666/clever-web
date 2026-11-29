@@ -477,9 +477,10 @@ function itemExamples(items) {
 const el = (tag, className = '', text = '') => { const node = document.createElement(tag); node.className = className; node.textContent = text; return node; };
 const json = value => JSON.stringify(value ?? null);
 
-export function installReplayInspector(root) {
+export function installReplayInspector(root, openValue) {
     const schemas = JSON.parse(root.querySelector('[data-workflow-replay-schemas]').textContent);
     const local = installLocalInspector(null, {schemas, conditionFields: []}, root, true);
+    local.openReplayValue = openValue;
     return (node, saved, substitutions = {}) => {
         local.id = node?.id;
         local.type = node?.type;
@@ -668,6 +669,21 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
         if (!field.labelHidden) node.append(el('span','fi-fo-field-label-content',label));
         const wrapper = el('div','fi-input-wrp');
         const multiline = ['code','textarea','headers'].includes(field.kind) || field.rows || text.includes('\n');
+        if (typeof value === 'string' && /\{\{[\s\S]*?\}\}/.test(value)) {
+            const button = el('button','fi-input workflow-replay-inspector__value-trigger');
+            button.type = 'button';
+            button.setAttribute('aria-label', 'Подставленное значение: ' + label);
+            button.setAttribute('aria-haspopup','dialog');
+            button.setAttribute('aria-controls', local.root.dataset.replayValuePanel);
+            button.setAttribute('aria-expanded','false');
+            button.append(el('span', multiline ? 'is-multiline' : '', text));
+            button.addEventListener('click', () => {
+                const substitutions = local.replaySubstitutions;
+                local.openReplayValue(button, {path, label, recorded: Object.hasOwn(substitutions, path), value: substitutions[path]});
+            });
+            wrapper.append(button);node.append(wrapper);
+            return node;
+        }
         const select = !multiline && !Array.isArray(value) && ['select', 'buttons'].includes(field.kind);
         const input = el(multiline ? 'textarea' : select ? 'select' : 'input','fi-input');
         if (multiline) input.rows = Math.min(Math.max(text.split('\n').length, 2), 8);
@@ -681,17 +697,6 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
         input.placeholder = '—';
         input.setAttribute('aria-label',label);
         wrapper.append(input);node.append(wrapper);
-        if (typeof value === 'string' && /\{\{[\s\S]*?\}\}/.test(value)) {
-            const substitutions = local.replaySubstitutions;
-            const preview = el('p','workflow-replay-inspector__substitution');
-            if (Object.hasOwn(substitutions, path)) {
-                const actual = substitutions[path];
-                preview.append(el('span','','Подставилось: '), el('strong','',actual == null || actual === '' ? 'Пустое значение' : format(actual)));
-            } else {
-                preview.textContent = 'Подстановка не записана';
-            }
-            node.append(preview);
-        }
         return node;
     }
     if (readOnly) return local;

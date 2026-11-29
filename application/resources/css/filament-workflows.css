@@ -5656,13 +5656,13 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
 
 .dark .workflow-workbench__main > .workflow-node-editor,
 .dark .workflow-node-library { border-color: var(--workflow-dark-line); }
-.workflow-node-editor__viewport--editable {
+.workflow-node-editor__viewport--replay {
     background-color: #f1f2f4;
 }
 .dark .workflow-node-editor__viewport {
     background-color: var(--workflow-dark-canvas);
 }
-.dark .workflow-node-editor__viewport--editable {
+.dark .workflow-node-editor__viewport--replay {
     background-color: #191919;
 }
 .dark :is(.workflow-node-library, .workflow-node-library__panel, .workflow-node-library__search-wrap) {

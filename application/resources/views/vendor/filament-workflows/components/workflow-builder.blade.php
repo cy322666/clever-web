@@ -194,7 +194,7 @@
                 }"
                 @class([
                     'workflow-node-editor__viewport',
-                    'workflow-node-editor__viewport--editable' => !$isReadOnly,
+                    'workflow-node-editor__viewport--replay' => $isReplay,
                 ])
             >
                 @include('filament.workflow-builder.workflow-canvas-grid', ['gridCrosses' => $isReadOnly])

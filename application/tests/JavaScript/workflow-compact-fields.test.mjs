@@ -107,6 +107,19 @@ test('JSON row content handles folding and copying; dragging still carries the e
     assert.doesNotMatch(picker,/x-on:click="insert\(row.item\)"/);
 });
 
+test('the webhook body starts expanded and its branches can still be folded', () => {
+    const viewer = components().workflowJsonViewer(null, true);
+    viewer.init();
+    const body = {leads: {status: [{id: 42}]}};
+    viewer.setValue(body);
+    assert.equal(viewer.rows.find(row => row.path === '$.leads.status.0.id')?.value, 42);
+    viewer.toggle('$.leads');
+    viewer.setValue(body);
+    assert.equal(viewer.rows.find(row => row.path === '$.leads').collapsed, true);
+    viewer.setValue({leads: {status: [{id: 43}]}});
+    assert.equal(viewer.rows.find(row => row.path === '$.leads.status.0.id')?.value, 43);
+});
+
 test('copy feedback appears only after clipboard success, stays near the value and expires', async () => {
     let resolveCopy, expire;
     const cleared = [];
