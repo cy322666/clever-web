@@ -10,7 +10,7 @@
     @endif
     <title>Подключение amoCRM | Clever</title>
     @include('components.favicon')
-    <link rel="stylesheet" href="/fonts/clevercrm/clevercrm-v1.css">
+    <link rel="stylesheet" href="/fonts/clevercrm/clevercrm-brandbook-v2.css">
     <script>
         try {
             const theme = localStorage.getItem('theme');
@@ -19,19 +19,19 @@
         } catch (_) {}
     </script>
     <style>
-        :root { color-scheme: light; font-family: Manrope, sans-serif; --page: #f6f4f0; --text: #1c1917; --muted: #78716c; --border: #d6d3d1; --accent: #ff6a00; }
+        :root { color-scheme: light; font-family: Mulish, sans-serif; --page: #f7f7f7; --text: #262626; --muted: #4f4f4f; --border: #d9d9d9; --accent: #ff4e36; }
         :root[data-theme="dark"] { color-scheme: dark; --page: #111111; --text: #fafaf9; --muted: #a8a29e; --border: #44403c; }
         * { box-sizing: border-box; }
         body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 32px 24px; background: var(--page); color: var(--text); }
         main { width: min(440px, 100%); }
         .logo { display: block; width: 116px; height: auto; margin-bottom: 40px; }
-        h1 { margin: 0 0 12px; font-size: clamp(24px, 5vw, 28px); font-weight: 700; line-height: 1.35; }
+        h1 { font-family: 'Jost', 'Mulish', sans-serif; margin: 0 0 12px; font-size: clamp(24px, 5vw, 28px); font-weight: 700; line-height: 1.35; }
         p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--muted); }
         .loading { display: flex; align-items: center; gap: 12px; margin-top: 24px; color: var(--muted); font-size: 14px; }
         .spinner { flex: none; width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
         .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
         a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; font-weight: 600; }
-        a.primary { background: var(--accent); border-color: var(--accent); color: #1c1917; }
+        a.primary { background: var(--accent); border-color: var(--accent); color: #262626; }
         a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
         @keyframes spin { to { transform: rotate(360deg); } }
         @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

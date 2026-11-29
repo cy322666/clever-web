@@ -1,0 +1,15 @@
+/* CLEVER brandbook v1.0, palette and typography (pages 13 and 14).
+   UI interaction shades are derived from the brand accent. */
+:root {
+    --brand-accent: #ff4e36;
+    --brand-accent-hover: #ff6b56;
+    --brand-accent-ink: #b92e1c;
+    --brand-accent-soft: #fff0ed;
+    --brand-ink: #262626;
+    --brand-gray: #4f4f4f;
+    --brand-muted: #a3a3a3;
+    --brand-border: #d9d9d9;
+    --brand-soft: #f7f7f7;
+    --brand-white: #ffffff;
+    --font-heading: "Jost", "Mulish", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+}

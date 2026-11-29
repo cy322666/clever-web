@@ -1,10 +1,10 @@
 .workflow-compact-picker {
     --field-picker-panel: #fff;
-    --field-picker-border: #dce1e8;
-    --field-picker-text: #293444;
-    --field-picker-muted: #627084;
-    --field-picker-hover: #f2f4f7;
-    --field-picker-accent: #b44a33;
+    --field-picker-border: #d9d9d9;
+    --field-picker-text: #262626;
+    --field-picker-muted: #6e6e6e;
+    --field-picker-hover: #f7f7f7;
+    --field-picker-accent: #ff4e36;
     position: fixed;
     z-index: 49;
     display: flex;
@@ -17,12 +17,12 @@
     font-size: 13px;
 }
 .dark .workflow-compact-picker {
-    --field-picker-panel: var(--workflow-dark-panel, #14161b);
-    --field-picker-border: var(--workflow-dark-line, #343842);
-    --field-picker-text: #eeeff4;
-    --field-picker-muted: #a4a8b4;
-    --field-picker-hover: var(--workflow-dark-hover, #262a32);
-    --field-picker-accent: #ffa16e;
+    --field-picker-panel: var(--workflow-dark-panel, #161616);
+    --field-picker-border: var(--workflow-dark-line, #383838);
+    --field-picker-text: #efefef;
+    --field-picker-muted: #a8a8a8;
+    --field-picker-hover: var(--workflow-dark-hover, #2a2a2a);
+    --field-picker-accent: #ff4e36;
 }
 .workflow-compact-picker button:focus-visible { outline: 2px solid var(--field-picker-accent); outline-offset: -2px; }
 .workflow-compact-picker__scroll {
@@ -81,11 +81,11 @@
     margin-inline-start: auto;
     padding-inline: 10px;
     border-radius: 4px;
-    background: #f69379;
-    color: #231713;
+    background: #ff4e36;
+    color: #ff4e36;
     font-weight: 650;
 }
-.workflow-compact-picker__footer .workflow-compact-picker__insert:enabled:hover { background: #ffa992; }
+.workflow-compact-picker__footer .workflow-compact-picker__insert:enabled:hover { background: #ff4e36; }
 .workflow-compact-picker__footer .workflow-compact-picker__insert:disabled {
     background: var(--field-picker-hover);
     color: var(--field-picker-muted);
@@ -98,14 +98,14 @@
     place-items: center;
     min-width: 34px;
     min-height: 32px;
-    color: #ae4e28;
-    border: 1px solid #dce1e8;
+    color: #ff4e36;
+    border: 1px solid #d9d9d9;
     border-radius: 6px;
     font: 600 13px monospace;
 }
-.workflow-compact-field-toggle:is(:hover,[aria-expanded=true]) { background: #f2f4f7; }
-.dark .workflow-compact-field-toggle { color: #ffa16e; border-color: #464954; }
-.dark .workflow-compact-field-toggle:is(:hover,[aria-expanded=true]) { background: #383a42; }
+.workflow-compact-field-toggle:is(:hover,[aria-expanded=true]) { background: #f7f7f7; }
+.dark .workflow-compact-field-toggle { color: #ff4e36; border-color: #494949; }
+.dark .workflow-compact-field-toggle:is(:hover,[aria-expanded=true]) { background: #3a3a3a; }
 .workflow-compact-field-control { display: flex; align-items: stretch; min-width: 0; }
 .workflow-compact-field-control__value { flex: 1 1 auto; min-width: 0; }
 .workflow-compact-field-control:has(> .workflow-compact-field-toggle:not([style*="display: none"])) .fi-input-wrp {
@@ -120,14 +120,14 @@
     min-height: 34px;
     padding: 4px 9px;
     overflow: hidden;
-    color: #ae4e28;
-    background: #f2f4f7;
-    border: 1px solid #dce1e8;
+    color: #ff4e36;
+    background: #f7f7f7;
+    border: 1px solid #d9d9d9;
     border-radius: 6px 0 0 6px;
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
 }
-.dark .workflow-compact-field-chip { color: #ffa16e; background: #383a42; border-color: #464954; }
+.dark .workflow-compact-field-chip { color: #ff4e36; background: #3a3a3a; border-color: #494949; }
 .workflow-compact-field-manual { margin-left: auto; font-size: 11px; }

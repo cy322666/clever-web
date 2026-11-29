@@ -1,0 +1,45 @@
+{
+  "css_source": "https://fonts.googleapis.com/css2?family=Jost%3Awght%40300..800&family=Mulish%3Awght%40300..800&display=swap",
+  "assets": [
+    {
+      "file": "jost-brandbook-cyrillic-300-800.woff2",
+      "bytes": 10140,
+      "source": "https://fonts.gstatic.com/s/jost/v20/92zatBhPNqw73oDd4jQmfxIC7w.woff2"
+    },
+    {
+      "file": "jost-brandbook-latin-ext-300-800.woff2",
+      "bytes": 17204,
+      "source": "https://fonts.gstatic.com/s/jost/v20/92zatBhPNqw73ord4jQmfxIC7w.woff2"
+    },
+    {
+      "file": "jost-brandbook-latin-300-800.woff2",
+      "bytes": 26588,
+      "source": "https://fonts.gstatic.com/s/jost/v20/92zatBhPNqw73oTd4jQmfxI.woff2"
+    },
+    {
+      "file": "mulish-brandbook-cyrillic-ext-300-800.woff2",
+      "bytes": 21256,
+      "source": "https://fonts.gstatic.com/s/mulish/v18/1Ptvg83HX_SGhgqk0gotYKNnBcif.woff2"
+    },
+    {
+      "file": "mulish-brandbook-cyrillic-300-800.woff2",
+      "bytes": 15892,
+      "source": "https://fonts.gstatic.com/s/mulish/v18/1Ptvg83HX_SGhgqk2wotYKNnBcif.woff2"
+    },
+    {
+      "file": "mulish-brandbook-vietnamese-300-800.woff2",
+      "bytes": 9784,
+      "source": "https://fonts.gstatic.com/s/mulish/v18/1Ptvg83HX_SGhgqk0AotYKNnBcif.woff2"
+    },
+    {
+      "file": "mulish-brandbook-latin-ext-300-800.woff2",
+      "bytes": 26912,
+      "source": "https://fonts.gstatic.com/s/mulish/v18/1Ptvg83HX_SGhgqk0QotYKNnBcif.woff2"
+    },
+    {
+      "file": "mulish-brandbook-latin-300-800.woff2",
+      "bytes": 29896,
+      "source": "https://fonts.gstatic.com/s/mulish/v18/1Ptvg83HX_SGhgqk3wotYKNnBQ.woff2"
+    }
+  ]
+}

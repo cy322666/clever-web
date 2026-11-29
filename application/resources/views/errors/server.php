@@ -25,7 +25,7 @@ $copy = $english ? [
     <meta name="referrer" content="no-referrer">
     <title><?= $copy['title'] ?> | Clever</title>
     <?= view('components.favicon')->render() ?>
-    <link rel="stylesheet" href="/fonts/clevercrm/clevercrm-v1.css">
+    <link rel="stylesheet" href="/fonts/clevercrm/clevercrm-brandbook-v2.css">
     <script>
         try {
             const theme = localStorage.getItem('theme');
@@ -36,24 +36,24 @@ $copy = $english ? [
     <style>
         :root {
             color-scheme: light;
-            --page: #f6f4f0;
+            --page: #f7f7f7;
             --surface: #fff;
-            --text: #292524;
-            --muted: #706860;
-            --border: #e8e1d7;
-            --accent: #ff6a00;
-            --accent-soft: #fff1e5;
-            --glow: #ffe4cb;
+            --text: #262626;
+            --muted: #4f4f4f;
+            --border: #d9d9d9;
+            --accent: #ff4e36;
+            --accent-soft: #fff0ed;
+            --glow: #ffe2dd;
         }
         :root[data-theme="dark"] {
             color-scheme: dark;
-            --page: #151413;
-            --surface: #211f1d;
-            --text: #faf7f2;
-            --muted: #b5ada5;
-            --border: #403a34;
-            --accent-soft: #39271a;
-            --glow: #332214;
+            --page: #141414;
+            --surface: #262626;
+            --text: #f7f7f7;
+            --muted: #a3a3a3;
+            --border: #4f4f4f;
+            --accent-soft: #40231e;
+            --glow: #262626;
         }
         * { box-sizing: border-box; }
         body {
@@ -65,7 +65,7 @@ $copy = $english ? [
             padding: 40px 20px;
             color: var(--text);
             background: radial-gradient(ellipse at 75% 5%, var(--glow), transparent 48%), var(--page);
-            font-family: 'Manrope', 'Segoe UI', sans-serif;
+            font-family: 'Mulish', 'Segoe UI', sans-serif;
             -webkit-font-smoothing: antialiased;
         }
         .error-shell { width: 100%; max-width: 600px; }
@@ -91,7 +91,7 @@ $copy = $english ? [
             letter-spacing: .025em;
         }
         .error-code svg { color: var(--accent); }
-        h1 { margin: 0; font-size: clamp(28px, 4vw, 38px); line-height: 1.2; font-weight: 750; letter-spacing: -.04em; }
+        h1 { font-family: 'Jost', 'Mulish', sans-serif; margin: 0; font-size: clamp(28px, 4vw, 38px); line-height: 1.2; font-weight: 750; letter-spacing: -.04em; }
         .description { max-width: 440px; margin: 18px 0 32px; color: var(--muted); font-size: 15px; line-height: 1.8; }
         .actions { display: flex; flex-wrap: wrap; gap: 12px; }
         .button {
@@ -110,9 +110,9 @@ $copy = $english ? [
             font-weight: 700;
             line-height: 1.4;
         }
-        .button-primary { background: var(--accent); border-color: var(--accent); color: #24170b; }
+        .button-primary { background: var(--accent); border-color: var(--accent); color: #262626; }
         .button:hover { border-color: var(--accent); }
-        .button-primary:hover { background: #f47b24; }
+        .button-primary:hover { background: #ff6b56; }
         .button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
         svg { flex-shrink: 0; }
         .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
