@@ -34,7 +34,7 @@ class WorkflowBrowserDocumentTest extends TestCase
         $this->assertNotEmpty($boot['actions']['amocrm_get_contact']['icon']);
         $this->assertNotEmpty($boot['triggers']['amocrm-delete-contact']['defaults']);
         $this->assertArrayHasKey('customers.list', $boot['operations']);
-        $this->assertSame(['leads.list', 'contacts.list', 'companies.list', 'tasks.list'], array_keys($boot['readLibrary']));
+        $this->assertSame(['leads.list', 'contacts.list', 'companies.list', 'customers.list', 'tasks.list'], array_keys($boot['readLibrary']));
     }
 
     private function workflow(): Workflow
