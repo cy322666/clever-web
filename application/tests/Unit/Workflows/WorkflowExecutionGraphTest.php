@@ -45,10 +45,6 @@ class WorkflowExecutionGraphTest extends TestCase
         $run->workflow->definition = ['actions'=>[], 'canvas_layout'=>['action:if'=>['x'=>9999,'y'=>0]]];
         $graph = WorkflowExecutionGraph::fromRun($run);
         $this->assertSame($context['variables']['_definition_snapshot'], $graph['definition']);
-        $view = file_get_contents(resource_path('views/filament/workflow-builder/workflow-execution-canvas.blade.php'));
-        $this->assertStringContainsString(':read-only="true" :execution-nodes=', $view);
-        foreach (['canvas_layout','canvas_positions','canvas_edge_routes'] as $key) $this->assertStringContainsString("['$key']",$view);
-        $this->assertStringNotContainsString('class="workflow-execution-node" style="left:', $view);
     }
 
     public function test_missing_saved_output_is_not_reported_as_an_empty_action_result(): void
@@ -103,7 +99,6 @@ class WorkflowExecutionGraphTest extends TestCase
         $this->assertSame(1,$nodes['action:if']['item_count']);
         $this->assertSame(0,$nodes['action:yes']['item_count']);
         $this->assertSame(1,$graph['results'][0]['execution_id']);
-        $this->assertStringContainsString('workflow-execution-inspector" wire:ignore',file_get_contents(resource_path('views/filament/workflow-builder/workflow-execution-canvas.blade.php')));
     }
 
 }

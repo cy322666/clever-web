@@ -3088,66 +3088,6 @@ window.workflowDebugPanel = (historicalSettings = {}) => ({
     },
 });
 
-window.workflowExecutionViewer = (graph) => ({
-    graph, selectedIndex: graph.results.length ? 0 : -1, selectedTriggerId: graph.start_node_id || 'trigger', pendingNode: null, exchangeIndex: 0,
-    updateGraph(next) {
-        const selected = this.selectedNodeId();
-        const record = this.current().execution_id;
-        const index = this.selectedIndex;
-        this.graph = next;
-        if (selected === 'trigger' || selected.startsWith('trigger:')) { this.selectedIndex = -1; this.selectedTriggerId = selected; this.pendingNode = null; return; }
-        const match = record != null ? next.results.findIndex(r => r.execution_id === record) : index;
-        if (match >= 0 && next.results[match] && 'action:' + next.results[match].id === selected) {
-            this.selectedIndex = match;
-            return;
-        }
-        this.selectNode(selected);
-    },
-    isAmoStep() { return (this.current().type || '').startsWith('amocrm_'); },
-    exchanges() { return this.current().output?.amo_exchange || []; },
-    exchange() { return this.exchanges()[this.exchangeIndex] || this.exchanges()[0]; },
-    requestData() {
-        if (this.selectedIndex < 0 && !this.pendingNode) return this.triggerData();
-        if (!this.isAmoStep()) return this.current().display_input ?? {message:'Входные данные этого шага не записаны.'};
-        if (this.exchange()) return this.exchange().request?.body ?? this.exchange().request?.query ?? null;
-        return {message: this.current().output?.deduplicated
-            ? 'Найден существующий контакт: POST создания не отправлялся. HTTP-журнал этого старого шага не сохранён.'
-            : 'HTTP-запрос этого шага не сохранён.'};
-    },
-    exchangeResponse() { return this.current().display_responses?.[this.exchangeIndex] ?? this.current().display_responses?.[0] ?? this.exchange()?.response?.body ?? null; },
-    exchangeHasBody() { const response = this.exchangeResponse(); return response !== null && response !== '' && (!Array.isArray(response) || response.length > 0) && (typeof response !== 'object' || Object.keys(response).length > 0); },
-    responseData() {
-        if (this.selectedIndex < 0 && !this.pendingNode) return this.triggerData();
-        if (this.isAmoStep() && this.exchange() && this.exchangeHasBody()) return this.exchangeResponse();
-        if (Object.prototype.hasOwnProperty.call(this.current(), 'display_output')) return this.current().display_output;
-        if (this.isAmoStep() && this.exchange()) return this.exchange().response?.body ?? null;
-        return this.current().display_output ?? {message:'Выходные данные этого шага не записаны.'};
-    },
-    responseEmpty() { const value = this.responseData(); return Array.isArray(value) ? value.length === 0 : value !== null && typeof value === 'object' && Object.keys(value).length === 0; },
-    executions() { return this.graph.results.map((result,index) => ({...result,index})).filter(result => result.id === this.current().id); },
-    selectExecution(index) { this.pendingNode = null; this.exchangeIndex = 0; this.selectedIndex = Number(index); },
-    executionLabel(result) {
-        const time = result.started_at ? new Date(result.started_at).toLocaleTimeString('ru-RU') : '';
-        return 'Выполнение ' + result.occurrence + ' из ' + result.occurrence_count + (time ? ' · ' + time : '') + ' · ' + this.statusLabel(result.status);
-    },
-    triggerData() { return this.selectedTriggerId === (this.graph.start_node_id || 'trigger')
-        ? (this.graph.display_trigger_data ?? {message:'Данные запуска не записаны.'})
-        : {message:'Этот запуск начался от другого триггера.'}; },
-    current() { return this.pendingNode ? {id:this.pendingNode.id.slice(7),name:this.pendingNode.name,status:'not_executed',display_output:{message:'Эта нода не выполнялась в выбранном запуске.'}}
-        : this.graph.results[this.selectedIndex] || this.graph.nodes.find(node => node.id === this.selectedTriggerId) || {}; },
-    selectedNodeId() { return this.selectedIndex < 0 && !this.pendingNode ? this.selectedTriggerId : 'action:' + this.current().id; },
-    selectNode(id) {
-        this.exchangeIndex = 0;
-        if (id === 'trigger' || id.startsWith('trigger:')) { this.selectedIndex = -1; this.selectedTriggerId = id; this.pendingNode = null; return; }
-        this.selectedIndex = this.graph.results.findLastIndex(r => 'action:' + r.id === id);
-        this.pendingNode = this.selectedIndex === -1 ? this.graph.nodes.find(node => node.id === id) : null;
-    },
-    previous() { this.exchangeIndex = 0; this.pendingNode = null; this.selectedIndex = Math.max(-1, this.selectedIndex - 1); },
-    next() { this.exchangeIndex = 0; this.pendingNode = null; this.selectedIndex = Math.min(this.graph.results.length - 1, this.selectedIndex + 1); },
-    pretty(value) { return JSON.stringify(value, null, 2); },
-    statusLabel(value) { return {completed:'Выполнено', skipped:'Пропущено', failed:'Ошибка', error:'Ошибка', running:'Выполняется'}[value] || value; },
-});
-
 window.workflowValueClipboard = () => ({
     copiedRow: null,
     copyError: '',

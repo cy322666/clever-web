@@ -341,9 +341,8 @@ function gridGeometry(canvas) {
 
 test('grid marks stay on the same world coordinates through fractional zoom, pan and native scroll', () => {
     const {canvas} = fixture();
-    for (const view of ['vendor/filament-workflows/components/workflow-builder', 'filament/workflow-builder/workflow-execution-canvas']) {
-        assert.match(readFileSync(new URL(`../../resources/views/${view}.blade.php`, import.meta.url), 'utf8'), /@include\('filament\.workflow-builder\.workflow-canvas-grid', \['gridCrosses' => (?:\$isReadOnly|true)\]\)/);
-    }
+    const view = readFileSync(new URL('../../resources/views/vendor/filament-workflows/components/workflow-builder.blade.php', import.meta.url), 'utf8');
+    assert.match(view, /@include\('filament\.workflow-builder\.workflow-canvas-grid', \['gridCrosses' => \$isReadOnly\]\)/);
     for (const scale of [0.01, 0.05, 0.249, 0.25, 0.499, 0.5, 0.599, 0.6, 0.601, 0.999, 1, 1.333, 2]) {
         canvas.scale = scale;
         canvas.translateX = -123;
@@ -1401,13 +1400,10 @@ test('pointer cancellation, lost capture and window blur stop pan without cleari
         f.canvas.moveCanvas(f.event(100,200));
         assert.equal(f.canvas.translateX, 0);
     }
-    for (const path of ['../../resources/views/vendor/filament-workflows/components/workflow-builder.blade.php',
-        '../../resources/views/filament/workflow-builder/workflow-execution-canvas.blade.php']) {
-        const view = readFileSync(new URL(path, import.meta.url), 'utf8');
-        assert.match(view, /x-on:blur.window="stopCanvasPan\(true\)"/);
-        assert.match(view, /x-on:lostpointercapture="stopCanvasPan\(true, \$event.pointerId\)"/);
-        assert.match(view, /x-on:wheel="onCanvasWheel\(\$event\)"/);
-    }
+    const view = readFileSync(new URL('../../resources/views/vendor/filament-workflows/components/workflow-builder.blade.php', import.meta.url), 'utf8');
+    assert.match(view, /x-on:blur.window="stopCanvasPan\(true\)"/);
+    assert.match(view, /x-on:lostpointercapture="stopCanvasPan\(true, \$event.pointerId\)"/);
+    assert.match(view, /x-on:wheel="onCanvasWheel\(\$event\)"/);
 });
 
 test('pan never hijacks node controls, editable fields or another active canvas gesture', () => {

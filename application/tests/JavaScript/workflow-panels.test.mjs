@@ -44,33 +44,6 @@ test('picker uses immutable compact sources and previews containers without dupl
     assert.equal(picker.preview,'[1000] / 17');
 });
 
-test('history shows captured HTTP exchanges and preserves the selected step on refresh', () => {
-    const exchange = {request:{method:'POST',body:[{text:'Привет'}]},response:{code:200,body:{id:42}}};
-    const a = {id:'a',type:'amocrm_add_note',output:{amo_exchange:[exchange]}};
-    const b = {id:'b',type:'workflow_delay',output:{seconds:5}};
-    const viewer = components().workflowExecutionViewer({results:[a,b],nodes:[]});
-    assert.equal(viewer.requestData(),exchange.request.body);
-    assert.equal(viewer.responseData(),exchange.response.body);
-    viewer.selectNode('action:b');
-    viewer.updateGraph({results:[a,b,{id:'c'}],nodes:[]});
-    assert.equal(viewer.selectedNodeId(),'action:b');
-    assert.equal(viewer.isAmoStep(),false);
-    const old = components().workflowExecutionViewer({results:[{id:'a',type:'amocrm_add_note',output:{action:'note_created'},display_output:{action:'note_created'}}],nodes:[]});
-    assert.equal(old.responseData().action,'note_created');
-    assert.match(old.requestData().message,/не сохранён/);
-    assert.equal(Object.hasOwn(old.requestData(),'configuration'),false);
-});
-
-test('history falls back to the node result when amoCRM returns an empty response body', () => {
-    const result = {id:'update',type:'amocrm_update_lead_fields',output:{amo_exchange:[{response:{code:204,body:[]}}]},
-        display_output:{action:'updated',entity_id:77},display_responses:[[]]};
-    const viewer = components().workflowExecutionViewer({results:[result],nodes:[]});
-    assert.equal(viewer.responseData().entity_id,77);
-    assert.equal(viewer.responseEmpty(),false);
-    viewer.graph.results[0].display_output = [];
-    assert.equal(viewer.responseEmpty(),true);
-});
-
 test('JSON input renders compact nested values while insertion keeps the original body path', () => {
     const fields = [
         {key:'.body',parent:null,label:'Результат',type:'object',available:true},
@@ -104,60 +77,6 @@ test('trigger schema offers expressions before a run without showing invented va
     field.sources = picker.sources;
     field.suggest({target:{value:'{{ $("Событие").ele', selectionStart:20, hasAttribute:()=>true}});
     assert.equal(field.suggestions[0].expression, '{{ $("Событие").element_id }}');
-});
-
-test('history preserves exact attempts, trigger selection and HTTP selection during polling', () => {
-    const a={id:'a',execution_id:10}, b={id:'b',execution_id:11};
-    const viewer=components().workflowExecutionViewer({results:[a,b],nodes:[]});
-    viewer.exchangeIndex=1;
-    viewer.updateGraph({results:[a,b,{id:'a',execution_id:12},{id:'b',execution_id:13}],nodes:[]});
-    assert.equal(viewer.current().execution_id,10);
-    assert.equal(viewer.exchangeIndex,1);
-    viewer.previous();
-    assert.equal(viewer.selectedIndex,-1);
-    viewer.updateGraph({results:[a,b],nodes:[]});
-    assert.equal(viewer.selectedIndex,-1);
-    viewer.next();
-    assert.equal(viewer.current().execution_id,10);
-});
-
-test('all three executions of the same node can be selected with distinct request and response bodies', () => {
-    const results = [1,2,3].map(n => ({id:'note',type:'amocrm_add_note',execution_id:n,occurrence:n,occurrence_count:3,
-        output:{amo_exchange:[{request:{body:{text:'Attempt '+n}},response:{body:{id:n}}}]}}));
-    const viewer = components().workflowExecutionViewer({results,nodes:[]});
-    viewer.selectNode('action:note');
-    assert.equal(viewer.executions().length,3);
-    for (let index=0; index<3; index++) {
-        viewer.selectExecution(index);
-        assert.equal(viewer.responseData().id,index+1);
-        assert.equal(viewer.requestData().text,'Attempt '+(index+1));
-        assert.match(viewer.executionLabel(viewer.current()),new RegExp('Выполнение '+(index+1)+' из 3'));
-    }
-    const legacy = components().workflowExecutionViewer({results:[{id:'contact',type:'amocrm_create_contact',input:{name:'Test'},output:{entity_id:77,deduplicated:true},display_output:{entity_id:77}}],nodes:[]});
-    assert.equal(legacy.responseData().entity_id,77);
-    assert.match(legacy.requestData().message,/POST создания не отправлялся/);
-    assert.equal(Object.hasOwn(legacy.requestData(),'configuration'),false);
-});
-
-test('history input shows the captured business value, never the condition config', () => {
-    const result={id:'if',type:'control-condition',input:{logic:'and'},resolved_input:{logic:'and'},display_input:{count:0,items:[]},display_output:false};
-    const viewer=components().workflowExecutionViewer({results:[result],nodes:[],display_trigger_data:{id:42}});
-    assert.equal(viewer.requestData().count,0);
-    assert.equal(viewer.responseData(),false);
-    viewer.previous();
-    assert.equal(viewer.requestData().id,42);
-});
-
-test('history trigger selection exposes only the selected start body on both panes', () => {
-    const viewer=components().workflowExecutionViewer({results:[{id:'a'}],nodes:[{id:'trigger:hook',name:'Вебхук'}],
-        start_node_id:'trigger:hook',display_trigger_data:{id:77,name:'Заявка'}});
-    viewer.selectNode('trigger:hook');
-    assert.equal(viewer.selectedNodeId(),'trigger:hook');
-    assert.equal(viewer.current().name,'Вебхук');
-    assert.equal(viewer.requestData().id,77);
-    assert.equal(viewer.responseData().name,'Заявка');
-    viewer.selectNode('trigger');
-    assert.match(viewer.responseData().message,/другого триггера/);
 });
 
 test('live debug trigger selection shows the projected body, not the transport envelope', () => {
