@@ -13,7 +13,7 @@ class WorkflowThemePlacementTest extends TestCase
     {
         $css = file_get_contents(resource_path('css/filament-workflows.css'));
         $rules = [
-            '.workflow-history-page .workflow-workbench__quick-action' => ['background: transparent !important', 'color: #697482 !important'],
+            '.workflow-history-page .workflow-workbench__quick-action' => ['background: transparent !important', 'color: #737373 !important'],
             '.dark .workflow-history-page .workflow-workbench__quick-action' => ['background: transparent !important', 'color: var(--workflow-dark-text) !important'],
             '.dark .workflow-history-page .workflow-workbench__quick-action:is(:hover, :focus-visible)' => ['background: var(--workflow-dark-hover) !important'],
         ];
