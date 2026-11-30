@@ -8,6 +8,8 @@ use App\Services\Sqns\AmoContacts;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
+use Ufee\Amo\Base\Models\CustomField\EmailField;
+use Ufee\Amo\Base\Models\CustomField\PhoneField;
 use Ufee\Amo\Models\Contact;
 use Ufee\Amo\Oauthapi;
 use Ufee\Amo\Services\Contacts;
@@ -20,10 +22,12 @@ class AmoContactsTest extends TestCase
         $calls = [];
         $contact = $this->createMock(Contact::class);
         $contact->method('__get')->with('id')->willReturn(42);
-        $contact->method('cf')->willReturn(new class
-        {
-            public function setValue(string $value): void {}
-        });
+        $phone = $this->createMock(PhoneField::class);
+        $phone->expects($match === null ? $this->once() : $this->never())
+            ->method('setValue')->with('+79261234567');
+        $email = $this->createMock(EmailField::class);
+        $email->expects($this->once())->method('setValue')->with('owner@example.test');
+        $contact->method('cf')->willReturnMap([['Email', $email], ['Телефон', $phone]]);
         $contact->expects($this->once())->method('save');
 
         $contacts = $this->createMock(Contacts::class);

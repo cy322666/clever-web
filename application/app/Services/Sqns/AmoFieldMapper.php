@@ -62,6 +62,11 @@ class AmoFieldMapper
                 throw new \RuntimeException('Поле amoCRM из маппинга не найдено: '.$target);
             }
 
+            // Стандартный телефон задаётся в AmoContacts при создании контакта.
+            if ($entityType === 'contacts' && $field->code === 'PHONE') {
+                continue;
+            }
+
             $fieldPayload = $this->fieldPayload($field, $value);
 
             if ($fieldPayload) {

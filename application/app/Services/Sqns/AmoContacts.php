@@ -23,16 +23,16 @@ class AmoContacts
 
             if ($responsibleUserId)
                 $contact->responsible_user_id = $responsibleUserId;
+
+            $phone = $this->phoneForStore(filled($client->phone) ? $client->phone : $client->additional_phone);
+
+            if ($phone !== null) {
+                $contact->cf('Телефон')->setValue($phone);
+            }
         }
 
         if (filled($client->email)) {
             $contact->cf('Email')->setValue(mb_strtolower(trim((string) $client->email)));
-        }
-
-        $phone = filled($client->phone) ? $client->phone : $client->additional_phone;
-
-        if (filled($phone)) {
-            $contact->cf('Телефон')->setValue($this->phoneForStore($phone));
         }
 
         $contact->save();

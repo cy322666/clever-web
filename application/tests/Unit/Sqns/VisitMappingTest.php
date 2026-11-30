@@ -8,8 +8,12 @@ use App\Jobs\Sqns\SyncVisitToAmo;
 use App\Models\Integrations\Sqns\Client;
 use App\Models\Integrations\Sqns\Setting;
 use App\Models\Integrations\Sqns\Visit;
+use App\Services\amoCRM\Client as AmoClient;
 use App\Services\Sqns\AmoFieldMapper;
 use App\Services\Sqns\AmoLeads;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class VisitMappingTest extends TestCase
@@ -87,6 +91,37 @@ class VisitMappingTest extends TestCase
         $this->assertSame('Предпочитает утро', $values['client_comment']);
         $this->assertSame('М', $values['client_sex']);
         $this->assertSame(['Повторный'], $values['client_tags']);
+    }
+
+    public function test_contact_mapping_skips_the_standard_phone_field(): void
+    {
+        config([
+            'database.default' => 'sqns_contact_mapping_test',
+            'database.connections.sqns_contact_mapping_test' => ['driver' => 'sqlite', 'database' => ':memory:'],
+        ]);
+        Schema::create('amocrm_fields', function (Blueprint $table): void {
+            $table->unsignedBigInteger('user_id');
+            $table->string('entity_type');
+            $table->unsignedBigInteger('field_id');
+            $table->boolean('active');
+            $table->string('code')->nullable();
+            $table->string('type');
+        });
+        $scope = ['user_id' => 1, 'entity_type' => 'contacts', 'active' => true];
+        DB::table('amocrm_fields')->insert([
+            $scope + ['field_id' => 100, 'code' => 'PHONE', 'type' => 'multitext'],
+            $scope + ['field_id' => 101, 'code' => null, 'type' => 'text'],
+        ]);
+
+        $amoCrm = $this->createMock(AmoClient::class);
+        $amoCrm->expects($this->once())->method('requestV4')->with('PATCH', '/api/v4/contacts/42', [
+            'custom_fields_values' => [['field_id' => 101, 'values' => [['value' => 'Комментарий']]]],
+        ])->willReturn([]);
+
+        (new AmoFieldMapper($amoCrm, new Setting(['user_id' => 1])))->apply('contacts', 42, [
+            ['field_sqns' => 'client_phone', 'field_amo' => 100],
+            ['field_sqns' => 'client_comment', 'field_amo' => 101],
+        ], ['client_phone' => '+7 (926) 123-45-67', 'client_comment' => 'Комментарий']);
     }
 
     public function test_setting_is_ready_only_with_token_and_all_status_mappings(): void
