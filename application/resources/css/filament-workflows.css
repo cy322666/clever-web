@@ -405,6 +405,62 @@ body.fi-body {
     box-shadow: 0 0 0 1px rgb(255 78 54 / 0.18) !important;
 }
 
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page {
+    --sqns-input-background: #252321;
+    --sqns-input-outline: #837b72;
+    --sqns-muted: #c2bab0;
+    --sqns-focus: #ff9854;
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page
+    :is(.fi-input-wrp, .fi-select-input):not(.fi-disabled, :disabled, .fi-input-wrp .fi-select-input) {
+    --sqns-current-outline: var(--sqns-input-outline);
+    background-color: var(--sqns-input-background) !important;
+    box-shadow: inset 0 0 0 1px var(--sqns-validation-outline, var(--sqns-current-outline)) !important;
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-input-wrp .fi-select-input {
+    background-color: transparent !important;
+    box-shadow: none !important;
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page
+    :is(.fi-input-wrp, .fi-select-input):not(.fi-disabled, :disabled, .fi-input-wrp .fi-select-input):focus-within {
+    --sqns-current-outline: var(--sqns-focus);
+    box-shadow: inset 0 0 0 2px var(--sqns-validation-outline, var(--sqns-current-outline)) !important;
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-input-wrp.fi-invalid {
+    --sqns-validation-outline: #ff8580;
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page input.fi-input:not(:disabled)::placeholder,
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-select-input-placeholder,
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-input-wrp-suffix .fi-icon-btn:not(:disabled) .fi-icon {
+    color: var(--sqns-muted);
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-select-input .fi-dropdown-panel {
+    background-color: #302c28 !important;
+    color: #f5f1eb;
+    box-shadow: 0 0 0 1px var(--sqns-input-outline), 0 10px 24px rgb(0 0 0 / 0.48) !important;
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-select-input-search-ctn {
+    background-color: var(--sqns-input-background);
+    box-shadow: 0 1px 0 #5d554d;
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-select-input-option-group .fi-dropdown-header {
+    color: var(--sqns-muted);
+}
+
+.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page
+    .fi-select-input-option:not(.fi-disabled):is(:hover, .fi-selected, [aria-selected="true"]) {
+    background-color: #523b2c;
+    box-shadow: inset 2px 0 var(--sqns-focus);
+}
+
 .workflow-list-badge .fi-badge,
 .workflow-list-badge.fi-badge {
     border: 1px solid color-mix(in oklab, currentColor 12%, transparent);
