@@ -32,13 +32,16 @@ class AmoSync
             throw new \RuntimeException('Не найдены настройки SQNS или аккаунт amoCRM.');
         }
 
-        $status = $visit->amoStatus($setting);
+        $branch = $setting->branchSettings($visit->organization_id);
+        $status = $visit->amoStatus($setting, $branch);
 
         if (empty($status->pipeline_id) || empty($status->status_id)) {
             throw new \RuntimeException('Не настроен этап amoCRM для события «'.$visit->eventLabel().'».');
         }
 
-        $pipelines = array_values(array_filter(array_map('intval', (array) $setting->pipelines)));
+        $pipelines = ! empty($branch['pipeline_id'])
+            ? [(int) $branch['pipeline_id']]
+            : array_values(array_filter(array_map('intval', (array) $setting->pipelines)));
 
         if ($pipelines === []) {
             $pipelines = [(int) $status->pipeline_id];
@@ -49,7 +52,7 @@ class AmoSync
         }
 
         $amoApi = new AmoClient($account);
-        $responsibleUserId = $setting->responsibleUserId();
+        $responsibleUserId = $setting->responsibleUserId($branch);
         $client = $visit->scopedClient();
         $contact = $client
             ? $this->contacts->resolve($client, $amoApi, $responsibleUserId)
@@ -111,7 +114,7 @@ class AmoSync
             $used = Visit::query()
                 ->where('account_id', $visit->account_id)
                 ->where('lead_id', $candidate->id)
-                ->where('visit_id', '!=', $visit->visit_id)
+                ->whereKeyNot($visit->id)
                 ->exists();
 
             if (! $used) {

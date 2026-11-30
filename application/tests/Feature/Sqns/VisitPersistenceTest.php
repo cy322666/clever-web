@@ -99,6 +99,7 @@ class VisitPersistenceTest extends TestCase
             $table->unsignedBigInteger('user_id');
             $table->unsignedBigInteger('account_id');
             $table->unsignedBigInteger('setting_id');
+            $table->unsignedBigInteger('organization_id')->default(0);
             $table->unsignedBigInteger('client_id');
             $table->unsignedBigInteger('contact_id')->nullable();
             $table->string('name')->nullable();
@@ -111,7 +112,7 @@ class VisitPersistenceTest extends TestCase
             $table->decimal('total_arrival', 14, 2)->nullable();
             $table->json('tags')->nullable();
             $table->json('body')->nullable();
-            $table->unique(['setting_id', 'client_id']);
+            $table->unique(['setting_id', 'organization_id', 'client_id']);
         });
 
         Schema::create('sqns_visits', function (Blueprint $table): void {
@@ -123,7 +124,7 @@ class VisitPersistenceTest extends TestCase
             $table->unsignedBigInteger('visit_id');
             $table->unsignedBigInteger('client_id')->nullable();
             $table->unsignedBigInteger('resource_id')->nullable();
-            $table->unsignedBigInteger('organization_id')->nullable();
+            $table->unsignedBigInteger('organization_id')->default(0);
             $table->string('organization_name')->nullable();
             $table->unsignedBigInteger('lead_id')->nullable();
             $table->dateTime('datetime')->nullable();
@@ -140,7 +141,7 @@ class VisitPersistenceTest extends TestCase
             $table->string('status', 20)->nullable();
             $table->text('error_message')->nullable();
             $table->json('body')->nullable();
-            $table->unique(['setting_id', 'visit_id']);
+            $table->unique(['setting_id', 'organization_id', 'visit_id']);
         });
     }
 }

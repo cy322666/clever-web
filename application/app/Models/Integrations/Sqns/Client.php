@@ -12,6 +12,7 @@ class Client extends Model
         'user_id',
         'account_id',
         'setting_id',
+        'organization_id',
         'client_id',
         'contact_id',
         'name',

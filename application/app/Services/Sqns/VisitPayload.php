@@ -4,6 +4,13 @@ namespace App\Services\Sqns;
 
 class VisitPayload
 {
+    public static function organizationId(array $payload): ?int
+    {
+        $value = data_get($payload, 'organization.id') ?? data_get($payload, 'organizationId');
+
+        return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+    }
+
     public static function id(array $payload): ?int
     {
         $value = null;

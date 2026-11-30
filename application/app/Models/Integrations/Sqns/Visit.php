@@ -46,6 +46,7 @@ class Visit extends Model
     ];
 
     protected $casts = [
+        'organization_id' => 'integer',
         'datetime' => 'datetime',
         'source_created_at' => 'datetime',
         'source_updated_at' => 'datetime',
@@ -66,9 +67,20 @@ class Visit extends Model
             throw new \InvalidArgumentException('SQNS visit id is missing.');
         }
 
+        $organizationId = VisitPayload::organizationId($payload);
+        if ($organizationId === null) {
+            $knownOrganizations = $setting->visits()->where('visit_id', $visitId)->limit(2)->pluck('organization_id');
+            if ($knownOrganizations->count() > 1) {
+                throw new \InvalidArgumentException('Визит SQNS имеет один ID в нескольких филиалах, а в событии нет ID организации.');
+            }
+
+            $organizationId = (int) ($knownOrganizations->first() ?? $setting->organization_id);
+        }
+
         $visit = self::query()->firstOrCreate(
             [
                 'setting_id' => $setting->id,
+                'organization_id' => $organizationId,
                 'visit_id' => $visitId,
             ],
             [
@@ -88,13 +100,12 @@ class Visit extends Model
         $clientId = data_get($payload, 'clientId') ?? data_get($clientData, 'id');
 
         if (is_numeric($clientId) && (int) $clientId > 0) {
-            self::upsertClient($setting, $account, (int) $clientId, $clientData);
+            self::upsertClient($setting, $account, $organizationId, (int) $clientId, $clientData);
         }
 
-        $organizationId = data_get($payload, 'organization.id');
         $organizationName = data_get($payload, 'organization.name');
 
-        if ($organizationId && (! $setting->organization_id || ! $setting->organization_name)) {
+        if ($organizationId && (! $setting->organization_id || ((int) $setting->organization_id === $organizationId && ! $setting->organization_name))) {
             $setting->forceFill([
                 'organization_id' => $setting->organization_id ?: $organizationId,
                 'organization_name' => $setting->organization_name ?: $organizationName,
@@ -146,18 +157,20 @@ class Visit extends Model
         };
     }
 
-    public function amoStatus(Setting $setting): object
+    public function amoStatus(Setting $setting, ?array $branch = null): object
     {
-        $mapping = $this->deleted
-            ? $setting->status_id_delete
+        $field = $this->deleted
+            ? 'status_id_delete'
             : match ((int) $this->attendance) {
-                -1 => $setting->status_id_cancel,
-                0 => $setting->status_id_wait,
-                1 => $setting->status_id_came,
-                2 => $setting->status_id_confirm,
+                -1 => 'status_id_cancel',
+                0 => 'status_id_wait',
+                1 => 'status_id_came',
+                2 => 'status_id_confirm',
                 default => null,
             };
 
+        $branch ??= $setting->branchSettings($this->organization_id);
+        $mapping = $field ? ($branch[$field] ?? $setting->getAttribute($field)) : null;
         $parts = is_string($mapping) ? explode('.', $mapping, 2) : [];
 
         return (object) [
@@ -174,6 +187,7 @@ class Visit extends Model
 
         return Client::query()
             ->where('client_id', $this->client_id)
+            ->where('organization_id', $this->organization_id ?? 0)
             ->where('setting_id', $this->setting_id)
             ->where('account_id', $this->account_id)
             ->where('user_id', $this->user_id)
@@ -197,7 +211,7 @@ class Visit extends Model
     {
         $owner = $this->leadOwnerVisit();
 
-        return $owner !== null && (string) $owner->visit_id !== (string) $this->visit_id;
+        return $owner !== null && (int) $owner->id !== (int) $this->id;
     }
 
     public function scopeFailed(Builder $query): Builder
@@ -217,11 +231,12 @@ class Visit extends Model
         return $this->belongsTo(Setting::class);
     }
 
-    private static function upsertClient(Setting $setting, Account $account, int $clientId, array $data): void
+    private static function upsertClient(Setting $setting, Account $account, int $organizationId, int $clientId, array $data): void
     {
         $client = Client::query()->firstOrCreate(
             [
                 'setting_id' => $setting->id,
+                'organization_id' => $organizationId,
                 'client_id' => $clientId,
             ],
             [

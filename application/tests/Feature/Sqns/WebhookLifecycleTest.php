@@ -97,6 +97,7 @@ class WebhookLifecycleTest extends TestCase
         Schema::table('subscription_plans', fn (Blueprint $table) => $table->string('widget')->nullable());
         (require database_path('migrations/2026_09_07_120000_create_sqns_integration_tables.php'))->up();
         (require database_path('migrations/2026_11_24_120000_add_registered_webhook_url_to_sqns_settings.php'))->up();
+        (require database_path('migrations/2026_11_30_120000_add_branches_to_sqns_settings.php'))->up();
 
         DB::table('users')->insert([
             'id' => 1,
@@ -423,6 +424,106 @@ class WebhookLifecycleTest extends TestCase
             'lead_id' => 456,
             'status' => Visit::STATUS_SUCCESS,
         ]);
+    }
+
+    public function test_one_connection_routes_visits_with_the_same_id_by_organization(): void
+    {
+        Schema::create('amocrm_staffs', function (Blueprint $table): void {
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('staff_id');
+            $table->boolean('active');
+        });
+        DB::table('amocrm_staffs')->insert([
+            ['user_id' => 1, 'staff_id' => 300, 'active' => true],
+            ['user_id' => 1, 'staff_id' => 301, 'active' => true],
+        ]);
+
+        $setting = Setting::query()->findOrFail(1);
+        $setting->update([
+            'pipelines' => [100],
+            'status_id_wait' => '100.204',
+            'default_responsible_user_id' => 300,
+            'branch_settings' => [[
+                'organization_id' => '78',
+                'pipeline_id' => 101,
+                'status_id_wait' => '101.205',
+                'default_responsible_user_id' => 301,
+            ]],
+        ]);
+
+        $lifecycle = app(WebhookLifecycle::class);
+        $contacts = Mockery::mock(AmoContacts::class);
+        $leads = Mockery::mock(AmoLeads::class);
+        $sync = new AmoSync($contacts, $leads);
+
+        foreach ([77 => [100, 204, 300, 455], 78 => [101, 205, 301, 456]] as $branchId => [$pipeline, $stage, $staff, $leadId]) {
+            (new ProcessWebhook($setting->id, 10, ['visit' => [
+                'id' => 123,
+                'clientData' => ['id' => 55, 'name' => 'Клиент '.$branchId],
+                'organization' => ['id' => $branchId, 'name' => 'Филиал '.$branchId],
+                'attendance' => 0,
+            ]]))->handle($lifecycle);
+
+            $visit = $setting->visits()->where('organization_id', $branchId)->sole();
+            $contact = $this->createMock(Contact::class);
+            $contact->method('__get')->with('id')->willReturn($branchId);
+            $lead = $this->createMock(Lead::class);
+            $lead->method('__get')->with('id')->willReturn($leadId);
+            $contacts->shouldReceive('resolve')->once()->with(
+                Mockery::on(fn ($client): bool => $client->name === 'Клиент '.$branchId),
+                Mockery::any(),
+                $staff,
+            )->andReturn($contact);
+            $leads->shouldReceive('openForContact')->once()->with($contact, [$pipeline])->andReturn([]);
+            $leads->shouldReceive('create')->once()->with(
+                $contact,
+                Mockery::any(),
+                Mockery::on(fn (object $status): bool => (int) $status->pipeline_id === $pipeline && (int) $status->status_id === $stage),
+                Mockery::on(fn (Visit $candidate): bool => $candidate->is($visit)),
+                $staff,
+            )->andReturn($lead);
+
+            (new SyncVisitToAmo($visit->id, false))->handle($sync, $lifecycle);
+
+            $this->assertSame($leadId, (int) $visit->fresh()->lead_id);
+        }
+
+        $this->assertSame([77 => 'Филиал 77', 78 => 'Филиал 78'], $setting->organizationOptions());
+        $this->assertSame(2, $setting->visits()->where('visit_id', 123)->count());
+        $this->assertSame(2, $setting->clients()->where('client_id', 55)->count());
+        Queue::assertPushed(SyncVisitToAmo::class, 2);
+        Http::assertNothingSent();
+    }
+
+    public function test_branch_migration_preserves_an_existing_single_organization_connection(): void
+    {
+        $migration = require database_path('migrations/2026_11_30_120000_add_branches_to_sqns_settings.php');
+        $migration->down();
+
+        $scope = ['user_id' => 1, 'account_id' => 10, 'setting_id' => 1];
+        DB::table('sqns_clients')->insert([
+            $scope + ['client_id' => 55, 'contact_id' => 800],
+            $scope + ['client_id' => 56, 'contact_id' => 801],
+        ]);
+        DB::table('sqns_visits')->insert($scope + ['visit_id' => 123, 'client_id' => 55, 'lead_id' => 900]);
+
+        $migration->up();
+
+        $setting = Setting::query()->findOrFail(1);
+        $visit = $setting->visits()->sole();
+        $this->assertSame(77, $visit->organization_id);
+        $this->assertSame(900, $visit->lead_id);
+        $this->assertSame(800, $visit->scopedClient()->contact_id);
+        $this->assertDatabaseHas('sqns_clients', $scope + [
+            'organization_id' => 77,
+            'client_id' => 56,
+            'contact_id' => 801,
+        ]);
+        $this->assertNull($setting->branch_settings);
+        $this->assertSame('sqns-token', $setting->token);
+        $this->assertSame($setting->webhookUrl(), $setting->registered_webhook_url);
+        $this->assertTrue(app(WebhookLifecycle::class)->isOperational($setting));
+        Http::assertNothingSent();
     }
 
     public function test_cleanup_command_finds_stale_webhook_without_changing_it_in_dry_run(): void

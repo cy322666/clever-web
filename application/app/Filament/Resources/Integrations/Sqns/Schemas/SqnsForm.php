@@ -16,6 +16,8 @@ use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 
 class SqnsForm
@@ -86,10 +88,12 @@ class SqnsForm
                                     ->options(fn ($record = null): array => self::statusOptions($record))
                                     ->required()
                                     ->searchable(),
+
+                                self::branchSettings(),
                             ]),
 
                         Section::make('Соотношение полей amoCRM')
-                            ->description('Укажите только поля, которые требуется обновлять из SQNS.')
+                            ->description('Сопоставление полей контакта и сделки общее для всех филиалов.')
                             ->compact()
                             ->collapsible()
                             ->collapsed()
@@ -153,6 +157,72 @@ class SqnsForm
             ->columns(3);
     }
 
+    private static function branchSettings(): Repeater
+    {
+        return Repeater::make('branch_settings')
+            ->label('Настройки по филиалам')
+            ->helperText('Без отдельных настроек филиал использует общие. В списке отображаются организации, которые SQNS уже передала в Clever.')
+            ->schema([
+                Select::make('organization_id')
+                    ->label('Филиал')
+                    ->options(fn (?Setting $record): array => self::organizationOptions($record))
+                    ->searchable()
+                    ->live()
+                    ->disableOptionsWhenSelectedInSiblingRepeaterItems()
+                    ->distinct()
+                    ->required(),
+
+                Select::make('pipeline_id')
+                    ->label('Воронка филиала')
+                    ->placeholder('Как в общих настройках')
+                    ->options(fn (?Setting $record): array => self::pipelineOptions($record))
+                    ->searchable()
+                    ->live()
+                    ->afterStateUpdated(function (Set $set): void {
+                        foreach (array_keys(Setting::STATUS_MAPPING_FIELDS) as $field) {
+                            $set($field, null);
+                        }
+                    }),
+
+                Select::make('default_responsible_user_id')
+                    ->label('Ответственный')
+                    ->placeholder('Как в общих настройках')
+                    ->options(fn (?Setting $record): array => self::staffOptions($record))
+                    ->searchable()
+                    ->columnSpanFull(),
+
+                ...self::branchStatusFields(),
+            ])
+            ->columns(2)
+            ->defaultItems(0)
+            ->reorderable(false)
+            ->collapsible()
+            ->addActionLabel('+ Добавить филиал')
+            ->itemLabel(fn (array $state, ?Setting $record): ?string => self::organizationOptions($record)[$state['organization_id'] ?? ''] ?? null)
+            ->columnSpanFull();
+    }
+
+    private static function branchStatusFields(): array
+    {
+        $fields = [];
+
+        foreach (Setting::STATUS_MAPPING_FIELDS as $field => $label) {
+            $fields[] = Select::make($field)
+                ->label($label)
+                ->options(fn (Get $get, ?Setting $record): array => self::statusOptions($record, (int) $get('pipeline_id')))
+                ->searchable()
+                ->visible(fn (Get $get): bool => filled($get('pipeline_id')))
+                ->required(fn (Get $get): bool => filled($get('pipeline_id')));
+        }
+
+        return $fields;
+    }
+
+    private static function organizationOptions(?Setting $record): array
+    {
+        return $record?->exists ? $record->organizationOptions() : [];
+    }
+
     private static function mappingFields(callable $amoFields): array
     {
         return [
@@ -190,7 +260,7 @@ class SqnsForm
             ->toArray() : [];
     }
 
-    private static function statusOptions(mixed $record): array
+    private static function statusOptions(mixed $record, int $pipelineId = 0): array
     {
         $userId = self::ownerUserId($record);
         $options = [];
@@ -203,6 +273,7 @@ class SqnsForm
             ->where('user_id', $userId)
             ->where('active', true)
             ->where('is_archive', false)
+            ->when($pipelineId, fn ($query) => $query->where('pipeline_id', $pipelineId))
             ->where('name', '!=', 'Неразобранное')
             ->orderBy('pipeline_name')
             ->orderBy('id')

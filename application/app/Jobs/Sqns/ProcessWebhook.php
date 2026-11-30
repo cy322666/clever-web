@@ -86,7 +86,14 @@ class ProcessWebhook implements ShouldQueue
         try {
             $visitId = VisitPayload::id($this->payload)
                 ?? throw new RuntimeException('SQNS webhook does not contain a visit ID.');
-            $visit = VisitPayload::extract($this->payload) ?? (new Client($setting))->getVisit($visitId);
+            $visit = VisitPayload::extract($this->payload);
+            if ($visit === null) {
+                if ($setting->visits()->where('visit_id', $visitId)->limit(2)->pluck('organization_id')->count() > 1) {
+                    throw new RuntimeException('Нельзя загрузить визит SQNS только по ID, который используется в нескольких филиалах.');
+                }
+
+                $visit = (new Client($setting))->getVisit($visitId);
+            }
 
             $model = Visit::saveFromSqns($setting, $account, $visit);
 

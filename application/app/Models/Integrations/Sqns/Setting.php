@@ -13,12 +13,12 @@ class Setting extends Model
 {
     use SettingRelation;
 
-    private const STATUS_MAPPING_FIELDS = [
-        'status_id_cancel',
-        'status_id_wait',
-        'status_id_came',
-        'status_id_confirm',
-        'status_id_delete',
+    public const STATUS_MAPPING_FIELDS = [
+        'status_id_wait' => 'Клиент записан',
+        'status_id_confirm' => 'Клиент подтвердил',
+        'status_id_came' => 'Клиент пришёл',
+        'status_id_cancel' => 'Клиент отменил',
+        'status_id_delete' => 'Запись удалена',
     ];
 
     protected $table = 'sqns_settings';
@@ -47,6 +47,7 @@ class Setting extends Model
         'organization_id',
         'organization_name',
         'pipelines',
+        'branch_settings',
         'status_id_cancel',
         'status_id_wait',
         'status_id_came',
@@ -74,6 +75,7 @@ class Setting extends Model
         'token' => 'encrypted',
         'webhook_secret' => 'encrypted',
         'pipelines' => 'array',
+        'branch_settings' => 'array',
         'fields_contact' => 'array',
         'fields_lead' => 'array',
         'connected_at' => 'datetime',
@@ -105,9 +107,37 @@ class Setting extends Model
         ]);
     }
 
-    public function responsibleUserId(): ?int
+    public function branchSettings(?int $organizationId): array
     {
-        $staffId = (int) $this->default_responsible_user_id;
+        if (! $organizationId) {
+            return [];
+        }
+
+        return collect($this->branch_settings ?? [])->firstWhere('organization_id', $organizationId) ?? [];
+    }
+
+    public function organizationOptions(): array
+    {
+        $options = $this->visits()->where('organization_id', '>', 0)
+            ->selectRaw('organization_id, MAX(organization_name) AS organization_name')
+            ->groupBy('organization_id')
+            ->pluck('organization_name', 'organization_id')
+            ->map(fn (?string $name, int $id): string => $name ?: 'Филиал №'.$id)
+            ->all();
+
+        foreach ([$this->organization_id, ...array_column($this->branch_settings ?? [], 'organization_id')] as $id) {
+            if ($id) {
+                $options[$id] ??= ((int) $id === (int) $this->organization_id ? $this->organization_name : null)
+                    ?: 'Филиал №'.$id;
+            }
+        }
+
+        return $options;
+    }
+
+    public function responsibleUserId(array $branch = []): ?int
+    {
+        $staffId = (int) ($branch['default_responsible_user_id'] ?? $this->default_responsible_user_id);
 
         if ($staffId <= 0) {
             return null;
@@ -128,7 +158,7 @@ class Setting extends Model
             return false;
         }
 
-        foreach (self::STATUS_MAPPING_FIELDS as $field) {
+        foreach (array_keys(self::STATUS_MAPPING_FIELDS) as $field) {
             if (! preg_match('/^[1-9]\d*\.[1-9]\d*$/', (string) $this->getAttribute($field))) {
                 return false;
             }
