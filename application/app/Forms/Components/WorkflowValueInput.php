@@ -10,6 +10,14 @@ class WorkflowValueInput extends TextInput
 {
     protected string $view = 'forms.components.workflow-value-input';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Workflow values retain JSON types; explicit rules added by the caller still apply.
+        $this->rules = array_values(array_filter($this->rules, static fn (array $rule): bool => $rule[0] !== 'string'));
+    }
+
     protected array|Closure $valueOptions = [];
     protected bool|Closure $hasValueOptions = false;
     protected bool $multipleValues = false;

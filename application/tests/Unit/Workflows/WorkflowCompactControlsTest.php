@@ -118,7 +118,10 @@ class WorkflowCompactControlsTest extends TestCase
             $page = $this->editor('amocrm_contact_leads', ['source' => $source, $id => '{{ $json.id }}']);
             $html = $this->form($page);
             $this->assertStringContainsString('fi-fo-toggle-buttons', $html);
-            $this->assertSame(2, preg_match_all('/<button\b[^>]*id="mountedActionSchema0\.source-(?:contact|lead)"[^>]*>/s', $html));
+            $document = new \DOMDocument;
+            @$document->loadHTML('<?xml encoding="UTF-8">'.$html);
+            $radios = (new \DOMXPath($document))->query('//input[@type="radio" and (@id="mountedActionSchema0.source-contact" or @id="mountedActionSchema0.source-lead")]');
+            $this->assertCount(2, $radios);
             $this->assertDoesNotMatchRegularExpression('/class="[^"]*fi-fo-toggle-buttons[^"]*fi-btn-group/', $html);
             $this->assertStringContainsString('Контакт сделки', $html);
             $this->assertStringNotContainsString('Указать ID контакта', $html);
