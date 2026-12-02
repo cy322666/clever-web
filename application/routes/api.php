@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\WorkflowManualAmoCrmController;
 use App\Http\Controllers\Api\WorkflowWebhookController;
 use App\Http\Controllers\Api\YClientsController;
 use App\Http\Controllers\YClientsMarketplaceController;
+use App\Http\Middleware\Api\BlockLegacyAmoCrmRequests;
 use Illuminate\Support\Facades\Route;
 
 Route::post('finder/hook/{setting}/{signature}', \App\Http\Controllers\Api\FinderWebhookController::class)
@@ -34,7 +35,7 @@ Route::group(['middleware' => ['user.active', 'user.inputs']], function () {
         Route::post('hook/{user:uuid}/{site}', [TildaController::class, 'hook'])->name('tilda.hook');
     });
 
-    Route::group(['prefix' => 'distribution', 'middleware' => ['integration.active:distribution']], function () {
+    Route::group(['prefix' => 'distribution', 'middleware' => ['integration.active:distribution', BlockLegacyAmoCrmRequests::class]], function () {
 
         Route::post('hook/{user:uuid}/{template}', [DistributionController::class, 'hook'])->name('distribution.hook');
     });
@@ -115,28 +116,28 @@ Route::group(['prefix' => 'amocrm'], function () {
         ->name('amocrm.workflows.hook');
 
     Route::match(['get', 'post'], 'workflows/manual-buttons', [WorkflowManualAmoCrmController::class, 'index'])
-        ->middleware('throttle:60,1')
+        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:60,1'])
         ->name('amocrm.workflows.manual-buttons.index');
 
     Route::post('workflows/manual-buttons/run', [WorkflowManualAmoCrmController::class, 'run'])
-        ->middleware('throttle:30,1')
+        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:30,1'])
         ->name('amocrm.workflows.manual-buttons.run');
 
     Route::post('workflows/manual-buttons/bulk-run', [WorkflowManualAmoCrmController::class, 'bulkRun'])
-        ->middleware('throttle:20,1')
+        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:20,1'])
         ->name('amocrm.workflows.manual-buttons.bulk-run');
 
     Route::post('workflows/manual-buttons/digital-pipeline', [WorkflowManualAmoCrmController::class, 'digitalPipeline'])
-        ->middleware('throttle:120,1')
+        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:120,1'])
         ->name('amocrm.workflows.manual-buttons.digital-pipeline');
 
     Route::match(['get', 'post'], 'distribution', [DistributionController::class, 'index'])
-        ->middleware('throttle:60,1')
+        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:60,1'])
         ->name('amocrm.distribution.index');
 
     //Распределение: событие создания/смены этапа
     Route::post('distribution/digital-pipeline', [DistributionController::class, 'digitalPipeline'])
-        ->middleware('throttle:120,1')
+        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:120,1'])
         ->name('amocrm.distribution.digital-pipeline');
 });
 

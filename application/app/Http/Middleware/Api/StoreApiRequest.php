@@ -3,6 +3,7 @@
 namespace App\Http\Middleware\Api;
 
 use App\Models\Core\ApiRequest;
+use App\Support\ApiRequestPath;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,6 +23,7 @@ class StoreApiRequest
         'refresh_token',
         'access_token',
         'dop_param1',
+        'signature',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -45,7 +47,7 @@ class StoreApiRequest
 
         ApiRequest::query()->create([
             'method' => strtoupper($request->method()),
-            'path' => '/' . ltrim($request->path(), '/'),
+            'path' => ApiRequestPath::redact('/'.ltrim($request->path(), '/')),
             'route_name' => $route?->getName(),
             'status_code' => (int)$response->getStatusCode(),
             'duration_ms' => max(0, $durationMs),
@@ -88,8 +90,7 @@ class StoreApiRequest
             return $sanitized;
         }
 
-        if (($key === 'state' && is_string($value) && str_starts_with($value, 'workflows.'))
-            || ($key !== null && $this->isSensitiveKey($key))) {
+        if ($key !== null && $this->isSensitiveKey($key)) {
             return '***';
         }
 
