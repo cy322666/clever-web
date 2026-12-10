@@ -47,14 +47,32 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
         $this->mock(WidgetSubscriptionAccessService::class)->shouldReceive('canUse')->with(1, 'workflows')->andReturn(true);
     }
 
-    public function test_list_uses_approved_account_and_accepts_token_once(): void
+    public function test_list_reuses_the_sdk_token_without_changing_the_approved_account(): void
     {
         $this->flow(1, 1, 'amo-button');
         $this->flow(2, 2, 'amo-button');
         $headers = ['X-Auth-Token' => $this->token()];
         $path = '/api/amocrm/workflows/manual-buttons?source=amo-button&subdomain=other';
         $this->getJson($path, $headers)->assertOk()->assertJsonPath('workflows.0.id', 1)->assertJsonCount(1, 'workflows');
+        $this->getJson($path, $headers)->assertOk()->assertJsonPath('workflows.0.id', 1)->assertJsonCount(1, 'workflows');
+    }
+
+    public function test_reused_token_stops_working_when_it_expires(): void
+    {
+        $headers = ['X-Auth-Token' => $this->token()];
+        $path = '/api/amocrm/workflows/manual-buttons?source=amo-button';
+        $this->getJson($path, $headers)->assertOk();
+        $this->travel(6)->minutes();
         $this->getJson($path, $headers)->assertForbidden();
+    }
+
+    public function test_reused_token_cannot_keep_a_disconnected_account_authorized(): void
+    {
+        $headers = ['X-Auth-Token' => $this->token()];
+        $path = '/api/amocrm/workflows/manual-buttons?source=amo-button';
+        $this->getJson($path, $headers)->assertOk();
+        DB::table('accounts')->where('id', 11)->update(['active' => false]);
+        $this->getJson($path, $headers)->assertForbidden()->assertJsonPath('message', 'Подключите amoCRM к «Потокам».');
     }
 
     public function test_rejects_missing_or_out_of_scope_authorization(): void
@@ -137,22 +155,27 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
         $this->flow(1, 1, 'amo-button');
         $this->flow(2, 1, 'amo-bulk');
         $this->flow(3, 1, 'digital-pipeline');
+        // The live SDK shares one valid JWT across list, refresh and launch requests.
+        $headers = ['X-Auth-Token' => $this->token()];
         $base = '/api/amocrm/workflows/manual-buttons';
         foreach (['amo-button' => 1, 'amo-bulk' => 2] as $source => $workflowId) {
-            $this->getJson($base.'?source='.$source, ['X-Auth-Token' => $this->token()])
+            $this->getJson($base.'?source='.$source, $headers)
                 ->assertOk()->assertJsonCount(1, 'workflows')->assertJsonPath('workflows.0.id', $workflowId);
         }
-        $dp = $this->getJson($base.'?source=digital-pipeline', ['X-Auth-Token' => $this->token()])
+        $dp = $this->getJson($base.'?source=digital-pipeline', $headers)
             ->assertOk()->assertJsonCount(1, 'workflows')->assertJsonPath('workflows.0.id', 3)
             ->json('workflows.0');
 
+        $this->getJson($base.'?source=digital-pipeline', $headers)
+            ->assertOk()->assertJsonPath('workflows.0.id', 3);
+
         $card = $this->postJson($base.'/run', [
             'workflow_id' => 1, 'lead_id' => 80, 'source' => 'amo-button',
-        ], ['X-Auth-Token' => $this->token()])->assertAccepted()->json('run_id');
+        ], $headers)->assertAccepted()->json('run_id');
         $bulk = $this->postJson($base.'/bulk-run', [
             'workflow_id' => 2, 'source' => 'amo-bulk',
             'entities' => [['type' => 'lead', 'id' => 80], ['type' => 'contact', 'id' => 81]],
-        ], ['X-Auth-Token' => $this->token()])->assertAccepted()->assertJsonPath('entity_count', 2)->json('run_ids');
+        ], $headers)->assertAccepted()->assertJsonPath('entity_count', 2)->json('run_ids');
         $pipeline = $this->postJson('/api/amocrm/workflows/digital-pipeline', [
             'account_id' => 301, 'subdomain' => 'sample',
             'action' => ['settings' => ['widget' => ['settings' => [

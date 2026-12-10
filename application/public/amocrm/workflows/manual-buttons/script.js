@@ -3,7 +3,7 @@ define(['jquery'], function ($) {
     var SETUP_URL = 'https://clevercrm.pro/docs/flows';
     var BLOCK_ID = 'clever-workflow-buttons';
     var BULK_MODAL_ID = 'clever-workflow-bulk-modal';
-    var VERSION = '1.0.49';
+    var VERSION = '1.0.50';
     var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=' + VERSION;
 
     var Widget = function () {
@@ -365,6 +365,11 @@ define(['jquery'], function ($) {
         }
 
         function requestErrorMessage(error, fallback) {
+            var response = parseResponse(error.responseJSON || error.responseText);
+            if (((error.status >= 400 && error.status < 500) || error.status === 503) &&
+                response && typeof response.message === 'string' && response.message.trim()) {
+                return response.message.trim();
+            }
             if (error.status === 401) return 'Не удалось подтвердить пользователя amoCRM. Обновите страницу.';
             if (error.status === 403) return 'Недостаточно прав. Обратитесь к администратору amoCRM.';
             return fallback;

@@ -120,7 +120,7 @@ function widget(selected, area = 'clist', pathname = '/contacts/list/', settings
 test('package supports the SDK deal and contact/company list locations', () => {
     assert.ok(manifest.locations.includes('llist-0'));
     assert.ok(manifest.locations.includes('clist-0'));
-    assert.equal(manifest.widget.version, '1.0.49');
+    assert.equal(manifest.widget.version, '1.0.50');
     assert.ok(source.includes("var VERSION = '" + manifest.widget.version + "'"));
 });
 
@@ -270,3 +270,38 @@ test('Digital Pipeline mounts inside the visible settings form outside the widge
     assert.equal(app.dp.workflow.val(), '7');
     assert.equal(app.dp.token.val(), 'signed-fixture-value');
 });
+
+for (const error of [
+    { status: 403, responseJSON: { message: 'Подключите amoCRM к «Потокам».' } },
+    { status: 403, responseText: JSON.stringify({ message: 'Запрос amoCRM уже использован. Повторите действие.' }) },
+    { status: 503, responseJSON: { message: 'Не удалось проверить права в amoCRM. Повторите попытку позже.' } },
+]) {
+    test(`Digital Pipeline displays the actual API rejection: ${error.responseJSON?.message ?? error.responseText}`, () => {
+        const app = widget([], 'digital_pipeline', '/settings/pipeline/leads/42', { dp: { workflow: '7', token: 'saved' }, error });
+        app.instance.callbacks.dpSettings();
+        assert.equal(app.dpHint(), (error.responseJSON ?? JSON.parse(error.responseText)).message);
+        assert.equal(app.dp.workflow.val(), '7');
+        assert.equal(app.dp.token.val(), 'saved');
+        assert.equal(app.dpOptions().values.disabled, true);
+    });
+}
+
+test('Digital Pipeline keeps an internal server error out of the user-facing message', () => {
+    const app = widget([], 'digital_pipeline', '/settings/pipeline/leads/42', {
+        dp: { workflow: '7', token: 'saved' },
+        error: { status: 500, responseJSON: { message: 'SQLSTATE internal provider details' } },
+    });
+    app.instance.callbacks.dpSettings();
+    assert.doesNotMatch(app.dpHint(), /SQLSTATE|internal provider/);
+});
+
+for (const responseText of ['null', '<html>Forbidden</html>']) {
+    test(`Digital Pipeline falls back safely for an unexpected error body: ${responseText}`, () => {
+        const app = widget([], 'digital_pipeline', '/settings/pipeline/leads/42', {
+            dp: { workflow: '7', token: 'saved' }, error: { status: 403, responseText },
+        });
+        app.instance.callbacks.dpSettings();
+        assert.match(app.dpHint(), /Недостаточно прав/);
+        assert.equal(app.dpOptions().values.disabled, true);
+    });
+}

@@ -5,7 +5,6 @@ namespace App\Http\Middleware\Api;
 use App\Services\Workflows\WorkflowConnectionAccess;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -38,10 +37,8 @@ final class VerifyWorkflowAmoCrmActor
         abort_unless($subdomain !== '' && $this->origin($claim['iss']) === strtolower($expectedIssuer), 403,
             'Подключение «Потоков» принадлежит другому аккаунту amoCRM.');
 
-        $cacheKey = 'workflow-amo-widget-jti:'.hash('sha256', $claim['client_uuid'].'|'.$claim['jti']);
-        $ttl = max(1, $claim['exp'] + self::CLOCK_SKEW - now()->timestamp);
-        abort_unless(Cache::store(config('widget_lifecycle.install_status_store'))->add($cacheKey, true, $ttl),
-            403, 'Запрос amoCRM уже использован. Повторите действие.');
+        // The SDK reuses this signed actor token until expiry. Its jti identifies
+        // the token, not a single HTTP request; validate scope and lifetime on every use.
 
         $request->attributes->set(self::ACCOUNT, $account);
         $request->attributes->set(self::USER_ID, $claim['user_id']);
