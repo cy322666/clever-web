@@ -60,6 +60,14 @@ class SyncVisitToAmo implements ShouldQueue
                     return;
                 }
 
+                if (! $setting->syncsOrganization($visit->organization_id)) {
+                    if ($visit->status === Visit::STATUS_PENDING) {
+                        $visit->update(['status' => Visit::STATUS_SKIPPED]);
+                    }
+
+                    return;
+                }
+
                 try {
                     $sync->sync($visit, $this->createNote);
                 } catch (Throwable $exception) {

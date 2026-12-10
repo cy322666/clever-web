@@ -116,6 +116,43 @@ class Setting extends Model
         return collect($this->branch_settings ?? [])->firstWhere('organization_id', $organizationId) ?? [];
     }
 
+    public function syncsOrganization(?int $organizationId): bool
+    {
+        return ! $organizationId
+            || $organizationId === (int) $this->organization_id
+            || $this->branchSettings($organizationId) !== [];
+    }
+
+    public function rememberPrimaryOrganization(int $organizationId, ?string $organizationName): void
+    {
+        if (! $this->organization_id && $this->branchSettings($organizationId) === []) {
+            // Claim the primary branch once, even if the first visits are handled concurrently.
+            $this->newModelQuery()->whereKey($this->getKey())
+                ->where(fn ($query) => $query->whereNull('organization_id')->orWhere('organization_id', 0))
+                ->update(['organization_id' => $organizationId, 'organization_name' => $organizationName]);
+            $this->refresh();
+        }
+
+        if ($organizationId === (int) $this->organization_id && blank($this->organization_name) && filled($organizationName)) {
+            $this->update(['organization_name' => $organizationName]);
+        }
+    }
+
+    public function fieldMappings(array $branch = []): array
+    {
+        if ($branch['use_custom_field_mappings'] ?? false) {
+            return [
+                'fields_contact' => $branch['fields_contact'] ?? [],
+                'fields_lead' => $branch['fields_lead'] ?? [],
+            ];
+        }
+
+        return [
+            'fields_contact' => $this->fields_contact ?? [],
+            'fields_lead' => $this->fields_lead ?? [],
+        ];
+    }
+
     public function organizationOptions(): array
     {
         $options = $this->visits()->where('organization_id', '>', 0)

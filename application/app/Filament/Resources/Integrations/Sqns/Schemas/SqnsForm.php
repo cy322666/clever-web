@@ -11,6 +11,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
@@ -45,7 +46,12 @@ class SqnsForm
                                     ->required(fn (?Setting $record): bool => blank($record?->password)),
                             ]),
 
-                        Fieldset::make('Настройки')
+                        Section::make('Основной филиал')
+                            ->description(fn (?Setting $record): ?string => $record?->organization_id
+                                ? ($record->organization_name ?: 'Филиал №'.$record->organization_id)
+                                : null)
+                            ->compact()
+                            ->columns(2)
                             ->schema([
                                 Select::make('pipelines')
                                     ->label('Воронки SQNS')
@@ -59,78 +65,12 @@ class SqnsForm
                                     ->options(fn ($record = null): array => self::staffOptions($record))
                                     ->searchable(),
 
-                                Select::make('status_id_wait')
-                                    ->label('Клиент записан')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
+                                ...self::statusFields(),
 
-                                Select::make('status_id_confirm')
-                                    ->label('Клиент подтвердил')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                Select::make('status_id_came')
-                                    ->label('Клиент пришёл')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                Select::make('status_id_cancel')
-                                    ->label('Клиент отменил')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                Select::make('status_id_delete')
-                                    ->label('Запись удалена')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                self::branchSettings(),
+                                self::fieldMappingSection(),
                             ]),
 
-                        Section::make('Соотношение полей amoCRM')
-                            ->description('Сопоставление полей контакта и сделки общее для всех филиалов.')
-                            ->compact()
-                            ->collapsible()
-                            ->collapsed()
-                            ->schema([
-                                Tabs::make('Маппинг полей')
-                                    ->contained(false)
-                                    ->persistTabInQueryString('sqns-fields-tab')
-                                    ->tabs([
-                                        Tab::make('Сделка')
-                                            ->icon('heroicon-o-briefcase')
-                                            ->schema([
-                                                Repeater::make('fields_lead')
-                                                    ->hiddenLabel()
-                                                    ->schema(self::mappingFields(
-                                                        fn ($record = null): array => self::fieldOptions($record, 'leads'),
-                                                    ))
-                                                    ->columns(2)
-                                                    ->defaultItems(0)
-                                                    ->reorderable(false)
-                                                    ->addActionLabel('+ Добавить поле сделки'),
-                                            ]),
-
-                                        Tab::make('Контакт')
-                                            ->icon('heroicon-o-user')
-                                            ->schema([
-                                                Repeater::make('fields_contact')
-                                                    ->hiddenLabel()
-                                                    ->schema(self::mappingFields(
-                                                        fn ($record = null): array => self::fieldOptions($record, 'contacts'),
-                                                    ))
-                                                    ->columns(2)
-                                                    ->defaultItems(0)
-                                                    ->reorderable(false)
-                                                    ->addActionLabel('+ Добавить поле контакта'),
-                                            ]),
-                                    ]),
-                            ]),
+                        self::branchSettings(),
                     ])
                     ->columnSpan(2),
 
@@ -160,12 +100,12 @@ class SqnsForm
     private static function branchSettings(): Repeater
     {
         return Repeater::make('branch_settings')
-            ->label('Настройки по филиалам')
-            ->helperText('Без отдельных настроек филиал использует общие. В списке отображаются организации, которые SQNS уже передала в Clever.')
+            ->label('Дополнительные филиалы')
+            ->helperText('Настройте здесь филиалы, визиты которых нужно передавать в amoCRM. Если филиал ещё не появился в списке, загрузите визиты и обновите страницу.')
             ->schema([
                 Select::make('organization_id')
                     ->label('Филиал')
-                    ->options(fn (?Setting $record): array => self::organizationOptions($record))
+                    ->options(fn (?Setting $record, mixed $state): array => self::additionalOrganizationOptions($record, (int) $state))
                     ->searchable()
                     ->live()
                     ->disableOptionsWhenSelectedInSiblingRepeaterItems()
@@ -174,7 +114,7 @@ class SqnsForm
 
                 Select::make('pipeline_id')
                     ->label('Воронка филиала')
-                    ->placeholder('Как в общих настройках')
+                    ->placeholder('Как в основном филиале')
                     ->options(fn (?Setting $record): array => self::pipelineOptions($record))
                     ->searchable()
                     ->live()
@@ -186,12 +126,21 @@ class SqnsForm
 
                 Select::make('default_responsible_user_id')
                     ->label('Ответственный')
-                    ->placeholder('Как в общих настройках')
+                    ->placeholder('Как в основном филиале')
                     ->options(fn (?Setting $record): array => self::staffOptions($record))
                     ->searchable()
                     ->columnSpanFull(),
 
-                ...self::branchStatusFields(),
+                ...self::statusFields(forBranch: true),
+
+                Toggle::make('use_custom_field_mappings')
+                    ->label('Свои соответствия полей amoCRM')
+                    ->helperText('По умолчанию используются соответствия основного филиала.')
+                    ->default(false)
+                    ->live()
+                    ->columnSpanFull(),
+
+                self::fieldMappingSection(forBranch: true),
             ])
             ->columns(2)
             ->defaultItems(0)
@@ -202,17 +151,27 @@ class SqnsForm
             ->columnSpanFull();
     }
 
-    private static function branchStatusFields(): array
+    private static function statusFields(bool $forBranch = false): array
     {
         $fields = [];
 
         foreach (Setting::STATUS_MAPPING_FIELDS as $field => $label) {
-            $fields[] = Select::make($field)
+            $select = Select::make($field)
                 ->label($label)
-                ->options(fn (Get $get, ?Setting $record): array => self::statusOptions($record, (int) $get('pipeline_id')))
-                ->searchable()
-                ->visible(fn (Get $get): bool => filled($get('pipeline_id')))
-                ->required(fn (Get $get): bool => filled($get('pipeline_id')));
+                ->searchable();
+
+            if ($forBranch) {
+                $select
+                    ->options(fn (Get $get, ?Setting $record): array => self::statusOptions($record, (int) $get('pipeline_id')))
+                    ->visible(fn (Get $get): bool => filled($get('pipeline_id')))
+                    ->required(fn (Get $get): bool => filled($get('pipeline_id')));
+            } else {
+                $select
+                    ->options(fn (?Setting $record): array => self::statusOptions($record))
+                    ->required();
+            }
+
+            $fields[] = $select;
         }
 
         return $fields;
@@ -223,19 +182,66 @@ class SqnsForm
         return $record?->exists ? $record->organizationOptions() : [];
     }
 
-    private static function mappingFields(callable $amoFields): array
+    private static function additionalOrganizationOptions(?Setting $record, int $selectedId): array
     {
-        return [
-            Select::make('field_sqns')
-                ->label('SQNS')
-                ->searchable()
-                ->options(Setting::sourceFieldOptions()),
+        $options = self::organizationOptions($record);
+        $primaryId = (int) $record?->organization_id;
 
-            Select::make('field_amo')
-                ->label('amoCRM')
-                ->searchable()
-                ->options($amoFields),
-        ];
+        if ($primaryId && ($selectedId !== $primaryId || $record->branchSettings($primaryId) === [])) {
+            unset($options[$primaryId]);
+        }
+
+        return $options;
+    }
+
+    private static function fieldMappingSection(bool $forBranch = false): Section
+    {
+        $tabs = Tabs::make('Соответствия полей')
+            ->contained(false)
+            ->tabs([
+                Tab::make('Сделка')
+                    ->icon('heroicon-o-briefcase')
+                    ->schema([self::mappingRepeater('fields_lead', 'leads', '+ Добавить поле сделки')]),
+
+                Tab::make('Контакт')
+                    ->icon('heroicon-o-user')
+                    ->schema([self::mappingRepeater('fields_contact', 'contacts', '+ Добавить поле контакта')]),
+            ]);
+
+        $section = Section::make('Соответствия полей amoCRM')
+            ->compact()
+            ->collapsible()
+            ->columnSpanFull()
+            ->schema([$tabs]);
+
+        if ($forBranch) {
+            return $section->visible(fn (Get $get): bool => (bool) $get('use_custom_field_mappings'));
+        }
+
+        $tabs->persistTabInQueryString('sqns-fields-tab');
+
+        return $section->collapsed();
+    }
+
+    private static function mappingRepeater(string $name, string $entityType, string $addLabel): Repeater
+    {
+        return Repeater::make($name)
+            ->hiddenLabel()
+            ->schema([
+                Select::make('field_sqns')
+                    ->label('SQNS')
+                    ->searchable()
+                    ->options(Setting::sourceFieldOptions()),
+
+                Select::make('field_amo')
+                    ->label('amoCRM')
+                    ->searchable()
+                    ->options(fn (?Setting $record): array => self::fieldOptions($record, $entityType)),
+            ])
+            ->columns(2)
+            ->defaultItems(0)
+            ->reorderable(false)
+            ->addActionLabel($addLabel);
     }
 
     private static function ownerUserId(mixed $record): ?int

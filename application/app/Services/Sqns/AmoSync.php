@@ -67,12 +67,13 @@ class AmoSync
 
         $values = AmoFieldMapper::values($visit, $client);
         $mapper = new AmoFieldMapper($amoApi, $setting);
+        $mappings = $setting->fieldMappings($branch);
 
         if ($contact) {
-            $mapper->apply('contacts', (int) $contact->id, $setting->fields_contact, $values);
+            $mapper->apply('contacts', (int) $contact->id, $mappings['fields_contact'], $values);
         }
 
-        $mapper->apply('leads', (int) $lead->id, $setting->fields_lead, $values);
+        $mapper->apply('leads', (int) $lead->id, $mappings['fields_lead'], $values);
 
         if ($createNote) {
             $this->createNote($amoApi, $lead, $visit, $client?->name);

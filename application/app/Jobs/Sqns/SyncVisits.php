@@ -78,7 +78,10 @@ class SyncVisits implements ShouldQueue
                     }
 
                     $visit = Visit::saveFromSqns($setting, $account, $item);
-                    SyncVisitToAmo::dispatch($visit->id, $visit->wasRecentlyCreated);
+
+                    if ($setting->syncsOrganization($visit->organization_id)) {
+                        SyncVisitToAmo::dispatch($visit->id, $visit->wasRecentlyCreated);
+                    }
                 }
 
                 $lastPage = max(1, (int) data_get($response, 'meta.lastPage', 1));

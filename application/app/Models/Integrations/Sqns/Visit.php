@@ -17,6 +17,8 @@ class Visit extends Model
 
     public const STATUS_FAILED = 'failed';
 
+    public const STATUS_SKIPPED = 'skipped';
+
     protected $table = 'sqns_visits';
 
     protected $fillable = [
@@ -105,11 +107,8 @@ class Visit extends Model
 
         $organizationName = data_get($payload, 'organization.name');
 
-        if ($organizationId && (! $setting->organization_id || ((int) $setting->organization_id === $organizationId && ! $setting->organization_name))) {
-            $setting->forceFill([
-                'organization_id' => $setting->organization_id ?: $organizationId,
-                'organization_name' => $setting->organization_name ?: $organizationName,
-            ])->save();
+        if ($organizationId) {
+            $setting->rememberPrimaryOrganization($organizationId, $organizationName);
         }
 
         $visit->fill(self::withoutEmptyValues([
@@ -131,7 +130,7 @@ class Visit extends Model
             'source_created_at' => self::payloadDate(data_get($payload, 'create_date')),
             'source_updated_at' => self::payloadDate(data_get($payload, 'update_date')),
         ]));
-        $visit->status = self::STATUS_PENDING;
+        $visit->status = $setting->syncsOrganization($organizationId) ? self::STATUS_PENDING : self::STATUS_SKIPPED;
         $visit->error_message = null;
         $visit->body = VisitPayload::merge(
             $storedPayload,

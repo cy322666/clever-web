@@ -11,6 +11,17 @@ class VisitPayload
         return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
     }
 
+    public static function webhookOrganizationId(array $payload): ?int
+    {
+        foreach (self::candidates($payload) as $candidate) {
+            if (is_array($candidate) && ($id = self::organizationId($candidate)) !== null) {
+                return $id;
+            }
+        }
+
+        return null;
+    }
+
     public static function id(array $payload): ?int
     {
         $value = null;
