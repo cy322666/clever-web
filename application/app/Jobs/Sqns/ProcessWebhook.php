@@ -86,6 +86,7 @@ class ProcessWebhook implements ShouldQueue
         try {
             $visitId = VisitPayload::id($this->payload)
                 ?? throw new RuntimeException('SQNS webhook does not contain a visit ID.');
+            $organizationId = VisitPayload::webhookOrganizationId($this->payload);
             $visit = VisitPayload::extract($this->payload);
             if ($visit === null) {
                 if ($setting->visits()->where('visit_id', $visitId)->limit(2)->pluck('organization_id')->count() > 1) {
@@ -95,9 +96,23 @@ class ProcessWebhook implements ShouldQueue
                 $visit = (new Client($setting))->getVisit($visitId);
             }
 
+            if ($organizationId !== null) {
+                $visitOrganizationId = VisitPayload::organizationId($visit);
+
+                if ($visitOrganizationId !== null && $visitOrganizationId !== $organizationId) {
+                    throw new RuntimeException('SQNS вернула визит другого филиала.');
+                }
+
+                if ($visitOrganizationId === null) {
+                    $visit['organizationId'] = $organizationId;
+                }
+            }
+
             $model = Visit::saveFromSqns($setting, $account, $visit);
 
-            SyncVisitToAmo::dispatch($model->id, $model->wasRecentlyCreated);
+            if ($setting->syncsOrganization($model->organization_id)) {
+                SyncVisitToAmo::dispatch($model->id, $model->wasRecentlyCreated);
+            }
         } catch (Throwable $exception) {
             $setting->forceFill(['last_error' => $exception->getMessage()])->save();
 

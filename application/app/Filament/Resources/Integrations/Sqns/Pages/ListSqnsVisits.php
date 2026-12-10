@@ -25,7 +25,7 @@ class ListSqnsVisits extends ListRecords
     protected function getTableQuery(): ?Builder
     {
         return Visit::query()
-            ->with(['account'])
+            ->with(['account', 'setting'])
             ->where('user_id', Auth::id());
     }
 
@@ -50,6 +50,10 @@ class ListSqnsVisits extends ListRecords
                 TextColumn::make('id')->label('ID')->sortable(),
                 TextColumn::make('created_at')->label('Получен')->dateTime('d.m.Y H:i')->sortable(),
                 TextColumn::make('visit_id')->label('Визит SQNS')->searchable(),
+                TextColumn::make('organization_name')
+                    ->label('Филиал')
+                    ->state(fn (Visit $record): ?string => $record->organization_name
+                        ?: ($record->organization_id ? 'Филиал №'.$record->organization_id : null)),
                 TextColumn::make('client_id')->label('Клиент SQNS')->searchable(),
                 TextColumn::make('datetime')->label('Дата визита')->dateTime('d.m.Y H:i')->sortable(),
                 TextColumn::make('services')->label('Услуги')->wrap()->limit(60),
@@ -65,6 +69,9 @@ class ListSqnsVisits extends ListRecords
                 IconColumn::make('status')
                     ->label('Выгружен')
                     ->state(fn (Visit $record): bool => $record->status === Visit::STATUS_SUCCESS)
+                    ->tooltip(fn (Visit $record): ?string => $record->status === Visit::STATUS_SKIPPED
+                        ? 'На момент загрузки филиал не был настроен для выгрузки в amoCRM.'
+                        : null)
                     ->boolean()
                     ->alignCenter(),
                 TextColumn::make('error_message')
@@ -83,13 +90,15 @@ class ListSqnsVisits extends ListRecords
                         Visit::STATUS_SUCCESS => 'Успешно',
                         Visit::STATUS_FAILED => 'Ошибка',
                         Visit::STATUS_PENDING => 'В очереди',
+                        Visit::STATUS_SKIPPED => 'Пропущен: филиал не настроен',
                     ]),
             ])
             ->recordActions([
                 Action::make('retry')
                     ->label('Повторить')
                     ->icon('heroicon-o-arrow-path')
-                    ->visible(fn (Visit $record): bool => $record->status !== Visit::STATUS_SUCCESS)
+                    ->visible(fn (Visit $record): bool => $record->status !== Visit::STATUS_SUCCESS
+                        && $record->setting?->syncsOrganization($record->organization_id))
                     ->action(function (Visit $record): void {
                         $record->forceFill([
                             'status' => Visit::STATUS_PENDING,

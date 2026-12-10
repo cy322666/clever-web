@@ -17,6 +17,7 @@ use App\Services\Sqns\AmoLeads;
 use App\Services\Sqns\AmoSync;
 use App\Services\Sqns\WebhookLifecycle;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -344,6 +345,31 @@ class WebhookLifecycleTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_id_only_webhook_rejects_a_visit_loaded_from_another_branch(): void
+    {
+        Setting::query()->findOrFail(1)->update(['branch_settings' => [['organization_id' => '78']]]);
+        Http::fake([
+            'https://crm3.sqns.ru/api/v2/visit/123' => Http::response([
+                'id' => 123,
+                'attendance' => 2,
+                'organizationId' => 77,
+            ]),
+        ]);
+
+        try {
+            (new ProcessWebhook(1, 10, ['visit' => ['id' => 123], 'organizationId' => 78]))
+                ->handle(app(WebhookLifecycle::class));
+            $this->fail('The job must fail on a mismatched branch.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('SQNS вернула визит другого филиала.', $exception->getMessage());
+            $this->assertSame($exception->getMessage(), Setting::findOrFail(1)->last_error);
+        }
+
+        $this->assertDatabaseCount('sqns_visits', 0);
+        Queue::assertNotPushed(SyncVisitToAmo::class);
+        Http::assertSentCount(1);
+    }
+
     public function test_queued_amocrm_sync_is_ignored_after_integration_was_disabled(): void
     {
         DB::table('sqns_settings')->where('id', 1)->update(['active' => false]);
@@ -365,7 +391,63 @@ class WebhookLifecycleTest extends TestCase
         $this->assertDatabaseHas('sqns_visits', ['id' => 50, 'status' => 'pending']);
     }
 
-    public function test_manual_import_saves_visits_and_queues_amocrm_sync(): void
+    public function test_webhook_makes_an_unconfigured_branch_available_without_queuing_crm_sync(): void
+    {
+        $setting = Setting::query()->findOrFail(1);
+        $lifecycle = app(WebhookLifecycle::class);
+        $webhook = new ProcessWebhook(1, 10, ['visit' => [
+            'id' => 123,
+            'organization' => ['id' => 78, 'name' => 'Филиал 78'],
+            'attendance' => 0,
+        ]]);
+
+        $webhook->handle($lifecycle);
+
+        $visit = $setting->visits()->sole();
+        $this->assertSame(Visit::STATUS_SKIPPED, $visit->status);
+        $this->assertSame('Филиал 78', $setting->organizationOptions()[78]);
+        Queue::assertNotPushed(SyncVisitToAmo::class);
+
+        $setting->update(['branch_settings' => [['organization_id' => '78']]]);
+        $webhook->handle($lifecycle);
+
+        $this->assertSame(Visit::STATUS_PENDING, $visit->fresh()->status);
+        Queue::assertPushed(SyncVisitToAmo::class, fn (SyncVisitToAmo $job): bool => $job->visitId === $visit->id);
+
+        (new ProcessWebhook(1, 10, [
+            'event' => 'visit.created',
+            'organizationId' => 79,
+            'visit' => ['id' => 124, 'attendance' => 0],
+        ]))->handle($lifecycle);
+
+        $this->assertDatabaseHas('sqns_visits', ['visit_id' => 124, 'organization_id' => 79, 'status' => Visit::STATUS_SKIPPED]);
+        Queue::assertPushed(SyncVisitToAmo::class, 1);
+        Http::assertNothingSent();
+    }
+
+    public function test_queued_sync_skips_a_branch_removed_after_the_visit_was_queued(): void
+    {
+        $setting = Setting::query()->findOrFail(1);
+        $setting->update(['branch_settings' => [['organization_id' => '78']]]);
+        $lifecycle = app(WebhookLifecycle::class);
+        (new ProcessWebhook(1, 10, ['visit' => [
+            'id' => 123,
+            'organization' => ['id' => 78],
+            'attendance' => 0,
+        ]]))->handle($lifecycle);
+        $visit = $setting->visits()->sole();
+        Queue::assertPushed(SyncVisitToAmo::class, fn (SyncVisitToAmo $job): bool => $job->visitId === $visit->id);
+
+        $setting->update(['branch_settings' => []]);
+        $sync = Mockery::mock(AmoSync::class);
+        $sync->shouldNotReceive('sync');
+
+        (new SyncVisitToAmo($visit->id))->handle($sync, $lifecycle);
+
+        $this->assertSame(Visit::STATUS_SKIPPED, $visit->fresh()->status);
+    }
+
+    public function test_manual_import_records_visits_and_queues_crm_sync_for_eligible_branches(): void
     {
         Setting::query()->findOrFail(1)->update([
             'status_id_wait' => '100.200',
@@ -376,17 +458,21 @@ class WebhookLifecycleTest extends TestCase
         ]);
         Http::fake([
             'https://crm3.sqns.ru/api/v2/visit*' => Http::response([
-                'data' => [['id' => 123, 'attendance' => 2]],
+                'data' => [
+                    ['id' => 123, 'attendance' => 2],
+                    ['id' => 124, 'attendance' => 2, 'organization' => ['id' => 78]],
+                ],
                 'meta' => ['lastPage' => 1],
             ]),
         ]);
 
         (new SyncVisits(1, '2026-09-01', '2026-09-30'))->handle(app(WebhookLifecycle::class));
 
-        $visit = Visit::query()->sole();
-        $this->assertSame(123, (int) $visit->visit_id);
+        $visit = Visit::query()->where('visit_id', 123)->sole();
         $this->assertSame(2, (int) $visit->attendance);
+        $this->assertDatabaseHas('sqns_visits', ['visit_id' => 124, 'organization_id' => 78, 'status' => Visit::STATUS_SKIPPED]);
         Queue::assertPushed(SyncVisitToAmo::class, fn (SyncVisitToAmo $job): bool => $job->visitId === $visit->id);
+        Queue::assertPushed(SyncVisitToAmo::class, 1);
         Http::assertSentCount(1);
     }
 
@@ -437,18 +523,37 @@ class WebhookLifecycleTest extends TestCase
             ['user_id' => 1, 'staff_id' => 300, 'active' => true],
             ['user_id' => 1, 'staff_id' => 301, 'active' => true],
         ]);
+        Schema::create('amocrm_fields', function (Blueprint $table): void {
+            $table->unsignedBigInteger('user_id');
+            $table->string('entity_type');
+            $table->unsignedBigInteger('field_id');
+            $table->boolean('active');
+            $table->string('type');
+        });
+        DB::table('amocrm_fields')->insert([
+            'user_id' => 1, 'entity_type' => 'contacts', 'field_id' => 400, 'active' => true, 'type' => 'text',
+        ]);
+        Http::fake(['https://widgetscenario.amocrm.ru/api/v4/*' => Http::response(null, 204)]);
 
         $setting = Setting::query()->findOrFail(1);
         $setting->update([
             'pipelines' => [100],
             'status_id_wait' => '100.204',
             'default_responsible_user_id' => 300,
-            'branch_settings' => [[
-                'organization_id' => '78',
-                'pipeline_id' => 101,
-                'status_id_wait' => '101.205',
-                'default_responsible_user_id' => 301,
-            ]],
+            'fields_contact' => [['field_sqns' => 'client_name', 'field_amo' => 400]],
+            'fields_lead' => [['field_sqns' => 'total_price', 'field_amo' => 'system:price']],
+            'branch_settings' => [
+                [
+                    'organization_id' => '78',
+                    'pipeline_id' => 101,
+                    'status_id_wait' => '101.205',
+                    'default_responsible_user_id' => 301,
+                    'use_custom_field_mappings' => true,
+                    'fields_contact' => [],
+                    'fields_lead' => [['field_sqns' => 'total_cost', 'field_amo' => 'system:price']],
+                ],
+                ['organization_id' => '79'],
+            ],
         ]);
 
         $lifecycle = app(WebhookLifecycle::class);
@@ -456,12 +561,14 @@ class WebhookLifecycleTest extends TestCase
         $leads = Mockery::mock(AmoLeads::class);
         $sync = new AmoSync($contacts, $leads);
 
-        foreach ([77 => [100, 204, 300, 455], 78 => [101, 205, 301, 456]] as $branchId => [$pipeline, $stage, $staff, $leadId]) {
+        foreach ([77 => [100, 204, 300, 455], 78 => [101, 205, 301, 456], 79 => [100, 204, 300, 457]] as $branchId => [$pipeline, $stage, $staff, $leadId]) {
             (new ProcessWebhook($setting->id, 10, ['visit' => [
                 'id' => 123,
                 'clientData' => ['id' => 55, 'name' => 'Клиент '.$branchId],
                 'organization' => ['id' => $branchId, 'name' => 'Филиал '.$branchId],
                 'attendance' => 0,
+                'totalPrice' => 2500,
+                'totalCost' => 2000,
             ]]))->handle($lifecycle);
 
             $visit = $setting->visits()->where('organization_id', $branchId)->sole();
@@ -488,11 +595,22 @@ class WebhookLifecycleTest extends TestCase
             $this->assertSame($leadId, (int) $visit->fresh()->lead_id);
         }
 
-        $this->assertSame([77 => 'Филиал 77', 78 => 'Филиал 78'], $setting->organizationOptions());
-        $this->assertSame(2, $setting->visits()->where('visit_id', 123)->count());
-        $this->assertSame(2, $setting->clients()->where('client_id', 55)->count());
-        Queue::assertPushed(SyncVisitToAmo::class, 2);
-        Http::assertNothingSent();
+        $this->assertSame([77 => 'Филиал 77', 78 => 'Филиал 78', 79 => 'Филиал 79'], $setting->organizationOptions());
+        $this->assertSame(3, $setting->visits()->where('visit_id', 123)->count());
+        $this->assertSame(3, $setting->clients()->where('client_id', 55)->count());
+        Queue::assertPushed(SyncVisitToAmo::class, 3);
+
+        Http::assertSentCount(5);
+        $updates = Http::recorded(fn (Request $request): bool => $request->method() === 'PATCH')->mapWithKeys(
+            fn (array $exchange): array => [parse_url($exchange[0]->url(), PHP_URL_PATH) => $exchange[0]->data()],
+        )->all();
+        $this->assertEquals([
+            '/api/v4/contacts/77' => ['custom_fields_values' => [['field_id' => 400, 'values' => [['value' => 'Клиент 77']]]]],
+            '/api/v4/leads/455' => ['price' => 2500],
+            '/api/v4/leads/456' => ['price' => 2000],
+            '/api/v4/contacts/79' => ['custom_fields_values' => [['field_id' => 400, 'values' => [['value' => 'Клиент 79']]]]],
+            '/api/v4/leads/457' => ['price' => 2500],
+        ], $updates);
     }
 
     public function test_branch_migration_preserves_an_existing_single_organization_connection(): void
