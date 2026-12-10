@@ -12,7 +12,6 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
@@ -83,13 +82,13 @@ class SqnsForm
                             ->disabled()
                             ->openUrlInNewTab(),
 
-                        Section::make()
-                            ->schema([
-                                TextEntry::make('pricing')
-                                    ->hiddenLabel()
-                                    ->html()
-                                    ->state(fn ($model) => PricingView::sidebarHtml($model::$cost, showSavings: false)),
-                            ]),
+                        Action::make('pricing')
+                            ->label('Тарифы')
+                            ->modalHeading('Тарифы SQNS')
+                            ->modalWidth('md')
+                            ->modalContent(fn () => PricingView::sidebarHtml(Setting::$cost, showSavings: false))
+                            ->modalSubmitAction(false)
+                            ->modalCancelActionLabel('Закрыть'),
                     ])
                     ->compact()
                     ->columnSpan(1),
