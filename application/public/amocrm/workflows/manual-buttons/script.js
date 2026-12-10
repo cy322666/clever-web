@@ -3,7 +3,7 @@ define(['jquery'], function ($) {
     var SETUP_URL = 'https://clevercrm.pro/docs/flows';
     var BLOCK_ID = 'clever-workflow-buttons';
     var BULK_MODAL_ID = 'clever-workflow-bulk-modal';
-    var VERSION = '1.0.50';
+    var VERSION = '1.0.51';
     var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=' + VERSION;
 
     var Widget = function () {
@@ -808,7 +808,7 @@ define(['jquery'], function ($) {
         }
 
         function dpFieldRow($input, $action) {
-            var $row = $input.closest('.widget_settings_block__input_field, .linked-form__field, .js-widget-settings__field');
+            var $row = $input.closest('.widget_settings_block__item_field, .linked-form__field, .js-widget-settings__field');
             if ($row.length && !$row.is($action) && $row.find('input').length === 1) return $row;
 
             $row = $input.parent();
@@ -835,12 +835,10 @@ define(['jquery'], function ($) {
             var $tokenField = dpFieldRow($token, $action);
             var $container = $('<div class="clever-workflow-dp">' +
                 '<select class="clever-workflow-dp__select" aria-label="Поток" disabled><option>Загрузка потоков...</option></select>' +
-                '<div class="clever-workflow-dp__hint">Выберите поток с запуском Digital Pipeline и сохраните действие.</div>' +
-                '<button type="button" class="clever-workflow-dp__refresh" style="margin-top:8px;background:transparent;border:0;color:#137cbd;cursor:pointer">Обновить список</button>' +
+                '<div class="clever-workflow-dp__hint" role="alert" style="display:none"></div>' +
                 '</div>');
             var $select = $container.find('select');
-            var $hint = $container.find('.clever-workflow-dp__hint');
-            var originalHint = $hint.text();
+            var $hint = $container.find('.clever-workflow-dp__hint').hide();
 
             // Keep both controls in amoCRM's native form for its settings serializer.
             $input.hide();
@@ -862,7 +860,7 @@ define(['jquery'], function ($) {
 
             function showError(message) {
                 $select.html('<option value="">Потоки недоступны</option>');
-                $hint.addClass('clever-workflow-dp__hint--error').text(message);
+                $hint.addClass('clever-workflow-dp__hint--error').text(message).show();
             }
 
             function setWorkflow(workflow) {
@@ -878,14 +876,14 @@ define(['jquery'], function ($) {
                 if (loading || this.disabled) return;
                 var value = $(this).val();
                 setWorkflow(workflows.find(function (workflow) { return String(workflow.id) === value; }));
-                $hint.text(originalHint);
+                $hint.removeClass('clever-workflow-dp__hint--error').text('').hide();
             });
 
             function loadWorkflows() {
                 if (loading) return;
                 loading = true;
                 var currentValue = String($input.val() || '');
-                $hint.removeClass('clever-workflow-dp__hint--error').text(originalHint);
+                $hint.removeClass('clever-workflow-dp__hint--error').text('').hide();
                 $select.prop('disabled', true).html('<option value="">Загрузка потоков...</option>');
 
                 request(
@@ -917,9 +915,8 @@ define(['jquery'], function ($) {
                         $select.prop('disabled', false).val(current ? currentValue : '');
                         if (current && $token.val() !== current.dp_token) {
                             setWorkflow(current);
-                            $hint.text('Сохраните действие, чтобы обновить подключение потока.');
                         } else if (!current && currentValue) {
-                            $hint.text('Ранее выбранный поток недоступен. Выберите другой и сохраните действие.');
+                            $hint.addClass('clever-workflow-dp__hint--error').text('Выбранный поток недоступен.').show();
                         }
                     },
                     function (error) {
@@ -930,7 +927,6 @@ define(['jquery'], function ($) {
                 );
             }
 
-            $container.find('.clever-workflow-dp__refresh').on('click', loadWorkflows);
             loadWorkflows();
         }
 

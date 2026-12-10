@@ -24,9 +24,13 @@ function widget(selected, area = 'clist', pathname = '/contacts/list/', settings
             text(text) { if (!arguments.length) return this.content; this.content = text; return this; },
             val(value) { if (!arguments.length) return this.value; this.value = value; return this; },
             hide() { this.hidden = true; return this; },
+            show() { this.hidden = false; return this; },
             addClass() { return this; },
             removeClass() { return this; },
-            closest() { return this.boundary || $(''); },
+            closest(selector) {
+                if (selector.includes('.widget_settings_block__item_field')) return this.fieldRow || $('');
+                return this.boundary || $('');
+            },
             parents() { return this.ancestors || $(''); },
             first() { return this; },
             is(selector) { return selector === ':visible' ? !!this.length && !this.hidden : this === selector; },
@@ -98,6 +102,15 @@ function widget(selected, area = 'clist', pathname = '/contacts/list/', settings
         dp.token = action.find(tokenSelector).val(settings.dp.token ?? '');
         dp.workflow.length = dp.token.length = 1;
         dp.workflow.parentElement = action;
+        // Native amoCRM puts each title next to its input-control wrapper.
+        for (const [name, input] of [['workflow', dp.workflow], ['token', dp.token]]) {
+            const row = $(`test-dp-${name}-row`);
+            row.length = 1;
+            row.parentElement = action;
+            row.find('input').length = 1;
+            input.fieldRow = row;
+            dp[name + 'Row'] = row;
+        }
         if (settings.dp.floating) {
             dp.workflow.boundary = dp.token.boundary = action;
             dp.token.ancestors = action;
@@ -114,13 +127,15 @@ function widget(selected, area = 'clist', pathname = '/contacts/list/', settings
         message: () => $('#clever-workflow-bulk-modal .clever-workflow-bulk__content').content,
         dpOptions: () => $('dp-options'),
         dpHint: () => $('dp-hint').content,
+        dpHintHidden: () => $('dp-hint').hidden,
+        dpMarkup: () => Array.from(elements.keys()).find(key => typeof key === 'string' && key.startsWith('<div class="clever-workflow-dp">')) ?? '',
     };
 }
 
 test('package supports the SDK deal and contact/company list locations', () => {
     assert.ok(manifest.locations.includes('llist-0'));
     assert.ok(manifest.locations.includes('clist-0'));
-    assert.equal(manifest.widget.version, '1.0.50');
+    assert.equal(manifest.widget.version, '1.0.51');
     assert.ok(source.includes("var VERSION = '" + manifest.widget.version + "'"));
 });
 
@@ -238,7 +253,12 @@ test('Digital Pipeline preserves its callback contract and saves a matching work
     assert.equal(app.dp.workflow.val(), '7');
     assert.equal(app.dp.token.val(), 'initial');
     assert.equal(app.dp.token.hidden, true);
-    assert.match(app.dpHint(), /Сохраните действие/);
+    assert.equal(app.dpHint(), '');
+    assert.equal(app.dpHintHidden(), true);
+    assert.equal(app.dp.workflowRow.hidden, true);
+    assert.equal(app.dp.tokenRow.hidden, true);
+    assert.match(app.dpMarkup(), /clever-workflow-dp__select/);
+    assert.doesNotMatch(app.dpMarkup(), /Обновить список|Выберите поток с запуском|clever-workflow-dp__refresh/);
     assert.doesNotMatch(app.dpOptions().content, /initial|Без подтверждения/);
     app.dpOptions().val('8').trigger('change');
     assert.equal(app.dp.workflow.val(), '8');
@@ -280,6 +300,7 @@ for (const error of [
         const app = widget([], 'digital_pipeline', '/settings/pipeline/leads/42', { dp: { workflow: '7', token: 'saved' }, error });
         app.instance.callbacks.dpSettings();
         assert.equal(app.dpHint(), (error.responseJSON ?? JSON.parse(error.responseText)).message);
+        assert.equal(app.dpHintHidden(), false);
         assert.equal(app.dp.workflow.val(), '7');
         assert.equal(app.dp.token.val(), 'saved');
         assert.equal(app.dpOptions().values.disabled, true);
