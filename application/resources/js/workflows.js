@@ -1052,7 +1052,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         });
         const allNodes = {...Object.fromEntries(startIds.map(id => [id, {type:'trigger'}])), ...nodes};
         Object.entries(allNodes).forEach(([id, node]) => {
-            const ports = node.type === 'workflow_loop' ? ['each','done'] : ['condition','control-condition'].includes(node.type) ? ['yes','no'] : ['output'];
+            const ports = node.type === 'workflow_error' ? [] : node.type === 'workflow_loop' ? ['each','done'] : ['condition','control-condition'].includes(node.type) ? ['yes','no'] : ['output'];
             ports.forEach(port => {
                 if (!edges.some(edge => edge.sourceId === id && edge.sourcePort === port)) edges.push({sourceId:id,sourcePort:port,targetId:null});
             });

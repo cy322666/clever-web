@@ -27,6 +27,17 @@ function localDraft(actions, edges) {
     return canvas;
 }
 
+test('terminal error nodes have no outgoing add button before or after saving', () => {
+    for (const disabled of [false, true]) {
+        const connections = [{sourceId:'trigger',sourcePort:'output',targetId:'action:error'}];
+        const canvas = localDraft([{id:'error',type:'workflow_error',disabled,config:{message:'Стоп'}}], connections);
+        const edges = canvas.canvasEdges([], ['trigger']);
+        assert.equal(edges.filter(edge => edge.sourceId === 'action:error').length, 0);
+        assert.equal(edges.filter(edge => edge.targetId === 'action:error').length, 1);
+        assert.equal(connections.length, 1);
+    }
+});
+
 test('primary and additional starts toggle locally without changing config or connections', () => {
     const canvas = localDraft([], [{sourceId:'trigger:timer',sourcePort:'output',targetId:'action:work'}]);
     const primary = {type:'manual',name:'Старт',config:{keep:42}};
