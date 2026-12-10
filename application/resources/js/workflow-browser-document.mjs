@@ -22,7 +22,9 @@ export function setPath(object, path, value) {
     cursor[keys.at(-1)] = value;
 }
 export const ports = (node) =>
-    node.type === 'workflow_loop'
+    node.type === 'workflow_error'
+        ? []
+        : node.type === 'workflow_loop'
         ? ['each', 'done']
         : ['condition', 'control-condition'].includes(node.type)
           ? ['yes', 'no']
@@ -245,6 +247,10 @@ export class BrowserWorkflowDocument {
             (!this.node(connection.sourceId) || (connection.targetId && !this.node(connection.targetId)))
         )
             throw new Error('Выбранная связь уже удалена.');
+        if (connection && !(connection.sourceId.startsWith('trigger') ? ['output'] : ports(this.node(connection.sourceId))).includes(connection.sourcePort))
+            throw new Error('После этой ноды нельзя добавлять продолжение.');
+        if (connection?.targetId && ports(metadata).length === 0)
+            throw new Error('Ноду «Ошибка» можно добавить только в конец ветки.');
         this.checkpoint();
         const d = this.value.definition;
         const node = {
@@ -301,8 +307,7 @@ export class BrowserWorkflowDocument {
                 else if (connection.sourcePort === 'each' && this.node(connection.sourceId)?.type === 'workflow_loop') {
                     // A node replacing the loop placeholder must return to the loop.
                     // Inserting another node on this edge can extend the body later.
-                    const returnPorts = node.type === 'workflow_loop' ? ['done']
-                        : ['condition', 'control-condition'].includes(node.type) ? ['yes', 'no'] : ['output'];
+                    const returnPorts = node.type === 'workflow_loop' ? ['done'] : ports(node);
                     returnPorts.forEach((port) => d.connections.push({ sourceId: id, sourcePort: port, targetId: connection.sourceId }));
                 }
             }

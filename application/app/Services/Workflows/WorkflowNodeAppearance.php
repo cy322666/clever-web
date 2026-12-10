@@ -17,7 +17,7 @@ final class WorkflowNodeAppearance
         $controls = [
             'condition' => 'arrows-split', 'control-condition' => 'arrows-split',
             'workflow_loop' => 'arrows-clockwise', 'workflow_filter_list' => 'funnel',
-            'workflow_delay' => 'clock',
+            'workflow_delay' => 'clock', 'workflow_error' => 'x',
         ];
         if (isset($controls[$type])) return self::look('control', $controls[$type]);
         if ($type === 'workflow_set_variable') return self::look('data', 'brackets-curly', 'equals');
@@ -75,6 +75,7 @@ final class WorkflowNodeAppearance
             'workflow_loop' => 'loop',
             'workflow_filter_list' => 'filter',
             'workflow_delay' => 'delay',
+            'workflow_error' => 'error',
             'workflow_set_variable', 'amocrm_set_global_variable' => 'variable',
             'workflow_javascript' => 'javascript',
             'http_request', 'workflow_http_request' => 'http',

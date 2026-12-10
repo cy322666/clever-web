@@ -74,6 +74,7 @@ trait HasWorkflowConnections
         // Opening a picker is not an edit; materialize connections only on insertion.
         $nodes = WorkflowGraph::nodes($this->workflowActions);
         if (!isset(\App\Services\Workflows\WorkflowStartNodes::all($this->definition)[$source]) && !isset($nodes[$source])) return;
+        if (isset($nodes[$source]) && !in_array($port, WorkflowGraph::ports($nodes[$source]['step']), true)) return;
         $this->insertConnection = ['sourceId' => $source, 'sourcePort' => $port, 'targetId' => $target];
         $this->insertActionPath = null;
         $this->insertActionIndex = null;

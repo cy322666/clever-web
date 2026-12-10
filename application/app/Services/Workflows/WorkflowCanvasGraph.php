@@ -63,7 +63,7 @@ final class WorkflowCanvasGraph
                             'index' => 0,
                         ]]));
 
-                        if (! $execution && $branchSteps !== []) {
+                        if (! $execution && $branchSteps !== [] && !WorkflowGraph::terminal($branchSteps[array_key_last($branchSteps)])) {
                             $edges[] = [
                                 'sourceId' => $nodeId,
                                 'sourcePort' => $port,
@@ -74,6 +74,8 @@ final class WorkflowCanvasGraph
                             ];
                         }
                     }
+                } elseif (WorkflowGraph::terminal($step)) {
+                    $incoming = [];
                 } else {
                     $incoming = [[
                         'sourceId' => $nodeId,

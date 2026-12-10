@@ -6319,6 +6319,7 @@ svg.workflow-control-icon { color: #248548 !important; }
 .workflow-node-card[data-node-tone="loop"] { --workflow-node-ink: #ff4e36; --workflow-node-bright: #ff4e36; }
 .workflow-node-card[data-node-tone="filter"] { --workflow-node-ink: #4f4f4f; --workflow-node-bright: #a3a3a3; }
 .workflow-node-card[data-node-tone="delay"] { --workflow-node-ink: #4f4f4f; --workflow-node-bright: #d9d9d9; }
+.workflow-node-card[data-node-tone="error"] { --workflow-node-ink: #ff4e36; --workflow-node-bright: #ff4e36; }
 .workflow-node-card[data-node-tone="variable"] { --workflow-node-ink: #262626; --workflow-node-bright: #f7f7f7; }
 .workflow-node-card[data-node-tone="javascript"] { --workflow-node-ink: #262626; --workflow-node-bright: #f7f7f7; }
 .workflow-node-card[data-node-tone="http"] { --workflow-node-ink: #4f4f4f; --workflow-node-bright: #d9d9d9; }

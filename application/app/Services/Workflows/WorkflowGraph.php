@@ -38,8 +38,11 @@ final class WorkflowGraph
 
     public static function loop(array $step): bool { return ($step['type'] ?? '') === 'workflow_loop'; }
 
+    public static function terminal(array $step): bool { return ($step['type'] ?? '') === 'workflow_error'; }
+
     public static function ports(array $step): array
     {
+        if (self::terminal($step)) return [];
         return self::loop($step) ? ['each', 'done'] : (self::condition($step) ? ['yes', 'no'] : ['output']);
     }
 
@@ -120,6 +123,17 @@ final class WorkflowGraph
     {
         $nodes = self::nodes($definition['actions'] ?? []);
         $starts = WorkflowStartNodes::all($definition);
+        if (!array_key_exists('connections', $definition)) {
+            foreach ($nodes as $node) {
+                if (!self::terminal($node['step'])) continue;
+                $next = explode('.', $node['path']);
+                $index = array_pop($next);
+                $next[] = (int) $index + 1;
+                if (data_get($definition['actions'], implode('.', $next)) !== null) {
+                    throw new InvalidArgumentException('Нода «Ошибка» должна быть последней в ветке.');
+                }
+            }
+        }
         // Legacy graph-only helpers omit the trigger declaration.
         $starts['trigger'] ??= ['type' => 'manual'];
         if (count($nodes) > 500) throw new InvalidArgumentException('В одном сценарии доступно до 500 нод.');
@@ -133,6 +147,9 @@ final class WorkflowGraph
             $source = $edge['sourceId'] ?? '';
             $target = $edge['targetId'] ?? '';
             $port = $edge['sourcePort'] ?? '';
+            if (isset($nodes[$source]) && self::terminal($nodes[$source]['step'])) {
+                throw new InvalidArgumentException('После ноды «Ошибка» нельзя добавлять продолжение.');
+            }
             $ports = isset($nodes[$source]) ? self::ports($nodes[$source]['step']) : ['output'];
             if ((!isset($starts[$source]) && !isset($nodes[$source])) || !isset($nodes[$target]) || !in_array($port, $ports, true)
                 || ($source === $target && $port !== 'done')) {

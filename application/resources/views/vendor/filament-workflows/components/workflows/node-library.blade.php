@@ -146,7 +146,7 @@
             'действие узел',
         ]));
 
-        if (in_array($type, ['control-condition', 'workflow_loop', 'workflow_set_variable', 'workflow_javascript', 'workflow_delay', 'http_request'], true)) {
+        if (in_array($type, ['control-condition', 'workflow_loop', 'workflow_set_variable', 'workflow_javascript', 'workflow_delay', 'workflow_error', 'http_request'], true)) {
             $logicActions[] = $action;
             continue;
         }

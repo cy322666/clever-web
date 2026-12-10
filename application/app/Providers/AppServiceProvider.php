@@ -234,6 +234,7 @@ class AppServiceProvider extends ServiceProvider
             $registry->register(ControlConditionAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowJavascriptAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowDelayAction::class);
+            $registry->register(\App\Workflows\Actions\WorkflowErrorAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowFilterListAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowLoopAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowSetVariableAction::class);

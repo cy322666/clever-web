@@ -834,6 +834,17 @@ trait HasWorkflowPageActions
             return;
         }
 
+        if ($this->insertConnection !== null) {
+            $source = \App\Services\Workflows\WorkflowGraph::nodes($this->workflowActions)[$this->insertConnection['sourceId']]['step'] ?? [];
+            if (\App\Services\Workflows\WorkflowGraph::terminal($source)) {
+                Notification::make()->warning()->title('После ноды «Ошибка» нельзя добавлять продолжение.')->send();
+                return;
+            }
+            if (\App\Services\Workflows\WorkflowGraph::terminal(['type' => $type]) && filled($this->insertConnection['targetId'])) {
+                Notification::make()->warning()->title('Ноду «Ошибка» можно добавить только в конец ветки.')->send();
+                return;
+            }
+        }
         if ($type === 'workflow_loop') $this->enableExplicitConnections();
         $path = (string)($this->insertActionPath ?? $this->targetPath ?? '');
 
@@ -842,6 +853,12 @@ trait HasWorkflowPageActions
         $actions = $this->getArrayAtPath($path);
         $index = $this->insertActionIndex ?? count($actions);
         $index = min(max(0, (int)$index), count($actions));
+        if (!$detached && $this->insertConnection === null
+            && ((\App\Services\Workflows\WorkflowGraph::terminal(['type' => $type]) && $index < count($actions))
+                || ($index > 0 && \App\Services\Workflows\WorkflowGraph::terminal($actions[$index - 1])))) {
+            Notification::make()->warning()->title('Нода «Ошибка» должна быть последней в ветке.')->send();
+            return;
+        }
         $config = $this->prepareWorkflowActionConfig($type, $registry->getDefaultConfig($type), $path, $index);
         if (in_array($type, ['condition', 'control-condition'], true)) {
             $config['has_true_branch'] = true;
@@ -874,8 +891,7 @@ trait HasWorkflowPageActions
                 && \App\Services\Workflows\WorkflowGraph::loop(\App\Services\Workflows\WorkflowGraph::nodes($this->workflowActions)[$connection['sourceId']]['step'] ?? [])) {
                 // Replacing the empty loop-body placeholder closes the iteration.
                 // Further actions can be inserted into this return edge.
-                $returnPorts = $type === 'workflow_loop' ? ['done']
-                    : (in_array($type, ['condition', 'control-condition'], true) ? ['yes', 'no'] : ['output']);
+                $returnPorts = $type === 'workflow_loop' ? ['done'] : \App\Services\Workflows\WorkflowGraph::ports($newAction);
                 foreach ($returnPorts as $returnPort) {
                     $this->connectWorkflowNodes('action:'.$actionId, $returnPort, $connection['sourceId']);
                 }

@@ -82,6 +82,7 @@ final class WorkflowDefinitionValidator
             'http_request' => ['url' => 'Укажите URL запроса.'],
             'workflow_javascript' => ['javascript_code' => 'Заполните JavaScript-код.'],
             'workflow_delay' => ['seconds' => 'Укажите длительность задержки.'],
+            'workflow_error' => ['message' => 'Укажите текст ошибки.'],
             'telegram_send_message' => ['chat_id' => 'Укажите чат.', 'text' => 'Заполните сообщение.'],
             'amocrm_read' => ['operation' => 'Выберите операцию чтения.'],
             'run_workflow' => ['workflow_id' => 'Выберите запускаемый процесс.'],
@@ -98,6 +99,9 @@ final class WorkflowDefinitionValidator
             }
         }
         foreach ($required as $key => $message) if (blank($config[$key] ?? null)) $errors[] = $message;
+        if ($type === 'workflow_error' && isset($config['message']) && !is_string($config['message'])) {
+            $errors[] = 'Текст ошибки должен быть строкой.';
+        }
         $optionalLink = in_array($type, ['amocrm_create_contact','amocrm_create_company'], true);
         $targetId = $config['target_entity_id'] ?? $config['entity_id'] ?? null;
         if (($config['entity_source'] ?? null) === 'manual' && blank($targetId)

@@ -13,6 +13,7 @@
     $actionType = $action['type'] ?? '';
     $isCondition = in_array($actionType, ['condition', 'control-condition'], true);
     $isLoop = $actionType === 'workflow_loop';
+    $isTerminal = \App\Services\Workflows\WorkflowGraph::terminal($action);
     $branchPorts = $isLoop ? ['done' => 'Готово', 'each' => 'Каждый элемент'] : ['yes' => 'Да', 'no' => 'Нет'];
     $disabled = (bool) ($action['disabled'] ?? false);
     $actionName = trim((string) ($action['name'] ?? '')) ?: ($isCondition ? 'Условие' : ($metadata['name'] ?? 'Действие'));
@@ -71,7 +72,7 @@
             @foreach($branchPorts as $port => $label)
                 <span class="workflow-node-port workflow-node-port--output workflow-node-port--output-{{ $port }}" aria-hidden="true"><span class="workflow-node-port__label">{{ $label }}</span></span>
             @endforeach
-        @else
+        @elseif(!$isTerminal)
             <span class="workflow-node-port workflow-node-port--output" aria-hidden="true"></span>
         @endif
     @else
@@ -80,7 +81,7 @@
         @foreach($branchPorts as $port => $label)
             <button type="button" class="workflow-node-port workflow-node-port--output workflow-node-port--output-{{ $port }}" @unless($readOnly) x-on:pointerdown.stop="startConnection('action:' + @js($actionId), @js($port), $event)" x-bind:data-connection-source="connecting?.sourceId === 'action:' + @js($actionId) && connecting?.sourcePort === @js($port)" x-on:click.stop @endunless aria-label="Выход {{ $label }}: {{ $actionName }}" x-bind:aria-label="@js('Выход '.$label.': ') + nodeName"><span class="workflow-node-port__label">{{ $label }}</span></button>
         @endforeach
-    @else
+    @elseif(!$isTerminal)
         <button type="button" class="workflow-node-port workflow-node-port--output" @unless($readOnly) x-on:pointerdown.stop="startConnection('action:' + @js($actionId), 'output', $event)" x-bind:data-connection-source="connecting?.sourceId === 'action:' + @js($actionId) && connecting?.sourcePort === 'output'" x-on:click.stop @endunless aria-label="Выход: {{ $actionName }}" x-bind:aria-label="'Выход: ' + nodeName"></button>
     @endif
     @endif

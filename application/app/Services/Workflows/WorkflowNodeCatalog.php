@@ -30,7 +30,7 @@ final class WorkflowNodeCatalog
     public static function actionTypes(): array
     {
         return [
-            'control-condition', 'workflow_javascript', 'workflow_delay',
+            'control-condition', 'workflow_javascript', 'workflow_delay', 'workflow_error',
             'workflow_loop', 'workflow_set_variable', 'http_request', 'telegram_send_message',
             'amocrm_create_lead', 'amocrm_update_lead_fields', 'amocrm_change_lead_status',
             'amocrm_create_contact', 'amocrm_update_contact_fields',

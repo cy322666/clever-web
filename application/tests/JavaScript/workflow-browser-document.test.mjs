@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     BrowserWorkflowDocument,
+    clone,
     remapReferences,
     getPath,
     setPath,
+    ports,
 } from '../../resources/js/workflow-browser-document.mjs';
+import {validateDraftGraph} from '../../resources/js/workflow-editor-draft.mjs';
 
 
 const fixture = () => ({
@@ -50,6 +53,48 @@ const fixture = () => ({
             { sourceId: 'action:condition', sourcePort: 'yes', targetId: 'action:loop' },
         ],
     },
+});
+
+test('error nodes terminate a branch and cannot be extended or used as connection sources', () => {
+    const document = new BrowserWorkflowDocument(fixture());
+    const id = document.add({type: 'workflow_error', name: 'Ошибка', defaults: {message: ''}}, {
+        connection: {sourceId: 'action:condition', sourcePort: 'no', targetId: null},
+    });
+    assert.deepEqual(ports(document.node(id)), []);
+    assert(document.value.definition.connections.some(edge => edge.targetId === id));
+    assert.equal(document.value.definition.connections.filter(edge => edge.sourceId === id).length, 0);
+    const before = clone(document.value);
+    assert.throws(() => document.connect(id, 'output', 'action:http'), /Недопустимая связь/);
+    assert.throws(() => document.add({type: 'workflow_delay', name: 'Пауза'}, {
+        connection: {sourceId: id, sourcePort: 'output', targetId: null},
+    }), /нельзя добавлять продолжение/);
+    assert.deepEqual(document.value, before);
+    document.value.definition.connections.push({sourceId: id, sourcePort: 'output', targetId: 'action:http'});
+    assert.throws(() => validateDraftGraph(document), /Недопустимая связь/);
+});
+
+test('rejecting an error in the middle of a connection preserves the graph and undo state', () => {
+    const document = new BrowserWorkflowDocument(fixture());
+    const before = clone(document.value);
+    assert.throws(() => document.add({type: 'workflow_error', name: 'Ошибка'}, {
+        connection: {sourceId: 'action:http', sourcePort: 'output', targetId: 'action:loop'},
+    }), /только в конец ветки/);
+    assert.deepEqual(document.value, before);
+    assert.equal(document.dirty, false);
+    assert.equal(document.undoStack.length, 0);
+});
+
+test('an error added to an empty loop body has no automatic return edge', () => {
+    const document = new BrowserWorkflowDocument(fixture());
+    document.value.definition.connections = document.value.definition.connections.filter(
+        edge => !(edge.sourceId === 'action:loop' && edge.sourcePort === 'each'),
+    );
+    const id = document.add({type: 'workflow_error', name: 'Ошибка'}, {
+        connection: {sourceId: 'action:loop', sourcePort: 'each', targetId: null},
+    });
+    assert(document.value.definition.connections.some(edge => edge.sourceId === 'action:loop' && edge.targetId === id));
+    assert.equal(document.value.definition.connections.filter(edge => edge.sourceId === id).length, 0);
+    assert.doesNotThrow(() => validateDraftGraph(document));
 });
 
 test('ordinary local editing makes no fetch calls and preserves unknown config/keys', () => {

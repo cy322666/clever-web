@@ -3,7 +3,7 @@
     $variant = match ($appearance['glyph']) {
         'bell', 'robot' => 'outline',
         'telegram-logo' => 'brand',
-        'brackets-curly' => 'bold',
+        'brackets-curly', 'x' => 'bold',
         default => 'duotone',
     };
 @endphp
