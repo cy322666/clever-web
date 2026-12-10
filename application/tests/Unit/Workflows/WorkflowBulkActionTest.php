@@ -3,12 +3,15 @@
 namespace Tests\Unit\Workflows;
 
 use App\Http\Controllers\Api\WorkflowManualAmoCrmController;
+use App\Http\Middleware\Api\VerifyWorkflowAmoCrmActor;
 use App\Models\Core\Account;
 use App\Models\Workflows\Workflow;
 use App\Services\Billing\WidgetSubscriptionAccessService;
+use App\Services\Workflows\WorkflowAmoCrmActorAccess;
 use App\Services\Workflows\WorkflowManualAmoCrmRunService;
 use App\Services\Workflows\WorkflowTransfer;
 use App\Workflows\Triggers\AmoCrmBulkTrigger;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +22,7 @@ use Leek\FilamentWorkflows\Enums\TriggerType;
 use Leek\FilamentWorkflows\Jobs\ExecuteWorkflowJob;
 use Leek\FilamentWorkflows\Models\WorkflowRun;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\WorkflowCanvasFixture;
 use Tests\Support\WorkflowListDatabase;
 use Tests\TestCase;
@@ -31,6 +35,7 @@ class WorkflowBulkActionTest extends TestCase
         WorkflowListDatabase::prepare();
         Http::preventStrayRequests();
         Bus::fake();
+        $this->mock(WorkflowAmoCrmActorAccess::class)->shouldReceive('assertCanAccessEntities')->byDefault();
         DB::table('accounts')->insert(['id' => 1, 'user_id' => 1, 'widget' => 'workflows', 'client_id' => 'workflow-test-client', 'subdomain' => 'bulk-test', 'active' => true, 'refresh_token' => 'test-only']);
     }
 
@@ -51,10 +56,14 @@ class WorkflowBulkActionTest extends TestCase
 
     private function request(array $data = []): Request
     {
-        return Request::create('/test', 'POST', array_replace([
-            'subdomain' => 'bulk-test', 'source' => 'amo-bulk', 'workflow_id' => 1,
+        $request = Request::create('/test', 'POST', array_replace([
+            'source' => 'amo-bulk', 'workflow_id' => 1,
             'entities' => [['type' => 'contact', 'id' => 42]],
         ], $data));
+        $request->attributes->set(VerifyWorkflowAmoCrmActor::ACCOUNT, Account::findOrFail(1));
+        $request->attributes->set(VerifyWorkflowAmoCrmActor::USER_ID, 9);
+
+        return $request;
     }
 
     public function test_selector_only_lists_active_owned_bulk_starts(): void
@@ -65,7 +74,7 @@ class WorkflowBulkActionTest extends TestCase
         $this->seedFlow(4, 'manual');
         $this->seedFlow(5, owner: 2);
         $this->seedFlow(6, active: false);
-        $response = (new WorkflowManualAmoCrmController)->index($this->request(), $this->access());
+        $response = app(WorkflowManualAmoCrmController::class)->index($this->request(), $this->access());
         $this->assertSame([1, 2], array_column($response->getData(true)['workflows'], 'id'));
     }
 
@@ -84,7 +93,7 @@ class WorkflowBulkActionTest extends TestCase
             $id = count($calls);
             return ['run_id' => $id, 'run_ulid' => 'test-'.$id];
         });
-        $response = (new WorkflowManualAmoCrmController)->bulkRun($this->request(['entities' => [...$entities, $entities[0]]]), $this->access(), $runs);
+        $response = app(WorkflowManualAmoCrmController::class)->bulkRun($this->request(['entities' => [...$entities, $entities[0]]]), $this->access(), $runs);
         $this->assertSame(202, $response->status());
         $this->assertSame($entities, $calls);
         $this->assertSame([1, 2, 3], $response->getData(true)['run_ids']);
@@ -100,11 +109,21 @@ class WorkflowBulkActionTest extends TestCase
         $this->seedFlow(5);
         $runs = $this->createMock(WorkflowManualAmoCrmRunService::class);
         $runs->expects($this->never())->method('startBulkForEntity');
+        $controller = app(WorkflowManualAmoCrmController::class);
         foreach ([1, 2, 3, 4] as $id) {
-            $this->assertSame(404, (new WorkflowManualAmoCrmController)->bulkRun($this->request(['workflow_id' => $id]), $this->access(), $runs)->status());
+            try {
+                $controller->bulkRun($this->request(['workflow_id' => $id]), $this->access(), $runs);
+                $this->fail('Unavailable workflow was dispatched.');
+            } catch (ModelNotFoundException) {
+                $this->addToAssertionCount(1);
+            }
         }
-        $this->assertSame(403, (new WorkflowManualAmoCrmController)->bulkRun($this->request(['workflow_id' => 5]), $this->access(false), $runs)->status());
-        $this->assertSame(404, (new WorkflowManualAmoCrmController)->bulkRun($this->request(['subdomain' => 'missing']), $this->access(), $runs)->status());
+        try {
+            $controller->bulkRun($this->request(['workflow_id' => 5]), $this->access(false), $runs);
+            $this->fail('Inactive subscription accepted.');
+        } catch (HttpException $error) {
+            $this->assertSame(403, $error->getStatusCode());
+        }
         Bus::assertNothingDispatched();
     }
 
@@ -126,7 +145,7 @@ class WorkflowBulkActionTest extends TestCase
             ['source' => null],
         ] as $data) {
             try {
-                (new WorkflowManualAmoCrmController)->bulkRun($this->request($data), $this->access(), $runs);
+                app(WorkflowManualAmoCrmController::class)->bulkRun($this->request($data), $this->access(), $runs);
                 $this->fail('Invalid batch was accepted: '.json_encode($data));
             } catch (ValidationException $e) {
                 $this->assertNotEmpty($e->errors());
@@ -177,19 +196,6 @@ class WorkflowBulkActionTest extends TestCase
             }
         }
         Bus::assertDispatchedTimes(ExecuteWorkflowJob::class, 6);
-    }
-
-    public function test_old_lead_clients_remain_supported_with_explicit_button_and_default_manual_starts(): void
-    {
-        $this->seedFlow(1, 'manual');
-        $this->seedFlow(2, 'amo-button');
-        $runs = $this->createMock(WorkflowManualAmoCrmRunService::class);
-        $runs->expects($this->once())->method('startForLead')->willReturn(['run_id' => 1, 'run_ulid' => 'manual']);
-        $runs->expects($this->once())->method('startButtonForLead')->willReturn(['run_id' => 2, 'run_ulid' => 'button']);
-        foreach ([['workflow_id' => 1], ['workflow_id' => 2, 'source' => 'amo-button']] as $data) {
-            $request = Request::create('/test', 'POST', $data + ['subdomain' => 'bulk-test', 'lead_ids' => [42, 42]]);
-            $this->assertSame(202, (new WorkflowManualAmoCrmController)->bulkRun($request, $this->access(), $runs)->status());
-        }
     }
 
     public function test_bulk_trigger_is_available_in_editor_and_survives_transfer(): void

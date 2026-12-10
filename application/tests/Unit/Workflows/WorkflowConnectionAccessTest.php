@@ -166,13 +166,14 @@ class WorkflowConnectionAccessTest extends TestCase
         $this->assertStringContainsString('Выберите поток</option>', $script);
         $this->assertStringContainsString('height:44px!important', $script);
         $this->assertStringContainsString('font-weight:400!important', $script);
-        $this->assertStringContainsString("APP.constant('account')", $script);
+        $this->assertStringContainsString('$authorizedAjax', $script);
+        $this->assertStringNotContainsString("APP.constant('account')", $script);
         $this->assertStringContainsString('APP.data.current_card', $script);
         $this->assertStringNotContainsString('AMOCRM', $script);
         $this->assertArrayHasKey('settings', $manifest);
         $this->assertSame('custom', $manifest['settings']['connection']['type']);
         $this->assertFalse($manifest['settings']['connection']['required']);
-        $this->assertSame('1.0.46', $manifest['widget']['version']);
+        $this->assertSame('1.0.49', $manifest['widget']['version']);
         $this->assertStringNotContainsString('Сценарии Clever', $script);
         $this->assertStringNotContainsString('Сценарий #', $script);
         $this->assertStringNotContainsString('Нет включённых потоков с запуском', $script);

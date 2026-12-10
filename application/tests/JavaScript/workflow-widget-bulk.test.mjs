@@ -8,7 +8,7 @@ const manifest = JSON.parse(readFileSync(new URL('../../public/amocrm/workflows/
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // Execute the actual AMD widget and its SDK callbacks without a live CRM or requests.
-function widget(selected, area = 'clist', pathname = '/contacts/list/') {
+function widget(selected, area = 'clist', pathname = '/contacts/list/', settings = {}) {
     const elements = new Map();
     const handlers = new Map();
     const requests = [];
@@ -16,50 +16,111 @@ function widget(selected, area = 'clist', pathname = '/contacts/list/') {
         if (selector?.mockElement) return selector;
         if (elements.has(selector)) return elements.get(selector);
         const element = {
-            mockElement: true, length: 0, values: {}, content: '',
+            mockElement: true, length: 0, values: {}, content: '', events: new Map(), changes: [],
             data(key, value) { if (arguments.length === 1) return this.values[key]; this.values[key] = value; return this; },
-            remove() { this.values = {}; return this; },
+            remove() { this.values = {}; this.parentElement = null; return this; },
             append(html) { this.content += html; return this; },
             html(html) { this.content = html; return this; },
-            text(text) { this.content = text; return this; },
+            text(text) { if (!arguments.length) return this.content; this.content = text; return this; },
+            val(value) { if (!arguments.length) return this.value; this.value = value; return this; },
+            hide() { this.hidden = true; return this; },
+            addClass() { return this; },
+            removeClass() { return this; },
+            closest() { return this.boundary || $(''); },
+            parents() { return this.ancestors || $(''); },
+            first() { return this; },
+            is(selector) { return selector === ':visible' ? !!this.length && !this.hidden : this === selector; },
+            filter(selector) {
+                if (!this.length) return this;
+                if (selector === ':visible') return this.hidden ? $('') : this;
+                return selector.call(this) ? this : $('');
+            },
+            parent() { return this.parentElement || $(String(selector) + ' parent'); },
+            after(element) { element.parentElement = this.parent(); return this; },
             each() { return this; }, not() { return this; }, off() { return this; },
-            prop() { return this; }, toArray() { return []; },
+            prop(key, value) { this.values[key] = value; return this; }, toArray() { return []; },
             find(child) { return $(String(selector) + ' ' + child); },
-            on(event, selector, handler) { if (handler) handlers.set(selector, handler); return this; },
+            on(event, selector, handler) {
+                if (handler) handlers.set(selector, handler);
+                if (typeof selector === 'function') this.events.set(event, selector);
+                return this;
+            },
+            trigger(event) { this.changes.push(event); this.events.get(event)?.call(this); return this; },
         };
+        if (typeof selector === 'string' && selector.startsWith('<div class="clever-workflow-dp">') && selector.endsWith('</div>')) {
+            elements.set('dp-options', element.find('select').prop('disabled', true));
+            elements.set('dp-hint', element.find('.clever-workflow-dp__hint'));
+        }
         elements.set(selector, element);
         return element;
     }
     $.each = (items, callback) => Object.entries(items).forEach(([key, value]) => callback(key, value));
     $.extend = Object.assign;
     $.param = data => new URLSearchParams(data).toString();
+    $.ajax = () => assert.fail('unsigned requests must never be made');
     let Widget;
     runInNewContext(source, {
         define(deps, factory) { Widget = factory($); },
-        APP: { constant: () => ({ subdomain: 'test-account' }) },
+        APP: { data: { current_card: { id: 42, name: 'Тестовая сделка' } } },
         window: { location: { pathname }, setTimeout() {}, clearTimeout() {} }, document: {},
     });
     const instance = new Widget();
     instance.system = () => ({ area });
     instance.list_selected = () => ({ selected });
-    instance.crm_post = (url, data, success) => {
-        requests.push({ url, data: plain(data), success });
-        if (!url.endsWith('/bulk-run')) success({ ok: true, workflows: [{ id: 7, name: 'Тест' }] });
-    };
+    instance.crm_post = () => assert.fail('legacy CRM proxy must never be used');
+    if (settings.authorized !== false) {
+        instance.$authorizedAjax = options => {
+            const request = { ...plain(options), data: options.data ? JSON.parse(options.data) : undefined };
+            requests.push(request);
+            return {
+                done(success) {
+                    request.success = success;
+                    if (options.method === 'GET' && !settings.error) {
+                        success({ ok: true, workflows: settings.workflows ?? [{ id: 7, name: 'Тест' }] });
+                    }
+                    return this;
+                },
+                fail(fail) { request.fail = fail; if (settings.error) fail(settings.error); return this; },
+            };
+        };
+    }
+    const dp = {};
+    if (settings.dp) {
+        instance.get_settings = () => ({ widget_code: 'clever_test' });
+        const action = settings.dp.floating
+            ? $('test-floating-pipeline-form')
+            : $('.digital-pipeline__short-task_widget-style_clever_test').parent().parent().find('[data-action="send_widget_hook"]');
+        const workflowSelector = 'input[name="workflow_id"], input[name$="[workflow_id]"]';
+        const tokenSelector = 'input[name="dp_token"], input[name$="[dp_token]"]';
+        action.length = 1;
+        action[0] = {};
+        dp.workflow = action.find(workflowSelector).val(settings.dp.workflow ?? '');
+        dp.token = action.find(tokenSelector).val(settings.dp.token ?? '');
+        dp.workflow.length = dp.token.length = 1;
+        dp.workflow.parentElement = action;
+        if (settings.dp.floating) {
+            dp.workflow.boundary = dp.token.boundary = action;
+            dp.token.ancestors = action;
+            elements.set(tokenSelector, dp.token);
+        }
+    }
     instance.callbacks.bind_actions();
-    const button = $('test-button').data('workflow-id', 7);
+    const button = $('test-button').data('workflow-id', 7).data('lead-id', '42');
     return {
-        instance, requests,
+        instance, requests, dp,
         clickRun() { handlers.get('.clever-workflow-bulk__scenario').call(button); },
+        clickCardRun() { handlers.get('.clever-workflow-card__button').call(button); },
         modal: () => $('#clever-workflow-bulk-modal'),
         message: () => $('#clever-workflow-bulk-modal .clever-workflow-bulk__content').content,
+        dpOptions: () => $('dp-options'),
+        dpHint: () => $('dp-hint').content,
     };
 }
 
 test('package supports the SDK deal and contact/company list locations', () => {
     assert.ok(manifest.locations.includes('llist-0'));
     assert.ok(manifest.locations.includes('clist-0'));
-    assert.equal(manifest.widget.version, '1.0.46');
+    assert.equal(manifest.widget.version, '1.0.49');
     assert.ok(source.includes("var VERSION = '" + manifest.widget.version + "'"));
 });
 
@@ -73,10 +134,13 @@ for (const [callback, type, area, pathname] of [
         const app = widget([{ id: 42, type, phones: ['79991234567'], emails: ['test@example.test'] }], area, pathname);
         app.instance.callbacks[callback].selected();
         assert.equal(new URL(app.requests[0].url).searchParams.get('source'), 'amo-bulk');
+        assert.equal(app.requests[0].method, 'GET');
         app.clickRun();
         assert.equal(app.requests[1].url.endsWith('/bulk-run'), true);
+        assert.equal(app.requests[1].method, 'POST');
+        assert.equal(app.requests[1].contentType, 'application/json');
         assert.deepEqual(app.requests[1].data, {
-            subdomain: 'test-account', workflow_id: 7, source: 'amo-bulk', entities: [{ type, id: 42 }],
+            workflow_id: 7, source: 'amo-bulk', entities: [{ type, id: 42 }],
         });
         app.clickRun();
         assert.equal(app.requests.length, 2, 'double click must not enqueue twice');
@@ -144,4 +208,65 @@ test('contact selection aliases keep the same typed bulk contract', () => {
         app.clickRun();
         assert.deepEqual(app.requests[1].data.entities, [{type: 'company', id: 42}]);
     }
+});
+
+test('card buttons use an authenticated JSON POST without sending a caller-selected account', () => {
+    const app = widget([], 'lcard', '/leads/detail/42');
+    app.clickCardRun();
+    assert.equal(app.requests[0].url.endsWith('/run'), true);
+    assert.equal(app.requests[0].method, 'POST');
+    assert.deepEqual(app.requests[0].data, { workflow_id: 7, lead_id: '42', lead_name: 'Тестовая сделка', source: 'amo-button' });
+});
+
+test('missing SDK authorization stops requests without a legacy fallback', () => {
+    const app = widget([{ id: 42, type: 'contact' }], 'clist', '/contacts/list/', { authorized: false });
+    app.instance.callbacks.contacts.selected();
+    assert.equal(app.requests.length, 0);
+    assert.match(app.message(), /Не удалось подтвердить пользователя amoCRM/);
+});
+
+test('Digital Pipeline preserves its callback contract and saves a matching workflow ID and token', () => {
+    assert.equal(manifest.dp.settings.dp_token.required, true);
+    assert.equal(manifest.dp.webhook_url, 'https://app.clevercrm.pro/api/amocrm/workflows/digital-pipeline');
+    const app = widget([], 'digital_pipeline', '/settings/pipeline/leads/42', {
+        dp: { workflow: '7' },
+        workflows: [{ id: 7, name: 'Старый поток', dp_token: 'initial' }, { id: 8, name: 'Другой', dp_token: 'next' }, { id: 9, name: 'Без подтверждения' }],
+    });
+    app.instance.callbacks.dpSettings();
+    assert.equal(app.requests[0].method, 'GET');
+    assert.equal(new URL(app.requests[0].url).searchParams.get('source'), 'digital-pipeline');
+    assert.equal(app.dp.workflow.val(), '7');
+    assert.equal(app.dp.token.val(), 'initial');
+    assert.equal(app.dp.token.hidden, true);
+    assert.match(app.dpHint(), /Сохраните действие/);
+    assert.doesNotMatch(app.dpOptions().content, /initial|Без подтверждения/);
+    app.dpOptions().val('8').trigger('change');
+    assert.equal(app.dp.workflow.val(), '8');
+    assert.equal(app.dp.token.val(), 'next');
+    assert.deepEqual(app.dp.token.changes, ['input', 'change', 'input', 'change']);
+});
+
+test('Digital Pipeline keeps saved fields and disables selection when the signed list fails', () => {
+    const app = widget([], 'digital_pipeline', '/settings/pipeline/leads/42', { dp: { workflow: '7', token: 'saved' }, error: { status: 403 } });
+    app.instance.callbacks.dpSettings();
+    assert.equal(app.dp.workflow.val(), '7');
+    assert.equal(app.dp.token.val(), 'saved');
+    assert.equal(app.dpOptions().values.disabled, true);
+    assert.match(app.dpHint(), /Недостаточно прав/);
+});
+
+test('Digital Pipeline mounts inside the visible settings form outside the widget tile', () => {
+    const app = widget([], 'digital_pipeline', '/settings/pipeline/leads/42', {
+        dp: { floating: true },
+        workflows: [{ id: 7, name: 'Проверка воронки', dp_token: 'signed-fixture-value' }],
+    });
+    app.instance.callbacks.dpSettings();
+    assert.equal(app.requests.length, 1);
+    assert.equal(new URL(app.requests[0].url).searchParams.get('source'), 'digital-pipeline');
+    assert.equal(app.dp.workflow.hidden, true);
+    assert.equal(app.dp.token.hidden, true);
+    assert.match(app.dpOptions().content, /Проверка воронки/);
+    app.dpOptions().val('7').trigger('change');
+    assert.equal(app.dp.workflow.val(), '7');
+    assert.equal(app.dp.token.val(), 'signed-fixture-value');
 });

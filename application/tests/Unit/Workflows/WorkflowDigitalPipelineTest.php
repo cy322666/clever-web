@@ -3,12 +3,15 @@
 namespace Tests\Unit\Workflows;
 
 use App\Http\Controllers\Api\WorkflowManualAmoCrmController;
+use App\Http\Middleware\Api\VerifyWorkflowAmoCrmActor;
 use App\Models\Core\Account;
 use App\Models\Workflows\Workflow;
 use App\Services\Billing\WidgetSubscriptionAccessService;
+use App\Services\Workflows\WorkflowAmoCrmActorAccess;
 use App\Services\Workflows\WorkflowManualAmoCrmRunService;
 use App\Services\Workflows\WorkflowTransfer;
 use App\Workflows\Triggers\DigitalPipelineTrigger;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +30,10 @@ class WorkflowDigitalPipelineTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp(); WorkflowListDatabase::prepare(); Http::preventStrayRequests(); Bus::fake();
+        $this->mock(WorkflowAmoCrmActorAccess::class, function ($mock): void {
+            $mock->shouldReceive('assertCanConfigureDigitalPipeline')->byDefault();
+            $mock->shouldReceive('assertCanAccessEntities')->byDefault();
+        });
         DB::table('accounts')->insert(['id'=>1,'user_id'=>1,'widget'=>'workflows','client_id'=>'workflow-test-client','subdomain'=>'dp-test','active'=>true,'refresh_token'=>'test']);
     }
 
@@ -43,17 +50,25 @@ class WorkflowDigitalPipelineTest extends TestCase
         return $access;
     }
 
+    private function request(string $method, array $data): Request
+    {
+        $request = Request::create('/test', $method, $data);
+        $request->attributes->set(VerifyWorkflowAmoCrmActor::ACCOUNT, Account::findOrFail(1));
+        $request->attributes->set(VerifyWorkflowAmoCrmActor::USER_ID, 9);
+
+        return $request;
+    }
+
     public function test_dp_list_contains_only_active_owned_flows_with_primary_or_additional_dp_start(): void
     {
         $this->seedFlow(1,'manual'); $this->seedFlow(2,'digital-pipeline');
         $this->seedFlow(3,'manual',[['id'=>'trigger:dp','type'=>'digital-pipeline','config'=>[]]]);
         $this->seedFlow(4,'digital-pipeline',owner:2); $this->seedFlow(5,'digital-pipeline',active:false); $this->seedFlow(6,'schedule');
-        $controller = new WorkflowManualAmoCrmController;
-        foreach (['digital-pipeline'=>[2,3], 'manual'=>[1,3]] as $source=>$ids) {
-            $response = $controller->index(Request::create('/test','GET',['subdomain'=>'dp-test','source'=>$source]),$this->access());
-            $this->assertSame($ids,array_column($response->getData(true)['workflows'],'id'));
-        }
-        $this->assertSame([], $controller->index(Request::create('/test','GET',['subdomain'=>'dp-test','lead_id'=>42]),$this->access())->getData(true)['workflows']);
+        $controller = app(WorkflowManualAmoCrmController::class);
+        $response = $controller->index($this->request('GET', ['source' => 'digital-pipeline']), $this->access());
+        $workflows = $response->getData(true)['workflows'];
+        $this->assertSame([2, 3], array_column($workflows, 'id'));
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $workflows[0]['dp_token']);
     }
 
     public function test_button_selector_and_run_exclude_manual_and_dp_flows(): void
@@ -61,47 +76,24 @@ class WorkflowDigitalPipelineTest extends TestCase
         $this->seedFlow(1,'manual'); $this->seedFlow(2,'digital-pipeline'); $this->seedFlow(3,'amo-button');
         $this->seedFlow(4,'manual',[['id'=>'trigger:button','type'=>'amo-button','config'=>[]]]);
         $this->seedFlow(5,'amo-button',owner:2); $this->seedFlow(6,'amo-button',active:false);
-        $controller = new WorkflowManualAmoCrmController;
-        $response = $controller->index(Request::create('/test','GET',['subdomain'=>'dp-test','source'=>'amo-button']),$this->access());
-        $this->assertSame([3,4],array_column($response->getData(true)['workflows'],'id'));
-        $card = $controller->index(Request::create('/test','GET',['subdomain'=>'dp-test','lead_id'=>42]),$this->access());
-        $this->assertSame([3,4],array_column($card->getData(true)['workflows'],'id'));
-        $runs = $this->createMock(WorkflowManualAmoCrmRunService::class);
-        $runs->expects($this->never())->method('startForLead');
-        $runs->expects($this->once())->method('startButtonForLead')->willReturn(['run_id'=>9,'run_ulid'=>'test']);
-        foreach ([1,2,3,5,6] as $id) {
-            $response = $controller->run(Request::create('/test','POST',['subdomain'=>'dp-test','workflow_id'=>$id,'lead_id'=>42]),$this->access(),$runs);
-            $this->assertSame($id===3 ? 202 : 404,$response->status());
-        }
-    }
+        $controller = app(WorkflowManualAmoCrmController::class);
+        $response = $controller->index($this->request('GET', ['source' => 'amo-button']), $this->access());
+        $this->assertSame([3, 4], array_column($response->getData(true)['workflows'], 'id'));
+        $this->assertArrayNotHasKey('dp_token', $response->getData(true)['workflows'][0]);
 
-    public function test_dp_callback_rejects_manual_and_cross_account_flows(): void
-    {
-        $this->seedFlow(1,'manual'); $this->seedFlow(2,'digital-pipeline',owner:2); $this->seedFlow(3,'digital-pipeline',active:false);
         $runs = $this->createMock(WorkflowManualAmoCrmRunService::class);
-        $runs->expects($this->never())->method('startDigitalPipelineForLead');
         $runs->expects($this->never())->method('startForLead');
-        foreach ([1,2,3] as $id) {
-            $response = (new WorkflowManualAmoCrmController)->digitalPipeline(Request::create('/test','POST',[
-                'subdomain'=>'dp-test','workflow_id'=>$id,'lead_id'=>42,
-            ]),$this->access(),$runs);
-            $this->assertFalse($response->getData(true)['ok']);
+        $runs->expects($this->once())->method('startButtonForLead')->willReturn(['run_id' => 9, 'run_ulid' => 'test']);
+        foreach ([1, 2, 5, 6] as $id) {
+            try {
+                $controller->run($this->request('POST', ['workflow_id' => $id, 'lead_id' => 42, 'source' => 'amo-button']), $this->access(), $runs);
+                $this->fail('Unavailable workflow was dispatched.');
+            } catch (ModelNotFoundException) {
+                $this->addToAssertionCount(1);
+            }
         }
-        Bus::assertNothingDispatched();
-    }
-
-    public function test_callback_uses_dp_service_and_never_manual_entry_point(): void
-    {
-        $this->seedFlow(2,'digital-pipeline');
-        $runs = $this->createMock(WorkflowManualAmoCrmRunService::class);
-        $runs->expects($this->never())->method('startForLead');
-        $runs->expects($this->once())->method('startDigitalPipelineForLead')
-            ->with($this->callback(fn($flow)=>$flow->id===2),$this->callback(fn($account)=>$account->id===1),42,$this->callback(fn($input)=>$input['pipeline_id']===10 && $input['status_id']===20))
-            ->willReturn(['run_id'=>9,'run_ulid'=>'test']);
-        $response = (new WorkflowManualAmoCrmController)->digitalPipeline(Request::create('/test','POST',[
-            'account'=>['subdomain'=>'dp-test'],'settings'=>['workflow_id'=>2],'event'=>['data'=>['id'=>42,'pipeline_id'=>10,'status_id'=>20]],
-        ]),$this->access(),$runs);
-        $this->assertTrue($response->getData(true)['queued']);
+        $response = $controller->run($this->request('POST', ['workflow_id' => 3, 'lead_id' => 42, 'source' => 'amo-button']), $this->access(), $runs);
+        $this->assertSame(202, $response->status());
     }
 
     public function test_only_dp_starts_are_dispatched_with_webhook_context(): void

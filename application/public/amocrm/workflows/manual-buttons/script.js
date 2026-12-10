@@ -1,67 +1,40 @@
 define(['jquery'], function ($) {
     var API_BASE = 'https://app.clevercrm.pro/api/amocrm/workflows/manual-buttons';
+    var SETUP_URL = 'https://clevercrm.pro/docs/flows';
     var BLOCK_ID = 'clever-workflow-buttons';
     var BULK_MODAL_ID = 'clever-workflow-bulk-modal';
-    var VERSION = '1.0.46';
+    var VERSION = '1.0.49';
     var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=' + VERSION;
-    var LOAD_RETRIES = 0;
 
     var Widget = function () {
         var self = this;
-        var listLoading = false;
-        var runPending = false;
+        var loadRetries = 0;
+        var listRequest = null;
+        var runningCard = null;
         var lastListLoad = 0;
         var dpRetries = 0;
+        var dpObserver;
         var destroyed = false;
+        var dpWorkflowSelector = 'input[name="workflow_id"], input[name$="[workflow_id]"]';
+        var dpTokenSelector = 'input[name="dp_token"], input[name$="[dp_token]"]';
 
-        function accountSubdomain() {
-            var account = {};
-
+        function currentCard() {
             try {
-                account = APP.constant('account') || {};
+                return APP.data.current_card || {};
             } catch (e) {
-                account = {};
+                return {};
             }
-
-            return cleanSubdomain(account.subdomain || account.account_subdomain || window.location.hostname || '');
-        }
-
-        function cleanSubdomain(value) {
-            value = String(value || '').replace(/^https?:\/\//, '').split('/')[0].toLowerCase();
-
-            return value
-                .replace(/\.amocrm\.ru$/, '')
-                .replace(/\.amocrm\.com$/, '')
-                .replace(/\.kommo\.com$/, '');
         }
 
         function currentLeadId() {
-            var card = {};
-
-            try {
-                card = APP.data.current_card || {};
-            } catch (e) {
-                card = {};
-            }
-
-            if (card.id) {
-                return String(card.id);
-            }
-
-            var match = String(window.location.pathname).match(/\/leads\/detail\/(\d+)/);
-
-            return match ? match[1] : '';
+            var match = String(window.location.pathname).match(/\/leads\/detail\/([1-9][0-9]*)(?:\/|$)/);
+            var id = match ? match[1] : String(currentCard().id || '');
+            return /^[1-9][0-9]*$/.test(id) ? id : '';
         }
 
-        function currentLeadName() {
-            var card = {};
-
-            try {
-                card = APP.data.current_card || {};
-            } catch (e) {
-                card = {};
-            }
-
+        function currentLeadName(leadId) {
+            var card = currentCard();
+            if (card.id && String(card.id) !== leadId) return '';
             return card.name || $('.linked-form__field__value-name input').val() || '';
         }
 
@@ -363,32 +336,38 @@ define(['jquery'], function ($) {
                 onError(error || {});
             }
 
+            if (typeof self.$authorizedAjax !== 'function') {
+                fail({ status: 401 });
+                return;
+            }
+
             if (method === 'GET') {
                 payload = $.extend({}, payload, {widget_version: VERSION, _ts: Date.now()});
                 var query = $.param(payload);
                 url += query ? '?' + query : '';
-                payload = {};
             }
 
-            if (typeof self.crm_post === 'function') {
-                self.crm_post(
-                    url,
-                    payload,
-                    success,
-                    'json',
-                    fail
-                );
-
-                return;
-            }
-
-            $.ajax({
+            var options = {
                 url: url,
                 method: method,
-                data: method === 'GET' ? payload : JSON.stringify(payload),
-                contentType: 'application/json',
-                dataType: 'json'
-            }).done(success).fail(fail);
+                dataType: 'json',
+                timeout: 10000
+            };
+            if (method !== 'GET') {
+                options.data = JSON.stringify(payload);
+                options.contentType = 'application/json';
+            }
+            try {
+                self.$authorizedAjax(options).done(success).fail(fail);
+            } catch (error) {
+                fail(error);
+            }
+        }
+
+        function requestErrorMessage(error, fallback) {
+            if (error.status === 401) return 'Не удалось подтвердить пользователя amoCRM. Обновите страницу.';
+            if (error.status === 403) return 'Недостаточно прав. Обратитесь к администратору amoCRM.';
+            return fallback;
         }
 
         function parseResponse(response) {
@@ -408,41 +387,50 @@ define(['jquery'], function ($) {
         }
 
         function loadButtons() {
-            if (destroyed || listLoading || runPending || !isLeadCardArea()) return;
+            if (destroyed || !isLeadCardArea()) return;
             var leadId = currentLeadId();
-            var subdomain = accountSubdomain();
             var $block = $('#' + BLOCK_ID);
             var $list = $block.find('.clever-workflow-card__list');
             var $status = $block.find('.clever-workflow-card__status');
 
             if (!$block.length || !$list.length) {
-                if (LOAD_RETRIES < 10) {
-                    LOAD_RETRIES += 1;
+                if (loadRetries < 10) {
+                    loadRetries += 1;
                     scheduleLoadButtons();
                 }
 
                 return;
             }
 
-            if (!leadId || !subdomain) {
+            if (!leadId) {
                 setWidgetVisibility(false);
                 $list.html('<div class="clever-workflow-card__empty">Откройте карточку сделки.</div>');
                 return;
             }
 
-            listLoading = true;
+            var block = $block[0];
+            if ((runningCard && runningCard.block === block && runningCard.leadId === leadId) ||
+                (listRequest && listRequest.block === block && listRequest.leadId === leadId)) return;
+
+            var pending = {block: block, leadId: leadId};
+            listRequest = pending;
             lastListLoad = Date.now();
+
+            function finishListRequest() {
+                if (listRequest !== pending) return false;
+                listRequest = null;
+                return !destroyed && isLeadCardArea() && currentLeadId() === leadId && $('#' + BLOCK_ID)[0] === block;
+            }
+
             request(
                 'GET',
                 API_BASE,
                 {
-                    subdomain: subdomain,
                     lead_id: leadId,
                     source: 'amo-button'
                 },
                 function (response) {
-                    listLoading = false;
-                    if (destroyed || currentLeadId() !== leadId) return;
+                    if (!finishListRequest()) return;
                     var workflows = response.workflows || [];
 
                     if (!response.ok) {
@@ -466,30 +454,31 @@ define(['jquery'], function ($) {
                             '</button>';
                     }).join(''));
 
+                    $list.find('.clever-workflow-card__button').data('lead-id', leadId);
                     $status.text('');
                 },
-                function () {
-                    listLoading = false;
-                    if (destroyed || currentLeadId() !== leadId) return;
+                function (error) {
+                    if (!finishListRequest()) return;
                     setWidgetVisibility(true);
-                    $list.html('<div class="clever-workflow-card__empty">Не удалось загрузить потоки. Проверьте подключение Clever.</div>');
+                    $list.html('<div class="clever-workflow-card__empty">' + escapeHtml(requestErrorMessage(error, 'Не удалось загрузить потоки. Проверьте подключение Clever.')) + '</div>');
                 }
             );
         }
 
         function runWorkflow($button) {
-            if (runPending) return;
-            runPending = true;
-            var workflowId = $button.data('workflow-id');
             var leadId = currentLeadId();
+            if (runningCard || !isLeadCardArea() || !leadId || $button.data('lead-id') !== leadId) return;
+            var workflowId = $button.data('workflow-id');
             var $block = $('#' + BLOCK_ID);
+            runningCard = {block: $block[0], leadId: leadId};
             var $buttons = $block.find('.clever-workflow-card__button');
             var $status = $block.find('.clever-workflow-card__status');
             var originalText = $button.text();
             function finish() {
-                runPending = false;
+                runningCard = null;
                 $button.text(originalText);
                 $buttons.prop('disabled', false);
+                return !destroyed && isLeadCardArea() && currentLeadId() === leadId && $('#' + BLOCK_ID)[0] === $block[0];
             }
 
             $buttons.prop('disabled', true);
@@ -500,23 +489,22 @@ define(['jquery'], function ($) {
                 'POST',
                 API_BASE + '/run',
                 {
-                    subdomain: accountSubdomain(),
                     workflow_id: workflowId,
                     lead_id: leadId,
-                    lead_name: currentLeadName(),
+                    lead_name: currentLeadName(leadId),
                     source: 'amo-button'
                 },
                 function (response) {
-                    finish();
+                    if (!finish()) return;
                     if (response.ok) {
                         $status.removeClass('clever-workflow-card__status--ok clever-workflow-card__status--error').text('');
                     } else {
                         $status.addClass('clever-workflow-card__status--error').text(response.message || 'Не удалось запустить поток.');
                     }
                 },
-                function () {
-                    finish();
-                    $status.addClass('clever-workflow-card__status--error').text('Не удалось запустить поток.');
+                function (error) {
+                    if (!finish()) return;
+                    $status.addClass('clever-workflow-card__status--error').text(requestErrorMessage(error, 'Не удалось запустить поток.'));
                 }
             );
 
@@ -569,8 +557,14 @@ define(['jquery'], function ($) {
             return {entities: invalid ? [] : entities, error: invalid ? 'Не удалось определить тип или ID выбранного элемента.' : ''};
         }
 
-        function captureListSelection(leadIds) {
-            var ids = leadIds || [];
+        function entityRowSelector(entity) {
+            var area = { lead: 'leads', contact: 'contacts', company: 'companies' }[entity.type];
+            var path = '/' + area + '/detail/' + entity.id;
+            return '[data-' + entity.type + '-id="' + entity.id + '"]' +
+                ', a[href$="' + path + '"], a[href*="' + path + '?"], a[href*="' + path + '#"], a[href*="' + path + '/"]';
+        }
+
+        function captureListSelection(entities) {
             var $checked = $('input[type="checkbox"]:checked')
                 .not('#' + BULK_MODAL_ID + ' input[type="checkbox"]');
             var $rows = $();
@@ -579,21 +573,14 @@ define(['jquery'], function ($) {
                 $rows = $rows.add($(this).closest('tr, .list-row, .list__body-row, .pipeline_leads__item, .entity-row'));
             });
 
-            $.each(ids, function (_, id) {
-                var selector = [
-                    '[data-id="' + id + '"]',
-                    '[data-entity-id="' + id + '"]',
-                    '[data-lead-id="' + id + '"]',
-                    'a[href*="/leads/detail/' + id + '"]'
-                ].join(',');
-
-                $(selector).each(function () {
+            $.each(entities, function (_, entity) {
+                $(entityRowSelector(entity)).each(function () {
                     $rows = $rows.add($(this).closest('tr, .list-row, .list__body-row, .pipeline_leads__item, .entity-row'));
                 });
             });
 
             return {
-                ids: ids.slice(0),
+                entities: entities.slice(0),
                 checkboxes: $checked.toArray(),
                 rows: $rows.toArray()
             };
@@ -626,31 +613,23 @@ define(['jquery'], function ($) {
                 markSelectedRow($(row));
             });
 
-            $.each(snapshot.ids || [], function (_, id) {
-                var selector = [
-                    '[data-id="' + id + '"]',
-                    '[data-entity-id="' + id + '"]',
-                    '[data-lead-id="' + id + '"]',
-                    'a[href*="/leads/detail/' + id + '"]'
-                ].join(',');
-
-                $(selector).each(function () {
+            $.each(snapshot.entities, function (_, entity) {
+                $(entityRowSelector(entity)).each(function () {
                     markSelectedRow($(this).closest('tr, .list-row, .list__body-row, .pipeline_leads__item, .entity-row'));
                 });
             });
         }
 
-        function restoreListSelectionSoon(snapshot) {
+        function restoreListSelectionSoon(snapshot, $modal) {
             restoreListSelection(snapshot);
-            window.setTimeout(function () {
-                restoreListSelection(snapshot);
-            }, 60);
-            window.setTimeout(function () {
-                restoreListSelection(snapshot);
-            }, 180);
-            window.setTimeout(function () {
-                restoreListSelection(snapshot);
-            }, 420);
+
+            function restoreIfOpen() {
+                if ($modal[0] === $('#' + BULK_MODAL_ID)[0]) restoreListSelection(snapshot);
+            }
+
+            window.setTimeout(restoreIfOpen, 60);
+            window.setTimeout(restoreIfOpen, 180);
+            window.setTimeout(restoreIfOpen, 420);
         }
 
         function openBulkModal(defaultType) {
@@ -658,8 +637,7 @@ define(['jquery'], function ($) {
 
             var selection = selectedEntities(defaultType);
             var entities = selection.entities;
-            var subdomain = accountSubdomain();
-            var selectionSnapshot = captureListSelection(entities.map(function (entity) { return entity.id; }));
+            var selectionSnapshot = captureListSelection(entities);
 
             $('#' + BULK_MODAL_ID).remove();
             $('body').append([
@@ -670,7 +648,7 @@ define(['jquery'], function ($) {
                 '<button type="button" class="clever-workflow-bulk__close" aria-label="Закрыть">×</button>',
                 '</div>',
                 '<div class="clever-workflow-bulk__body">',
-                '<div class="clever-workflow-bulk__meta">Выбрано элементов: ' + entities.length + '</div>',
+                '<div class="clever-workflow-bulk__meta">Выбрано элементов: ' + entities.length + '. Отдельный запуск для каждого.</div>',
                 '<div class="clever-workflow-bulk__content">',
                 '<div class="clever-workflow-bulk__message clever-workflow-card__loader">Загрузка потоков</div>',
                 '</div>',
@@ -679,11 +657,12 @@ define(['jquery'], function ($) {
                 '</div>'
             ].join(''));
 
-            $('#' + BULK_MODAL_ID).data('entities', entities);
-            restoreListSelectionSoon(selectionSnapshot);
+            var $modal = $('#' + BULK_MODAL_ID);
+            $modal.data('entities', entities);
+            restoreListSelectionSoon(selectionSnapshot, $modal);
 
             if (selection.error) {
-                bulkMessage(selection.error, true);
+                bulkMessage($modal, selection.error, true);
                 return;
             }
 
@@ -691,23 +670,22 @@ define(['jquery'], function ($) {
                 'GET',
                 API_BASE,
                 {
-                    subdomain: subdomain,
                     source: 'amo-bulk'
                 },
                 function (response) {
                     var workflows = response.workflows || [];
 
                     if (!response.ok) {
-                        bulkMessage(response.message || 'Потоки недоступны.', true);
+                        bulkMessage($modal, response.message || 'Потоки недоступны.', true);
                         return;
                     }
 
                     if (!workflows.length) {
-                        bulkMessage('Нет включенных потоков с массовым запуском.', false);
+                        bulkMessage($modal, 'Нет включенных потоков с запуском «Массовое действие». Добавьте этот способ запуска в нужный поток и включите его.', false);
                         return;
                     }
 
-                    $('#' + BULK_MODAL_ID + ' .clever-workflow-bulk__content').html(
+                    $modal.find('.clever-workflow-bulk__content').html(
                         '<div class="clever-workflow-bulk__list">' +
                         workflows.map(function (workflow) {
                             return '<button type="button" class="clever-workflow-bulk__scenario" data-workflow-id="' + workflow.id + '">' +
@@ -717,14 +695,14 @@ define(['jquery'], function ($) {
                         '</div>'
                     );
                 },
-                function () {
-                    bulkMessage('Не удалось загрузить потоки. Проверьте подключение Clever.', true);
+                function (error) {
+                    bulkMessage($modal, requestErrorMessage(error, 'Не удалось загрузить потоки. Проверьте подключение Clever.'), true);
                 }
             );
         }
 
-        function bulkMessage(message, isError) {
-            $('#' + BULK_MODAL_ID + ' .clever-workflow-bulk__content').html(
+        function bulkMessage($modal, message, isError) {
+            $modal.find('.clever-workflow-bulk__content').html(
                 '<div class="clever-workflow-bulk__message' + (isError ? ' clever-workflow-bulk__message--error' : '') + '">' +
                 escapeHtml(message) +
                 '</div>'
@@ -739,7 +717,7 @@ define(['jquery'], function ($) {
 
             if ($modal.data('running')) return;
             if (!entities.length || entities.length > 250) {
-                bulkMessage('Выберите от 1 до 250 элементов.', true);
+                bulkMessage($modal, 'Выберите от 1 до 250 элементов.', true);
                 return;
             }
 
@@ -751,57 +729,125 @@ define(['jquery'], function ($) {
                 'POST',
                 API_BASE + '/bulk-run',
                 {
-                    subdomain: accountSubdomain(),
                     workflow_id: workflowId,
                     entities: entities,
                     source: 'amo-bulk'
                 },
                 function (response) {
                     if (response.ok) {
-                        $('#' + BULK_MODAL_ID).remove();
+                        $modal.remove();
                     } else {
                         $modal.data('running', false);
                         $buttons.prop('disabled', false);
-                        bulkMessage(response.message || 'Не удалось запустить поток.', true);
+                        bulkMessage($modal, response.message || 'Не удалось запустить поток.', true);
                     }
                 },
-                function () {
+                function (error) {
                     $modal.data('running', false);
                     $buttons.prop('disabled', false);
-                    bulkMessage('Не удалось запустить поток.', true);
+                    bulkMessage($modal, requestErrorMessage(error, 'Не удалось запустить поток.'), true);
                 }
             );
         }
 
-        function renderDpSettings() {
+        function findDpAction() {
+            var actionSelector = '[data-action="send_widget_hook"]';
+            var settings = typeof self.get_settings === 'function' ? self.get_settings() || {} : {};
+            var widgetCode = String(settings.widget_code || '');
+            var $action = /^[a-z0-9_-]+$/i.test(widgetCode)
+                ? $('.digital-pipeline__short-task_widget-style_' + widgetCode).parent().parent().find(actionSelector)
+                : $();
+            $action = $action.filter(':visible').filter(function () {
+                var $candidate = $(this);
+                return $candidate.find(dpWorkflowSelector).length === 1 &&
+                    $candidate.find(dpTokenSelector).length === 1;
+            });
+
+            if ($action.length === 1) return $action;
+
+            // In the floating editor the settings may be mounted outside the widget tile.
+            var $visibleToken = $(dpTokenSelector).filter(':visible');
+            if ($visibleToken.length !== 1) return $();
+
+            var boundarySelector = 'form, [role="dialog"], ' + actionSelector;
+            var boundary = $visibleToken.closest(boundarySelector)[0];
+            return $visibleToken.parents().not('body, html').filter(function () {
+                var $parent = $(this);
+                var $workflow = $parent.find(dpWorkflowSelector);
+                return $workflow.length === 1 && $workflow.is(':visible') &&
+                    $workflow.closest(boundarySelector)[0] === boundary &&
+                    $parent.find(dpTokenSelector).length === 1;
+            }).first();
+        }
+
+        function observeDpSettings() {
+            if (dpObserver || !document.body || typeof window.MutationObserver !== 'function') return;
+
+            dpObserver = new window.MutationObserver(function (records) {
+                var containsSettingsInput = records.some(function (record) {
+                    if (record.type === 'attributes') return record.target.querySelector(dpTokenSelector);
+                    return Array.prototype.some.call(record.addedNodes, function (node) {
+                        return node.nodeType === 1 && (
+                            node.matches(dpWorkflowSelector + ', ' + dpTokenSelector) ||
+                            node.querySelector(dpWorkflowSelector + ', ' + dpTokenSelector)
+                        );
+                    });
+                });
+                if (containsSettingsInput) renderDpSettings();
+            });
+            dpObserver.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributeFilter: ['class', 'style', 'hidden', 'aria-hidden']
+            });
+        }
+
+        function dpFieldRow($input, $action) {
+            var $row = $input.closest('.widget_settings_block__input_field, .linked-form__field, .js-widget-settings__field');
+            if ($row.length && !$row.is($action) && $row.find('input').length === 1) return $row;
+
+            $row = $input.parent();
+            return $row.find('label').length && $row.find('input').length === 1 ? $row : $();
+        }
+
+        function renderDpSettings(retry) {
             if (destroyed) return;
+
+            var $action = findDpAction();
+            var $input = $action.find(dpWorkflowSelector);
+            var $token = $action.find(dpTokenSelector);
+            if ($action.length !== 1 || $input.length !== 1 || $token.length !== 1) {
+                if (retry && dpRetries++ < 20) {
+                    window.setTimeout(function () { renderDpSettings(true); }, 150);
+                }
+                return;
+            }
+
+            if ($action.find('.clever-workflow-dp').length) return;
             injectStyles();
 
-            var $input = $('input[name="workflow_id"], input[name$="[workflow_id]"]').first();
-
-            if (!$input.length) {
-                if (dpRetries++ < 20) window.setTimeout(renderDpSettings, 150);
-                return;
-            }
-
-            if ($('#clever-workflow-dp-settings').length) {
-                return;
-            }
-
-            var currentValue = String($input.val() || '');
-            var $field = $input.closest('.widget_settings_block__input_field, .control-wrapper, .linked-form__field, .js-widget-settings__field');
-            var $container = $('<div id="clever-workflow-dp-settings" class="clever-workflow-dp">' +
-                '<select class="clever-workflow-dp__select" disabled><option>Загрузка потоков...</option></select>' +
-                '<div class="clever-workflow-dp__hint">Выберите поток с запуском Digital Pipeline. Он выполнится при срабатывании действия в воронке.</div>' +
+            var $field = dpFieldRow($input, $action);
+            var $tokenField = dpFieldRow($token, $action);
+            var $container = $('<div class="clever-workflow-dp">' +
+                '<select class="clever-workflow-dp__select" aria-label="Поток" disabled><option>Загрузка потоков...</option></select>' +
+                '<div class="clever-workflow-dp__hint">Выберите поток с запуском Digital Pipeline и сохраните действие.</div>' +
                 '<button type="button" class="clever-workflow-dp__refresh" style="margin-top:8px;background:transparent;border:0;color:#137cbd;cursor:pointer">Обновить список</button>' +
                 '</div>');
+            var $select = $container.find('select');
+            var $hint = $container.find('.clever-workflow-dp__hint');
+            var originalHint = $hint.text();
 
-            $input.attr('type', 'hidden');
-            $container.find('.clever-workflow-dp__refresh').on('click', function () {
-                $container.remove();
-                dpRetries = 0;
-                renderDpSettings();
-            });
+            // Keep both controls in amoCRM's native form for its settings serializer.
+            $input.hide();
+            $token.hide();
+            $tokenField.hide();
+            $field.hide();
+            var $labels = $action.find('label');
+            if ($labels.length) {
+                $labels.filter(function () {
+                    return this.htmlFor && (this.htmlFor === $input.prop('id') || this.htmlFor === $token.prop('id'));
+                }).hide();
+            }
 
             if ($field.length) {
                 $field.after($container);
@@ -809,42 +855,78 @@ define(['jquery'], function ($) {
                 $input.after($container);
             }
 
-            request(
-                'GET',
-                API_BASE,
-                {
-                    subdomain: accountSubdomain(),
-                    source: 'digital-pipeline'
-                },
-                function (response) {
-                    var workflows = response.workflows || [];
-                    var $select = $container.find('select');
+            function showError(message) {
+                $select.html('<option value="">Потоки недоступны</option>');
+                $hint.addClass('clever-workflow-dp__hint--error').text(message);
+            }
 
-                    if (!response.ok) {
-                        $select.html('<option value="">' + escapeHtml(response.message || 'Потоки недоступны') + '</option>');
-                        $container.find('.clever-workflow-dp__hint').addClass('clever-workflow-dp__hint--error');
-                        return;
+            function setWorkflow(workflow) {
+                $input.val(workflow ? String(workflow.id) : '');
+                $token.val(workflow ? workflow.dp_token : '');
+                $input.trigger('input').trigger('change');
+                $token.trigger('input').trigger('change');
+            }
+
+            var loading = false;
+            var workflows = [];
+            $select.on('change', function () {
+                if (loading || this.disabled) return;
+                var value = $(this).val();
+                setWorkflow(workflows.find(function (workflow) { return String(workflow.id) === value; }));
+                $hint.text(originalHint);
+            });
+
+            function loadWorkflows() {
+                if (loading) return;
+                loading = true;
+                var currentValue = String($input.val() || '');
+                $hint.removeClass('clever-workflow-dp__hint--error').text(originalHint);
+                $select.prop('disabled', true).html('<option value="">Загрузка потоков...</option>');
+
+                request(
+                    'GET',
+                    API_BASE,
+                    { source: 'digital-pipeline' },
+                    function (response) {
+                        loading = false;
+                        if (destroyed || !$container.parent().length) return;
+                        if (!response.ok) {
+                            showError(response.message || 'Потоки недоступны. Проверьте подключение Clever.');
+                            return;
+                        }
+
+                        workflows = (Array.isArray(response.workflows) ? response.workflows : []).filter(function (workflow) {
+                            return workflow && /^[1-9][0-9]*$/.test(String(workflow.id)) &&
+                                typeof workflow.dp_token === 'string' && workflow.dp_token.length > 0;
+                        });
+                        if (!workflows.length) {
+                            $select.html('<option value="">Нет включённых потоков Digital Pipeline</option>');
+                            return;
+                        }
+
+                        $select.html('<option value="">Выберите поток</option>' + workflows.map(function (workflow) {
+                            return '<option value="' + workflow.id + '">' + escapeHtml(workflow.name || ('Поток #' + workflow.id)) + '</option>';
+                        }).join(''));
+
+                        var current = workflows.find(function (workflow) { return String(workflow.id) === currentValue; });
+                        $select.prop('disabled', false).val(current ? currentValue : '');
+                        if (current && $token.val() !== current.dp_token) {
+                            setWorkflow(current);
+                            $hint.text('Сохраните действие, чтобы обновить подключение потока.');
+                        } else if (!current && currentValue) {
+                            $hint.text('Ранее выбранный поток недоступен. Выберите другой и сохраните действие.');
+                        }
+                    },
+                    function (error) {
+                        loading = false;
+                        if (destroyed || !$container.parent().length) return;
+                        showError(requestErrorMessage(error, 'Не удалось загрузить потоки. Проверьте подключение Clever.'));
                     }
+                );
+            }
 
-                    if (!workflows.length) {
-                        $select.html('<option value="">Нет включенных потоков Digital Pipeline</option>');
-                        return;
-                    }
-
-                    $select.html('<option value="">Выберите поток</option>' + workflows.map(function (workflow) {
-                        return '<option value="' + workflow.id + '">' + escapeHtml(workflow.name || ('Поток #' + workflow.id)) + '</option>';
-                    }).join(''));
-
-                    $select.prop('disabled', false).val(currentValue);
-                    $select.on('change', function () {
-                        $input.val($(this).val()).trigger('input').trigger('change');
-                    });
-                },
-                function () {
-                    $container.find('select').html('<option value="">Не удалось загрузить потоки</option>');
-                    $container.find('.clever-workflow-dp__hint').addClass('clever-workflow-dp__hint--error');
-                }
-            );
+            $container.find('.clever-workflow-dp__refresh').on('click', loadWorkflows);
+            loadWorkflows();
         }
 
         function escapeHtml(value) {
@@ -859,9 +941,13 @@ define(['jquery'], function ($) {
         this.callbacks = {
             render: function () {
                 destroyed = false;
-                LOAD_RETRIES = 0;
+                loadRetries = 0;
                 if (isLeadCardArea()) {
                     mount();
+                }
+                if (currentArea() === 'digital_pipeline' || /^\/settings\/pipeline(?:\/|$)/.test(window.location.pathname)) {
+                    observeDpSettings();
+                    renderDpSettings();
                 }
                 return true;
             },
@@ -928,13 +1014,17 @@ define(['jquery'], function ($) {
                     return true;
                 }
             },
-            settings: function () {
+            settings: function ($settingsBody) {
+                if ($settingsBody && !$settingsBody.find('.clever-workflow-setup').length) {
+                    $settingsBody.append('<p class="clever-workflow-setup"><a href="' + SETUP_URL + '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Инструкция по настройке Потоков</a></p>');
+                }
                 return true;
             },
             dpSettings: function () {
                 dpRetries = 0;
                 destroyed = false;
-                renderDpSettings();
+                observeDpSettings();
+                renderDpSettings(true);
                 return true;
             },
             onSave: function () {
@@ -942,6 +1032,10 @@ define(['jquery'], function ($) {
             },
             destroy: function () {
                 destroyed = true;
+                if (dpObserver) {
+                    dpObserver.disconnect();
+                    dpObserver = null;
+                }
                 $(document).off('.cleverWorkflowButtons');
                 $(window).off('.cleverWorkflowButtons');
             }

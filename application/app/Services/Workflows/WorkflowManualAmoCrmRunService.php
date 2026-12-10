@@ -72,7 +72,7 @@ class WorkflowManualAmoCrmRunService
 
             $run->update(['context_data' => $context->toArray()]);
 
-            ExecuteWorkflowJob::dispatch((int) $run->id);
+            ExecuteWorkflowJob::dispatch((int) $run->id)->afterCommit();
 
             $runs[] = ['run_id' => (int) $run->id, 'run_ulid' => $run->ulid];
         }

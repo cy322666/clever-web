@@ -21,10 +21,6 @@ class BlockLegacyAmoCrmRequestsTest extends TestCase
     public static function legacyRoutes(): array
     {
         return array_map(fn (string $name): array => [$name], [
-            'amocrm.workflows.manual-buttons.index',
-            'amocrm.workflows.manual-buttons.run',
-            'amocrm.workflows.manual-buttons.bulk-run',
-            'amocrm.workflows.manual-buttons.digital-pipeline',
             'amocrm.distribution.index',
             'amocrm.distribution.digital-pipeline',
             'distribution.hook',
@@ -39,7 +35,12 @@ class BlockLegacyAmoCrmRequestsTest extends TestCase
 
     public function test_signed_webhooks_remain_available(): void
     {
-        foreach (['amocrm.workflows.hook', 'workflows.webhook'] as $name) {
+        foreach ([
+            'amocrm.workflows.hook',
+            'workflows.webhook',
+            'amocrm.workflows.manual-buttons.digital-pipeline',
+            'amocrm.workflows.digital-pipeline',
+        ] as $name) {
             $route = app(Router::class)->getRoutes()->getByName($name);
 
             $this->assertNotNull($route);

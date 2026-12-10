@@ -128,15 +128,15 @@ class Client
      * @param array<string, mixed> $query
      * @return array<string, mixed>
      */
-    public function requestV4(string $method, string $path, array $payload = [], array $query = []): array
+    public function requestV4(string $method, string $path, array $payload = [], array $query = [], ?int $contextUserId = null): array
     {
         $this->ensureAccessToken();
 
-        $response = $this->sendV4Request($method, $path, $payload, $query);
+        $response = $this->sendV4Request($method, $path, $payload, $query, $contextUserId);
 
         if ($response->status() === 401) {
             $this->refreshAccessToken();
-            $response = $this->sendV4Request($method, $path, $payload, $query);
+            $response = $this->sendV4Request($method, $path, $payload, $query, $contextUserId);
         }
 
         if (!$response->successful()) {
@@ -274,7 +274,7 @@ class Client
      * @param array<string, mixed> $payload
      * @param array<string, mixed> $query
      */
-    private function sendV4Request(string $method, string $path, array $payload, array $query): Response
+    private function sendV4Request(string $method, string $path, array $payload, array $query, ?int $contextUserId = null): Response
     {
         $options = [];
 
@@ -289,6 +289,7 @@ class Client
         return app(AmoCrmHttpTransport::class)->send($this->account, fn (): Response => Http::acceptJson()
             ->asJson()
             ->withToken((string)$this->account->access_token)
+            ->withHeaders($contextUserId === null ? [] : ['X-Context-User-ID' => (string) $contextUserId])
             ->timeout(20)
             ->send(strtoupper($method), $this->amoCrmBaseUrl() . '/' . ltrim($path, '/'), $options));
     }

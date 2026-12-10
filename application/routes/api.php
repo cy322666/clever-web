@@ -6,11 +6,13 @@ use App\Http\Controllers\Api\IndustryClinicsSalonsLifecycleController;
 use App\Http\Controllers\Api\SqnsController;
 use App\Http\Controllers\Api\TildaController;
 use App\Http\Controllers\Api\VetmanagerController;
+use App\Http\Controllers\Api\WorkflowDigitalPipelineController;
 use App\Http\Controllers\Api\WorkflowManualAmoCrmController;
 use App\Http\Controllers\Api\WorkflowWebhookController;
 use App\Http\Controllers\Api\YClientsController;
 use App\Http\Controllers\YClientsMarketplaceController;
 use App\Http\Middleware\Api\BlockLegacyAmoCrmRequests;
+use App\Http\Middleware\Api\VerifyWorkflowAmoCrmActor;
 use Illuminate\Support\Facades\Route;
 
 Route::post('finder/hook/{setting}/{signature}', \App\Http\Controllers\Api\FinderWebhookController::class)
@@ -116,20 +118,25 @@ Route::group(['prefix' => 'amocrm'], function () {
         ->name('amocrm.workflows.hook');
 
     Route::match(['get', 'post'], 'workflows/manual-buttons', [WorkflowManualAmoCrmController::class, 'index'])
-        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:60,1'])
+        ->middleware(['throttle:60,1', VerifyWorkflowAmoCrmActor::class])
         ->name('amocrm.workflows.manual-buttons.index');
 
     Route::post('workflows/manual-buttons/run', [WorkflowManualAmoCrmController::class, 'run'])
-        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:30,1'])
+        ->middleware(['throttle:30,1', VerifyWorkflowAmoCrmActor::class])
         ->name('amocrm.workflows.manual-buttons.run');
 
     Route::post('workflows/manual-buttons/bulk-run', [WorkflowManualAmoCrmController::class, 'bulkRun'])
-        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:20,1'])
+        ->middleware(['throttle:20,1', VerifyWorkflowAmoCrmActor::class])
         ->name('amocrm.workflows.manual-buttons.bulk-run');
 
-    Route::post('workflows/manual-buttons/digital-pipeline', [WorkflowManualAmoCrmController::class, 'digitalPipeline'])
-        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:120,1'])
+    // Previously saved amoCRM actions can keep this URL after their settings are updated.
+    Route::post('workflows/manual-buttons/digital-pipeline', WorkflowDigitalPipelineController::class)
+        ->middleware('throttle:120,1')
         ->name('amocrm.workflows.manual-buttons.digital-pipeline');
+
+    Route::post('workflows/digital-pipeline', WorkflowDigitalPipelineController::class)
+        ->middleware('throttle:120,1')
+        ->name('amocrm.workflows.digital-pipeline');
 
     Route::match(['get', 'post'], 'distribution', [DistributionController::class, 'index'])
         ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:60,1'])
