@@ -125,6 +125,7 @@ class WorkflowRunResource extends Resource
 
                 TextColumn::make('status')
                     ->label('Статус')
+                    ->alignCenter()
                     ->state(fn (WorkflowRun $record): string => $record->status?->getLabel() ?: 'Неизвестен')
                     ->badge()
                     ->icon(fn (WorkflowRun $record): ?string => $record->status?->getIcon())
@@ -133,6 +134,7 @@ class WorkflowRunResource extends Resource
 
                 TextColumn::make('trigger_entity')
                     ->label('Сущность')
+                    ->alignCenter()
                     ->state(fn (WorkflowRun $record): ?string => static::triggerEntity($record)['label'] ?? null)
                     ->url(fn (WorkflowRun $record): ?string => static::triggerEntity($record)['url'] ?? null)
                     ->openUrlInNewTab()
@@ -142,6 +144,7 @@ class WorkflowRunResource extends Resource
 
                 TextColumn::make('started_at')
                     ->label('Начало')
+                    ->alignCenter()
                     ->state(fn (WorkflowRun $record): string => static::startedDescription($record))
                     ->sortable()
                     ->inline()
@@ -149,6 +152,7 @@ class WorkflowRunResource extends Resource
 
                 TextColumn::make('run_duration')
                     ->label('Длительность')
+                    ->alignCenter()
                     ->state(fn (WorkflowRun $record): string => static::runDuration($record))
                     ->inline()
                     ->extraCellAttributes(static::compactCellAttributes()),
@@ -174,8 +178,8 @@ class WorkflowRunResource extends Resource
                     ->multiple(),
 
                 SelectFilter::make('workflow_id')
-                    ->label('Сценарий')
-                    ->placeholder('Сценарий')
+                    ->label('Поток')
+                    ->placeholder('Поток')
                     ->modifyFormFieldUsing(fn (Select $field): Select => $field->hiddenLabel())
                     ->relationship('workflow', 'name')
                     ->searchable()
@@ -214,11 +218,25 @@ class WorkflowRunResource extends Resource
 
     public static function runDuration(WorkflowRun $run): string
     {
-        if ($run->started_at === null || $run->completed_at === null) {
+        $startedAt = $run->started_at;
+        $completedAt = $run->completed_at;
+
+        if ($startedAt === null || $completedAt === null) {
             return $run->status === RunStatus::RUNNING ? 'Выполняется' : '—';
         }
 
-        $seconds = (int) abs($run->started_at->diffInSeconds($run->completed_at));
+        $elapsed = abs($startedAt->diffInSeconds($completedAt));
+
+        // Older runs can finish after the update but still have a whole-second start time.
+        if ($startedAt->microsecond !== 0) {
+            $hundredths = (int) round($elapsed * 100);
+            $minutes = intdiv($hundredths, 6000);
+            $seconds = number_format(($hundredths % 6000) / 100, 2, ',', '').' с';
+
+            return $minutes > 0 ? $minutes.' мин. '.$seconds : $seconds;
+        }
+
+        $seconds = (int) $elapsed;
 
         if ($seconds === 0) {
             return 'менее 1 с';
@@ -291,7 +309,7 @@ class WorkflowRunResource extends Resource
 
         return $date
             ->timezone('Europe/Moscow')
-            ->format('m.d H:i');
+            ->format('d.m H:i');
     }
 
     /** @return array{label: string, url: string}|null */

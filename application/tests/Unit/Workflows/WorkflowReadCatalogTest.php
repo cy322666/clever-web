@@ -5,6 +5,7 @@ namespace Tests\Unit\Workflows;
 use App\Models\Core\Account;
 use App\Services\Workflows\WorkflowAmoCrmActionExecutor;
 use App\Services\Workflows\WorkflowAmoReadCatalog;
+use App\Services\Workflows\WorkflowOutputView;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\WorkflowCanvasDatabase;
 use Tests\TestCase;
@@ -132,12 +133,18 @@ class WorkflowReadCatalogTest extends TestCase
         $this->assertArrayNotHasKey('operation_variant', $config);
     }
 
-    public function test_deal_by_id_preset_is_saved_as_a_request_parameter(): void
+    public function test_deal_read_keeps_saved_request_parameters_without_response_presets(): void
     {
+        foreach (['leads.one', 'leads.list'] as $operation) {
+            $this->assertSame([], WorkflowAmoReadCatalog::withOptions($operation));
+        }
+
         $page = \Livewire\Livewire::test(\Tests\Support\WorkflowCanvasFixture::class, ['workflowActions' => [
-            ['id' => 'read', 'type' => 'amocrm_read', 'config' => ['operation' => 'leads.one', 'id' => '42', 'body_mode' => 'fields', 'parameters' => []]],
+            ['id' => 'read', 'type' => 'amocrm_read', 'config' => [
+                'operation' => 'leads.one', 'id' => '42', 'body_mode' => 'fields',
+                'parameters' => [['name' => 'with', 'value' => 'contacts']],
+            ]],
         ]])->call('openWorkflowActionEditor', 'read')
-            ->set('mountedActions.0.data.with_preset', 'contacts')
             ->call('callMountedAction')->assertHasNoErrors();
 
         $config = $page->get('workflowActions')[0]['config'];
@@ -234,5 +241,98 @@ class WorkflowReadCatalogTest extends TestCase
         $this->assertTrue($result['output']['has_more']);
         Http::assertSentCount(1);
         Http::assertSent(fn($request) => $request->method() === 'GET' && str_starts_with($request->url(), 'https://workflow-read.test/api/v4/contacts'));
+    }
+
+    public function test_deal_list_requests_expansions_and_batches_talks_for_the_current_page(): void
+    {
+        $firstTalk = ['talk_id' => 70, 'entity_id' => 42, 'entity_type' => 'lead'];
+        $secondTalk = ['talk_id' => 71, 'entity_id' => 43, 'entity_type' => 'lead'];
+        $next = ['next' => ['href' => 'https://outside.test/']];
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://workflow-read.test/api/v4/leads?*' => Http::response([
+                '_links' => $next, '_embedded' => ['leads' => [['id' => 42], ['id' => 43]]],
+            ]),
+            'https://workflow-read.test/api/v4/talks?*' => Http::sequence()
+                ->push(['_links' => $next, '_embedded' => ['talks' => [
+                    $firstTalk,
+                    ['talk_id' => 72, 'entity_id' => 999, 'entity_type' => 'lead'],
+                    ['talk_id' => 73, 'entity_id' => 42, 'entity_type' => 'customer'],
+                ]]])
+                ->push(['_embedded' => ['talks' => [$firstTalk, $secondTalk]]]),
+        ]);
+
+        $output = $this->executeDealRead([
+            'operation' => 'leads.list',
+            'parameters' => [['name' => 'page', 'value' => 3], ['name' => 'with', 'value' => 'source, contacts,source']],
+        ])['output'];
+
+        $this->assertTrue($output['has_more']);
+        $this->assertSame($output['items'], $output['data']['_embedded']['leads']);
+        $this->assertSame([$firstTalk], WorkflowOutputView::value($output)[0]['talks']);
+        $this->assertSame([$secondTalk], WorkflowOutputView::value($output)[1]['talks']);
+        Http::assertSentCount(3);
+        $recorded = Http::recorded();
+        parse_str(parse_url($recorded[0][0]->url(), PHP_URL_QUERY), $leadQuery);
+        $this->assertSame(['page' => '3', 'with' => 'source,contacts,source_id,catalog_elements,loss_reason,is_price_modified_by_robot'], $leadQuery);
+        foreach ([1, 2] as $page) {
+            $request = $recorded[$page][0];
+            $this->assertSame('GET', $request->method());
+            $this->assertStringStartsWith('https://workflow-read.test/api/v4/talks?', $request->url());
+            parse_str(parse_url($request->url(), PHP_URL_QUERY), $query);
+            $this->assertSame(['entity_type' => 'lead', 'entity_id' => ['42', '43']], $query['filter']);
+            $this->assertSame((string) $page, $query['page']);
+        }
+    }
+
+    public function test_deal_by_id_keeps_the_card_when_talks_are_unavailable(): void
+    {
+        $lead = ['id' => 42, '_embedded' => [
+            'tags' => [['id' => 1, 'name' => 'Входящие']],
+            'contacts' => [['id' => 11, 'is_main' => true]],
+            'source' => ['id' => 2, 'name' => 'Сайт'],
+        ]];
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://workflow-read.test/api/v4/leads/42?*' => Http::response($lead),
+            'https://workflow-read.test/api/v4/talks?*' => Http::sequence()->pushStatus(403)->pushStatus(204),
+        ]);
+
+        $config = ['operation' => 'leads.one', 'id' => 42];
+        $result = $this->executeDealRead($config);
+        $this->assertTrue($result['success']);
+        $data = $result['output']['data'];
+        $this->assertSame([$data], $result['output']['items']);
+        $this->assertSame($lead['_embedded'], $data['_embedded']);
+        $this->assertSame('Не удалось получить беседы amoCRM.', $data['talks_error']);
+
+        $data = $this->executeDealRead($config)['output']['data'];
+        $this->assertSame([], $data['_embedded']['talks']);
+        $this->assertArrayNotHasKey('talks_error', $data);
+        Http::assertSentCount(4);
+    }
+
+    public function test_no_talks_are_requested_for_empty_results_or_the_trash(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://workflow-read.test/api/v4/leads/404?*' => Http::response(status: 204),
+            'https://workflow-read.test/api/v4/leads?with=only_deleted' => Http::response([
+                '_embedded' => ['leads' => [['id' => 42, 'is_deleted' => true]]],
+            ]),
+        ]);
+
+        $this->assertSame([], $this->executeDealRead(['operation' => 'leads.one', 'id' => 404])['output']['items']);
+        $deleted = $this->executeDealRead(['operation' => 'leads.list', 'body_mode' => 'json', 'json_body' => '{"with":"only_deleted"}']);
+        $this->assertSame([['id' => 42, 'is_deleted' => true]], $deleted['output']['items']);
+        Http::assertSentCount(2);
+    }
+
+    private function executeDealRead(array $config): array
+    {
+        $executor = app(WorkflowAmoCrmActionExecutor::class);
+        $account = (new Account)->forceFill(['endpoint' => 'https://workflow-read.test', 'access_token' => 'test-only']);
+
+        return (new \ReflectionMethod($executor, 'readAmo'))->invoke($executor, $account, $config);
     }
 }

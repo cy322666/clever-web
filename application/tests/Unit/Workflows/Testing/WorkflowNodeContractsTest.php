@@ -85,6 +85,7 @@ class WorkflowNodeContractsTest extends TestCase
             if ($request->method() === 'PATCH') return Http::response(['id' => (int) basename($path)]);
             return Http::response(match ($path) {
                 '/api/v4/leads/101' => $lead,
+                '/api/v4/talks' => ['_embedded' => ['talks' => [['talk_id' => 701, 'entity_id' => 101, 'entity_type' => 'lead']]]],
                 '/api/v4/contacts/201' => $contact,
                 '/api/v4/leads' => ['_embedded' => ['leads' => [$lead]]],
                 '/api/v4/contacts' => ['_embedded' => ['contacts' => []]],

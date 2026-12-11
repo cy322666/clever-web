@@ -149,23 +149,28 @@ class WorkflowEntityQueryTest extends TestCase
 
     public function test_read_parameters_offer_supported_expansions_and_keep_raw_query_editable(): void
     {
-        $this->assertArrayHasKey('contacts', WorkflowAmoReadCatalog::withOptions('leads.one'));
         $this->assertArrayHasKey('leads', WorkflowAmoReadCatalog::withOptions('contacts.one'));
-        $this->assertArrayNotHasKey('tags', WorkflowAmoReadCatalog::withOptions('leads.one'));
+
+        foreach (['leads.one', 'leads.list'] as $operation) {
+            Livewire::test(EntityQueryEditorFixture::class, ['formData' => [
+                'operation' => $operation, 'id' => '42', 'body_mode' => 'fields',
+                'parameters' => [['name' => 'with', 'value' => 'contacts']],
+            ]])->assertDontSee('Добавить к ответу')->assertSee('Параметры запроса');
+        }
 
         $page = Livewire::test(EntityQueryEditorFixture::class, ['formData' => [
-            'operation' => 'leads.one', 'id' => '42', 'body_mode' => 'fields', 'parameters' => [],
+            'operation' => 'contacts.one', 'id' => '42', 'body_mode' => 'fields', 'parameters' => [],
         ]]);
-        $page->assertSee('Добавить к ответу')->set('formData.with_preset', 'contacts');
+        $page->assertSee('Добавить к ответу')->set('formData.with_preset', 'leads');
         $parameters = array_values($page->get('formData')['parameters']);
-        $this->assertSame([['name' => 'with', 'value' => 'contacts']], $parameters);
-        $page->set('formData.with_preset', 'source');
+        $this->assertSame([['name' => 'with', 'value' => 'leads']], $parameters);
+        $page->set('formData.with_preset', 'customers');
         $parameters = array_values($page->get('formData')['parameters']);
-        $this->assertSame([['name' => 'with', 'value' => 'contacts,source']], $parameters);
-        $page->set('formData.with_preset', 'contacts');
+        $this->assertSame([['name' => 'with', 'value' => 'leads,customers']], $parameters);
+        $page->set('formData.with_preset', 'leads');
         $this->assertSame($parameters, array_values($page->get('formData')['parameters']));
-        $this->assertSame('contacts,source', WorkflowAmoReadCatalog::build([
-            'operation' => 'leads.one', 'id' => '42', 'body_mode' => 'fields', 'parameters' => $parameters,
+        $this->assertSame('leads,customers', WorkflowAmoReadCatalog::build([
+            'operation' => 'contacts.one', 'id' => '42', 'body_mode' => 'fields', 'parameters' => $parameters,
         ])['query']['with']);
     }
 

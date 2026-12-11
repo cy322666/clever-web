@@ -6420,6 +6420,135 @@ svg.workflow-control-icon { color: #248548 !important; }
     border-radius: 0.625rem !important;
     box-shadow: none !important;
 }
+.workflow-account-history-list .fi-ta-filters-above-content-ctn {
+    container: workflow-history-filters / inline-size;
+    padding: 0.75rem 1rem;
+}
+.workflow-account-history-list .fi-ta-filters {
+    --history-filter-surface: #f7f7f7;
+    --history-filter-hover: #fff;
+    --history-filter-border: #dadada;
+    --history-filter-focus: #818181;
+    --history-filter-muted: #5f5f5f;
+
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+.workflow-account-history-list .fi-ta-filters > .fi-sc {
+    flex: 0 1 45rem;
+    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) minmax(0, 11.5rem) minmax(0, 8rem);
+    gap: 0.5rem;
+}
+.workflow-account-history-list .fi-ta-filters .fi-input-wrp {
+    min-height: 2.25rem;
+    border: 1px solid var(--history-filter-border) !important;
+    border-radius: 0.5rem !important;
+    background: var(--history-filter-surface) !important;
+    box-shadow: none !important;
+}
+.workflow-account-history-list .fi-ta-filters .fi-input-wrp:is(:hover, :focus-within) {
+    background: var(--history-filter-hover) !important;
+}
+.workflow-account-history-list .fi-ta-filters .fi-input-wrp:focus-within {
+    border-color: var(--history-filter-focus) !important;
+    outline: 1px solid var(--history-filter-focus);
+}
+.workflow-account-history-list .fi-ta-filters .fi-input-wrp .fi-select-input {
+    border: 0 !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+}
+.workflow-account-history-list .fi-ta-filters .fi-select-input [x-ref="select"] {
+    min-height: 2.125rem;
+}
+.workflow-account-history-list .fi-ta-filters :is(.fi-select-input-btn, .fi-select-input-ctn-multiple .fi-select-input-value-ctn, .fi-input-wrp input[type="number"]) {
+    min-height: 2.125rem;
+    padding-block: 0.375rem !important;
+    font-size: 0.8125rem;
+    line-height: 1.375rem;
+}
+.workflow-account-history-list .fi-ta-filters .fi-select-input-btn {
+    padding-inline-start: 0.75rem;
+    background-image: none;
+}
+.workflow-account-history-list .fi-ta-filters .fi-select-input-btn::after {
+    position: absolute;
+    inset-inline-end: 0.875rem;
+    top: 50%;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-right: 1.5px solid var(--history-filter-muted);
+    border-bottom: 1.5px solid var(--history-filter-muted);
+    content: "";
+    pointer-events: none;
+    transform: translateY(-75%) rotate(45deg);
+}
+.workflow-account-history-list .fi-ta-filters :is(.fi-select-input-value-label, .fi-select-input-placeholder) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.workflow-account-history-list .fi-ta-filters .fi-select-input-placeholder,
+.workflow-account-history-list .fi-ta-filters input::placeholder {
+    color: var(--history-filter-muted);
+}
+.workflow-account-history-list .fi-ta-filters input[type="number"] {
+    appearance: textfield;
+}
+.workflow-account-history-list .fi-ta-filters input[type="number"]::-webkit-inner-spin-button {
+    appearance: none;
+}
+.workflow-account-history-list .fi-ta-filters [data-table-filter-action="reset"] {
+    display: inline-flex;
+    min-height: 2.25rem;
+    align-items: center;
+    border-radius: 0.5rem;
+    padding: 0 0.625rem;
+    color: var(--history-filter-muted) !important;
+    font-size: 0.8125rem;
+    line-height: 1.375rem;
+    white-space: nowrap;
+}
+.workflow-account-history-list .fi-ta-filters [data-table-filter-action="reset"]:is(:hover, :focus-visible) {
+    background: var(--history-filter-surface);
+}
+.workflow-account-history-list .fi-ta-filters [data-table-filter-action="reset"]:focus-visible {
+    outline: 2px solid var(--history-filter-focus);
+    outline-offset: -2px;
+}
+.workflow-account-history-list .fi-ta-header-cell.fi-align-center {
+    padding-inline: 0.75rem;
+}
+.workflow-account-history-list :is(.fi-ta-text-item.fi-align-center, .fi-ta-text.fi-align-center .fi-ta-text-item) {
+    justify-content: center;
+}
+.dark .workflow-account-history-list .fi-ta-filters {
+    --history-filter-surface: var(--workflow-dark-input);
+    --history-filter-hover: var(--workflow-dark-hover);
+    --history-filter-border: var(--workflow-dark-line);
+    --history-filter-focus: var(--workflow-dark-muted);
+    --history-filter-muted: var(--workflow-dark-muted);
+}
+@container workflow-history-filters (width < 42rem) {
+    .workflow-account-history-list .fi-ta-filters {
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+    .workflow-account-history-list .fi-ta-filters > .fi-sc {
+        width: 100%;
+        flex: 0 0 auto;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .workflow-account-history-list .fi-ta-filters-header {
+        align-self: flex-end;
+    }
+}
+@container workflow-history-filters (width < 20rem) {
+    .workflow-account-history-list .fi-ta-filters > .fi-sc {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
 .workflow-account-history-list .fi-ta-row {
     min-height: 3.25rem;
 }

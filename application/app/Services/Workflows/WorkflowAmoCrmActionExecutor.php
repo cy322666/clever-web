@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Workflows\Workflow;
 use App\Services\amoCRM\AmoCrmHttpTransport;
 use App\Services\amoCRM\Client;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
@@ -21,6 +22,8 @@ use Throwable;
 
 class WorkflowAmoCrmActionExecutor
 {
+    private const LEAD_READ_EXPANSIONS = ['contacts', 'source', 'source_id', 'catalog_elements', 'loss_reason', 'is_price_modified_by_robot'];
+
     private bool $captureAmoExchange = false;
 
     /**
@@ -1708,10 +1711,96 @@ class WorkflowAmoCrmActionExecutor
     private function readAmo(Account $account, array $config): array
     {
         $request = WorkflowAmoReadCatalog::build($config, $account->user_id);
+        if (in_array($config['operation'], ['leads.one', 'leads.list'], true)) {
+            return $this->readDeals($account, $request['path'], $request['query'], $config['operation'] === 'leads.one');
+        }
+
         $body = $this->amoRequest($account, 'GET', $request['path'], null, $request['query']);
         $collections = array_filter($body['_embedded'] ?? [], fn($items) => is_array($items) && array_is_list($items));
         $items = $collections ? reset($collections) : (isset($body['id']) ? [$body] : []);
         return ['success' => true, 'output' => ['data' => $body, 'items' => $items, 'count' => count($items), 'has_more' => filled(data_get($body, '_links.next.href'))]];
+    }
+
+    private function readDeals(Account $account, string $path, array $query, bool $single): array
+    {
+        $with = $query['with'] ?? '';
+        $expansions = is_string($with) ? array_filter(array_map('trim', explode(',', $with))) : [];
+        $includeRelatedData = is_string($with) && !in_array('only_deleted', $expansions, true);
+        if ($includeRelatedData) {
+            $query['with'] = implode(',', array_unique([...$expansions, ...self::LEAD_READ_EXPANSIONS]));
+        }
+
+        $body = $this->amoRequest($account, 'GET', $path, query: $query);
+        $items = $single ? (isset($body['id']) ? [$body] : []) : ($body['_embedded']['leads'] ?? []);
+
+        if ($includeRelatedData && $items !== []) {
+            $items = $this->attachDealTalks($account, $items);
+            if ($single) {
+                $body = $items[0];
+            } else {
+                $body['_embedded']['leads'] = $items;
+            }
+        }
+
+        return ['success' => true, 'output' => [
+            'data' => $body, 'items' => $items, 'count' => count($items),
+            'has_more' => filled(data_get($body, '_links.next.href')),
+        ]];
+    }
+
+    private function attachDealTalks(Account $account, array $items): array
+    {
+        $ids = array_unique(array_filter(array_map(fn ($item) => $this->numericId($item['id'] ?? null), $items)));
+        $talks = [];
+        $failed = [];
+        foreach (array_chunk($ids, 100) as $batch) {
+            try {
+                $talks += $this->dealTalks($account, $batch);
+            } catch (ConnectionException|RuntimeException) {
+                $failed += array_fill_keys($batch, true);
+            }
+        }
+
+        foreach ($items as &$item) {
+            $id = $this->numericId($item['id'] ?? null);
+            if (isset($failed[$id])) {
+                $item['talks_error'] = 'Не удалось получить беседы amoCRM.';
+            } elseif (isset($talks[$id])) {
+                $item['_embedded']['talks'] = array_values($talks[$id]);
+            }
+        }
+        unset($item);
+
+        return $items;
+    }
+
+    private function dealTalks(Account $account, array $ids): array
+    {
+        $talks = array_fill_keys($ids, []);
+        for ($page = 1; $page <= 20; $page++) {
+            $body = $this->amoRequest($account, 'GET', '/api/v4/talks', query: [
+                'filter' => ['entity_type' => 'lead', 'entity_id' => $ids],
+                'limit' => 250,
+                'page' => $page,
+            ]);
+            $rows = $body === [] ? [] : ($body['_embedded']['talks'] ?? null);
+            if (!is_array($rows)) {
+                throw new RuntimeException('Некорректный список бесед amoCRM.');
+            }
+
+            foreach ($rows as $talk) {
+                $leadId = $this->numericId($talk['entity_id'] ?? null);
+                $talkId = $this->numericId($talk['talk_id'] ?? null);
+                if (isset($talks[$leadId]) && ($talk['entity_type'] ?? null) === 'lead' && $talkId > 0) {
+                    $talks[$leadId][$talkId] = $talk;
+                }
+            }
+            if (blank(data_get($body, '_links.next.href'))) {
+                return $talks;
+            }
+        }
+
+        throw new RuntimeException('Не удалось получить все страницы бесед amoCRM.');
     }
 
     private function amoRequest(
@@ -1746,7 +1835,7 @@ class WorkflowAmoCrmActionExecutor
 
                 return $response;
             });
-        } catch (\Illuminate\Http\Client\ConnectionException $error) {
+        } catch (ConnectionException $error) {
             $this->captureAmoRequest($method, $url, $query, $payload, null, null);
             throw $error;
         }

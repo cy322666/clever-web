@@ -70,7 +70,11 @@ final class WorkflowNodeSamples
         $add('amocrm_query_leads', ['limit' => 10, 'page' => 1], ['success' => true, 'output' => ['items' => [$lead], 'count' => 1, 'page' => 1, 'has_more' => false, 'next_page' => null, 'request' => ['method' => 'GET', 'path' => '/api/v4/leads', 'query' => $query]]], 'queryLeads', [$request('GET', '/api/v4/leads', query: $query)]);
         $add('amocrm_get_contact', $target('contact', 201), ['success' => true, 'output' => $contact + ['contact' => $contact, 'data' => $contact, 'entity_id' => 201, 'entity_type' => 'contact', 'request' => ['method' => 'GET', 'path' => '/api/v4/contacts/201', 'query' => ['with' => 'leads']]]], 'getContact', [$request('GET', '/api/v4/contacts/201', query: ['with' => 'leads'])]);
         $add('amocrm_contact_leads', ['source' => 'contact', 'contact_id' => 201], ['success' => true, 'output' => ['items' => [$lead], 'count' => 1, 'contact_id' => 201, 'has_more' => false]], 'contactLeads', [$request('GET', '/api/v4/contacts/201', query: ['with' => 'leads']), $request('GET', '/api/v4/leads', query: ['filter' => ['id' => [101]], 'limit' => 250, 'page' => 1])]);
-        $add('amocrm_read', ['operation' => 'leads.one', 'id' => 101], ['success' => true, 'output' => ['data' => $lead, 'items' => [$lead], 'count' => 1, 'has_more' => false]], 'readAmo', [$request('GET', '/api/v4/leads/101')]);
+        $deal = $lead + ['_embedded' => ['talks' => [['talk_id' => 701, 'entity_id' => 101, 'entity_type' => 'lead']]]];
+        $add('amocrm_read', ['operation' => 'leads.one', 'id' => 101], ['success' => true, 'output' => ['data' => $deal, 'items' => [$deal], 'count' => 1, 'has_more' => false]], 'readAmo', [
+            $request('GET', '/api/v4/leads/101', query: ['with' => 'contacts,source,source_id,catalog_elements,loss_reason,is_price_modified_by_robot']),
+            $request('GET', '/api/v4/talks', query: ['filter' => ['entity_type' => 'lead', 'entity_id' => [101]], 'limit' => 250, 'page' => 1]),
+        ]);
         $samples['amocrm_read']['operations'] = self::readOperations();
         $add('amocrm_find_entity', ['target_entity' => 'lead', 'conditions' => [['field' => 'system:name', 'operator' => 'eq', 'value' => 'QA lead']]], ['success' => true, 'output' => [
             'action' => 'found', 'entity_type' => 'lead', 'entity_id' => 101, 'found' => true, 'context_key' => 'found_lead_1',

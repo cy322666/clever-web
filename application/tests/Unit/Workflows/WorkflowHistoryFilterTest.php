@@ -24,7 +24,8 @@ class WorkflowHistoryFilterTest extends TestCase
         Http::preventStrayRequests();
         Schema::table('workflow_runs', function ($t) {
             $t->string('ulid')->nullable(); $t->json('context_data')->nullable();
-            $t->timestamp('started_at')->nullable(); $t->integer('triggered_by')->nullable();
+            $t->timestamp('started_at')->nullable(); $t->timestamp('completed_at')->nullable();
+            $t->integer('triggered_by')->nullable();
         });
         (require database_path('migrations/2026_06_09_160734_create_workflow_run_steps_table.php'))->up();
         $this->actingAs(User::findOrFail(1));
@@ -194,6 +195,26 @@ class WorkflowHistoryFilterTest extends TestCase
         $this->assertSame('менее 1 с', WorkflowRunResource::runDuration($run));
         $run->completed_at = $started->copy()->addSeconds(2);
         $this->assertSame('2 с', WorkflowRunResource::runDuration($run));
+    }
+
+    public function test_account_history_shows_hundredths_for_new_runs(): void
+    {
+        $started = now()->startOfSecond()->addMilliseconds(250);
+        $run = WorkflowRun::findOrFail(3);
+        $this->travelTo($started, fn () => $run->markRunning());
+        $this->travelTo($started->copy()->addMilliseconds(61), fn () => $run->refresh()->markCompleted());
+
+        $run->refresh();
+        $this->assertSame('250000', $run->started_at->format('u'), $run->getRawOriginal('started_at'));
+        $this->assertSame('311000', $run->completed_at->format('u'), $run->getRawOriginal('completed_at'));
+        $this->assertSame('0,06 с', WorkflowRunResource::runDuration($run));
+        Livewire::test(ListWorkflowRuns::class)->assertSee('0,06 с');
+
+        $this->travelTo($started->copy()->addMilliseconds(1234), fn () => $run->markCompleted());
+        $this->assertSame('1,23 с', WorkflowRunResource::runDuration($run->refresh()));
+
+        $this->travelTo($started->copy()->addMilliseconds(59999), fn () => $run->markCompleted());
+        $this->assertSame('1 мин. 0,00 с', WorkflowRunResource::runDuration($run->refresh()));
     }
 
     public function test_history_links_to_the_initiating_card_and_keeps_entityless_runs_empty(): void
