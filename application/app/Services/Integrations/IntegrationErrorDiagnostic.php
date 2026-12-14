@@ -26,7 +26,7 @@ final class IntegrationErrorDiagnostic
         ];
     }
 
-    private static function summary(string $error): ?string
+    public static function summary(string $error): ?string
     {
         // Extract known technical facts, never forward arbitrary exception text or response bodies.
         if (str_contains($error, 'Резервный архив слишком велик для отправки через Telegram')

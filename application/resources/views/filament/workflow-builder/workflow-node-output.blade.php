@@ -9,7 +9,7 @@
     @if($getLivewire()->nodePreviewTaskId)
         @include('filament.workflow-builder.workflow-preview-progress', ['progress' => $getLivewire()->nodePreviewProgress])
     @elseif($result)
-        @if(!empty($result['error']))<p role="alert" class="workflow-node-output__error">{{ $result['error'] }}</p>@endif
+        @if(!empty($result['error']))<p role="alert" class="workflow-node-output__error">{{ \App\Support\ErrorMessage::forDisplay($result['error']) }}</p>@endif
         @if($isCondition)
             @php($explanation = \App\Services\Workflows\WorkflowExecutionExplanation::forResult($result))
             <div class="workflow-condition-comparisons" aria-label="Что сравнивалось">

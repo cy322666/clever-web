@@ -2,6 +2,7 @@
 
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns;
 
+use App\Support\ErrorMessage;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource;
 use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource;
 use App\Models\Workflows\WorkflowRun;
@@ -313,7 +314,7 @@ trait HasWorkflowPageActions
 
             Notification::make()
                 ->title('Не удалось обновить справочник')
-                ->body($e->getMessage())
+                ->body(ErrorMessage::forDisplay($e->getMessage()))
                 ->danger()
                 ->send();
         }
@@ -359,7 +360,7 @@ trait HasWorkflowPageActions
             Notification::make()
                 ->danger()
                 ->title('Тест завершился с ошибкой')
-                ->body((string)($this->testResults['error'] ?? 'Посмотрите детали в результате теста.'))
+                ->body(ErrorMessage::forDisplay($this->testResults['error'] ?? 'Посмотрите детали в результате теста.'))
                 ->send();
         } catch (Throwable $e) {
             Log::error('Workflow test failed before result rendering', [
@@ -374,14 +375,14 @@ trait HasWorkflowPageActions
                 'trigger' => null,
                 'steps' => [],
                 'variables' => [],
-                'error' => $e->getMessage(),
+                'error' => ErrorMessage::forDisplay($e->getMessage()),
                 'completed_at' => now()->toIso8601String(),
             ];
 
             Notification::make()
                 ->danger()
                 ->title('Тест не запустился')
-                ->body($e->getMessage())
+                ->body(ErrorMessage::forDisplay($e->getMessage()))
                 ->persistent()
                 ->send();
         }

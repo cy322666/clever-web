@@ -116,7 +116,7 @@ class DistributionController extends Controller
         if (!$setting) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Distribution setting not found',
+                'message' => 'Настройки распределения не найдены.',
             ], 404);
         }
 
@@ -135,7 +135,7 @@ class DistributionController extends Controller
             return response()->json([
                 'ok' => false,
                 'code' => 'queue_template_not_found',
-                'message' => 'Queue template not found',
+                'message' => 'Шаблон очереди не найден.',
             ], 422);
         }
 
@@ -152,7 +152,7 @@ class DistributionController extends Controller
             return response()->json([
                 'ok' => false,
                 'code' => 'lead_id_required',
-                'message' => 'Lead id is required',
+                'message' => 'Укажите ID сделки.',
             ], 422);
         }
 

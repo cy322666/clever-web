@@ -22,7 +22,7 @@ class WorkflowWebhookController extends Controller
         if (!$webhooks->signatureIsValid($account, $signature)) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Invalid webhook signature.',
+                'message' => 'Неверная подпись вебхука.',
             ], 403);
         }
 
@@ -34,7 +34,7 @@ class WorkflowWebhookController extends Controller
         if (!app(WidgetSubscriptionAccessService::class)->canUse((int)$account->user_id, 'workflows')) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Workflow widget access is not active.',
+                'message' => 'Доступ к виджету «Сценарии» не активирован.',
             ], 403);
         }
 
@@ -57,14 +57,14 @@ class WorkflowWebhookController extends Controller
         if (!$webhooks->signatureIsValid($workflow, $signature)) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Invalid webhook signature.',
+                'message' => 'Неверная подпись вебхука.',
             ], 403);
         }
 
         if (!$webhooks->canCapture($workflow)) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Workflow webhook trigger is not active.',
+                'message' => 'Запуск сценария по вебхуку выключен.',
             ], 404);
         }
 
@@ -82,7 +82,7 @@ class WorkflowWebhookController extends Controller
                 'started' => false,
                 'queued' => false,
                 'preview_id' => $preview['id'],
-                'message' => 'Webhook received. Workflow widget access is not active, so workflow was not started.',
+                'message' => 'Вебхук получен. Для запуска сценария нужен активный доступ к виджету.',
             ], 202);
         }
 
@@ -94,7 +94,7 @@ class WorkflowWebhookController extends Controller
                 'started' => false,
                 'queued' => false,
                 'preview_id' => $preview['id'],
-                'message' => 'Webhook received. Workflow is inactive, so it was not started.',
+                'message' => 'Вебхук получен. Запуск пропущен, поскольку сценарий выключен.',
             ], 202);
         }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\ErrorMessage;
 use App\Http\Controllers\Controller;
 use App\Jobs\Integrations\CompleteAmoCrmWidgetInstallation;
 use App\Mail\AmoDisconnected;
@@ -108,7 +109,7 @@ class AuthController extends Controller
 
             return response()->json([
                 'ok' => false,
-                'message' => 'Missing amoCRM authorization data.',
+                'message' => 'Отсутствуют данные авторизации amoCRM.',
             ], 422);
         }
 
@@ -120,7 +121,7 @@ class AuthController extends Controller
                 default => null,
             };
         } catch (\Illuminate\Validation\ValidationException $exception) {
-            return response()->json(['ok' => false, 'message' => $exception->getMessage()], 422);
+            return response()->json(['ok' => false, 'message' => ErrorMessage::forDisplay($exception->getMessage(), 422)], 422);
         }
 
         CompleteAmoCrmWidgetInstallation::dispatch(
@@ -184,7 +185,7 @@ class AuthController extends Controller
 
             return response()->json([
                 'ok' => false,
-                'message' => 'Invalid amoCRM off callback.',
+                'message' => 'Некорректный запрос на отключение виджета amoCRM.',
             ], 403);
         }
 
@@ -570,7 +571,7 @@ class AuthController extends Controller
 
             return $this->oauthErrorRedirect(
                 $request,
-                'Не удалось завершить подключение amoCRM. '.trim($e->getMessage()),
+                'Не удалось завершить подключение amoCRM. '.ErrorMessage::forDisplay($e->getMessage()),
                 500,
                 $fallbackRedirect,
                 $e
@@ -818,6 +819,7 @@ class AuthController extends Controller
             'exception' => $e?->getMessage(),
         ]);
 
+        $message = ErrorMessage::forDisplay($message, $status);
         $context = $this->resolveOauthContextFromRequest($request);
         $this->sendOauthResultNotification(
             $context['user'],

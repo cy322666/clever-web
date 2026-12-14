@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\ImportExcel\ImportResource\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\ImportExcel\ImportResource;
 use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
@@ -55,7 +56,7 @@ class EditImport extends EditRecord
         } catch (\Exception $e) {
             Notification::make()
                 ->title('Ошибка импорта')
-                ->body($e->getMessage())
+                ->body(ErrorMessage::forDisplay($e->getMessage()))
                 ->danger()
                 ->send();
         }

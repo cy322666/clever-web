@@ -2,6 +2,7 @@
 
 namespace App\Services\Vetmanager;
 
+use App\Support\ErrorMessage;
 use App\Models\Integrations\Vetmanager\Setting;
 use DateTimeZone;
 use Exception;
@@ -230,7 +231,8 @@ class VetmanagerApiClient
         }
 
         if (($body['success'] ?? true) === false) {
-            throw new RuntimeException('API Ветменеджера отклонил запрос: '.trim((string) ($body['message'] ?? 'unknown error')));
+            $reason = ErrorMessage::forDisplay((string) ($body['message'] ?? ''), 422);
+            throw new RuntimeException('API Ветменеджера отклонил запрос. '.$reason);
         }
 
         return $body;

@@ -17,20 +17,20 @@ class SqnsController extends Controller
         $setting = $user->sqnsSetting()->first();
 
         if (! $setting || ! hash_equals((string) $setting->webhook_key, $key)) {
-            return response()->json(['ok' => false, 'message' => 'invalid webhook key'], 403);
+            return response()->json(['ok' => false, 'message' => 'Неверный ключ вебхука.'], 403);
         }
 
         $account = $setting->amoAccount(false, 'sqns');
 
         if (! $account) {
-            return response()->json(['ok' => false, 'message' => 'amoCRM account is not configured'], 422);
+            return response()->json(['ok' => false, 'message' => 'Подключите аккаунт amoCRM.'], 422);
         }
 
         $payload = $request->all();
         $visitId = VisitPayload::id($payload);
 
         if (! $visitId) {
-            return response()->json(['ok' => false, 'message' => 'visit id is required'], 422);
+            return response()->json(['ok' => false, 'message' => 'Укажите ID визита.'], 422);
         }
 
         Log::info('SQNS webhook accepted.', [

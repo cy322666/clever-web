@@ -9,7 +9,7 @@
                 />
                 <div>
                     <h4 class="font-medium text-danger-800 dark:text-danger-200">{{ __('filament-workflows::workflows.fields.error_message.label') }}</h4>
-                    <p class="mt-1 text-sm text-danger-700 dark:text-danger-300">{{ $results['error'] }}</p>
+                    <p class="mt-1 text-sm text-danger-700 dark:text-danger-300">{{ \App\Support\ErrorMessage::forDisplay($results['error']) }}</p>
                 </div>
             </div>
         </div>

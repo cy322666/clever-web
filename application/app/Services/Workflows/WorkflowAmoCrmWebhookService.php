@@ -2,6 +2,7 @@
 
 namespace App\Services\Workflows;
 
+use App\Support\ErrorMessage;
 use App\Models\Core\Account;
 use App\Models\User;
 use App\Models\Workflows\Workflow;
@@ -155,7 +156,7 @@ class WorkflowAmoCrmWebhookService
                     connected: !$verifyConnection || $connectionVerified,
                     message: $verifyConnection
                         ? ($connectionVerified ? 'Не удалось проверить вебхуки amoCRM.' : 'Проверьте доступ к amoCRM и повторите проверку.')
-                        : 'Не удалось проверить вебхуки amoCRM: ' . $e->getMessage(),
+                        : 'Не удалось проверить вебхуки amoCRM. '.ErrorMessage::forDisplay($e->getMessage()),
                 ),
                 'connection_verified' => $connectionVerified,
             ];
@@ -234,7 +235,7 @@ class WorkflowAmoCrmWebhookService
                 requiredEvents: $requiredEvents,
                 ok: false,
                 state: 'error',
-                message: 'Не удалось синхронизировать вебхуки amoCRM: ' . $e->getMessage(),
+                message: 'Не удалось синхронизировать вебхуки amoCRM. '.ErrorMessage::forDisplay($e->getMessage()),
             );
         }
     }
@@ -294,7 +295,7 @@ class WorkflowAmoCrmWebhookService
                 requiredEvents: $this->requiredEventsForUser((int)$account->user_id),
                 ok: false,
                 state: 'error',
-                message: 'Не удалось удалить вебхуки amoCRM: ' . $e->getMessage(),
+                message: 'Не удалось удалить вебхуки amoCRM. '.ErrorMessage::forDisplay($e->getMessage()),
             );
         }
     }

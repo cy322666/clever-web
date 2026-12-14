@@ -135,7 +135,7 @@ $copy = $english ? [
                 <?= $copy['code'] ?> <?= (int) ($statusCode ?? 500) ?>
             </p>
             <h1 id="error-title"><?= $copy['title'] ?></h1>
-            <p class="description"><?= $copy['description'] ?></p>
+            <p class="description"><?= e($description ?? $copy['description']) ?></p>
             <nav class="actions" aria-label="<?= $english ? 'What to do next' : 'Что можно сделать' ?>">
                 <a class="button button-primary" id="server-error-back" target="_top" href="<?= htmlspecialchars($backUrl ?? '/panel/dashboard', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 5-7 7 7 7M3 12h18"/></svg>

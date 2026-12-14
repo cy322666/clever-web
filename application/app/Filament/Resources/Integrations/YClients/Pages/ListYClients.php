@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\YClients\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\YClients\YClientsResource;
 use App\Jobs\YClients\RecordSend;
 use App\Models\Integrations\YClients\Record;
@@ -227,6 +228,7 @@ class ListYClients extends ListRecords
                     ->alignCenter(),
 
                 TextColumn::make('error_message')
+                    ->formatStateUsing(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
                     ->label('Ошибка')
                     ->toggleable(isToggledHiddenByDefault: true)
                     ->wrap(),

@@ -1,3 +1,15 @@
+// Livewire's native dialogs keep control of reloading and pausing requests.
+const confirmInBrowser = window.confirm.bind(window);
+const livewireErrorPrompts = new Map([
+    ['This page has expired.\nWould you like to refresh the page?', 'Срок действия сессии истёк. Обновить страницу?'],
+    ['The server returned an empty response.\nWould you like to refresh the page?', 'Сервер вернул пустой ответ. Обновить страницу?'],
+]);
+
+window.confirm = (...args) => {
+    const translated = livewireErrorPrompts.get(args[0]);
+    return translated ? confirmInBrowser(translated) : confirmInBrowser(...args);
+};
+
 window.lockCleverSidebarCollapsed = () => {
     const sidebar = window.Alpine?.store?.('sidebar');
 

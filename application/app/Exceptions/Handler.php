@@ -2,10 +2,13 @@
 
 namespace App\Exceptions;
 
+use App\Support\ErrorMessage;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -24,7 +27,7 @@ class Handler extends ExceptionHandler
     protected function unauthenticated($request, AuthenticationException $exception)
     {
         return $this->shouldReturnJson($request, $exception)
-            ? response()->json(['message' => $exception->getMessage()], 401)
+            ? response()->json(['message' => ErrorMessage::forDisplay($exception->getMessage(), 401)], 401)
             : redirect()->guest($exception->redirectTo($request) ?? route('filament.app.auth.login'));
     }
 
@@ -40,7 +43,7 @@ class Handler extends ExceptionHandler
 
             if ($request->expectsJson() || $request->is('api/*')) {
                 return response()->json([
-                    'message' => 'Service temporarily unavailable',
+                    'message' => ErrorMessage::forDisplay(null, Response::HTTP_SERVICE_UNAVAILABLE),
                 ], Response::HTTP_SERVICE_UNAVAILABLE);
             }
 
@@ -63,13 +66,45 @@ class Handler extends ExceptionHandler
         return parent::renderExceptionResponse($request, $e);
     }
 
-    private function serverErrorResponse($request, int $status, array $headers = []): Response
+    protected function convertExceptionToArray(Throwable $e): array
+    {
+        $data = parent::convertExceptionToArray($e);
+        $status = $this->isHttpException($e) ? $e->getStatusCode() : Response::HTTP_INTERNAL_SERVER_ERROR;
+        $data['message'] = ErrorMessage::forDisplay($data['message'], $status);
+
+        return $data;
+    }
+
+    protected function invalidJson($request, ValidationException $exception)
+    {
+        return response()->json([
+            'message' => ErrorMessage::forDisplay($exception->getMessage(), $exception->status),
+            'errors' => array_map(fn (array $messages): array => array_map(
+                fn (string $message): string => ErrorMessage::forDisplay($message, $exception->status),
+                $messages,
+            ), $exception->errors()),
+        ], $exception->status);
+    }
+
+    protected function renderHttpException(HttpExceptionInterface $e)
+    {
+        $status = $e->getStatusCode();
+
+        if ($status >= 400 && $status < 500 && $status !== 404) {
+            return $this->serverErrorResponse(request(), $status, $e->getHeaders(), ErrorMessage::forDisplay($e->getMessage(), $status));
+        }
+
+        return parent::renderHttpException($e);
+    }
+
+    private function serverErrorResponse($request, int $status, array $headers = [], ?string $description = null): Response
     {
         // A plain PHP view works even when Blade's compiled-view directory is unavailable.
         return response()->view('errors.server', [
             'statusCode' => $status,
             'locale' => app()->getLocale(),
             'backUrl' => $this->safeBackUrl($request),
+            'description' => $description,
         ], $status, array_merge($headers, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'Cache-Control' => 'no-store, private',

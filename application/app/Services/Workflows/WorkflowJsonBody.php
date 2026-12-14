@@ -2,6 +2,7 @@
 
 namespace App\Services\Workflows;
 
+use App\Support\ErrorMessage;
 use InvalidArgumentException;
 
 final class WorkflowJsonBody
@@ -12,7 +13,7 @@ final class WorkflowJsonBody
             try {
                 $decoded = json_decode($body, false, 64, JSON_THROW_ON_ERROR);
             } catch (\JsonException $error) {
-                throw new InvalidArgumentException('Некорректное JSON-тело: '.$error->getMessage());
+                throw new InvalidArgumentException('Некорректное JSON-тело: '.ErrorMessage::forDisplay($error->getMessage(), 422));
             }
             if (!is_object($decoded)) throw new InvalidArgumentException('JSON-тело должно быть объектом, а не списком.');
             $body = json_decode($body, true, 64, JSON_THROW_ON_ERROR);

@@ -2,6 +2,7 @@
 
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns;
 
+use App\Support\ErrorMessage;
 use App\Services\Workflows\WorkflowGraph;
 use Filament\Notifications\Notification;
 use InvalidArgumentException;
@@ -98,7 +99,7 @@ trait HasWorkflowConnections
             }
             if (\App\Services\Workflows\WorkflowLoopRunner::present($definition)) new \App\Services\Workflows\WorkflowLoopRunner($definition);
         } catch (InvalidArgumentException $exception) {
-            Notification::make()->warning()->title($exception->getMessage())->send();
+            Notification::make()->warning()->title(ErrorMessage::forDisplay($exception->getMessage()))->send();
             return;
         }
         $this->definition = $definition;
@@ -150,7 +151,7 @@ trait HasWorkflowConnections
         try {
             WorkflowGraph::ordered(array_merge($this->definition, ['actions' => $actions, 'connections' => $remaining]));
         } catch (InvalidArgumentException $exception) {
-            Notification::make()->warning()->title('Нельзя соединить продолжение ветки')->body($exception->getMessage())->send();
+            Notification::make()->warning()->title('Нельзя соединить продолжение ветки')->body(ErrorMessage::forDisplay($exception->getMessage()))->send();
             return;
         }
         $this->workflowActions = $actions;

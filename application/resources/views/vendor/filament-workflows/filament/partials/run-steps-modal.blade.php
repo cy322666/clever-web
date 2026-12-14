@@ -432,7 +432,7 @@
                                 @if($step->error_message)
                                     <div
                                         class="mt-3 inline-flex max-w-full rounded-lg bg-red-100 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
-                                        {{ $step->error_message }}
+                                        {{ \App\Support\ErrorMessage::forDisplay($step->error_message) }}
                                     </div>
                                 @endif
                             </div>

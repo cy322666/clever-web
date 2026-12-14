@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Core;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Core\UserResource\Pages;
 use App\Filament\Resources\Core\UserResource\RelationManagers;
 use App\Models\User;
@@ -153,7 +154,7 @@ class UserResource extends Resource
                         } catch (Throwable $e) {
                             Notification::make()
                                 ->title('Удаление не выполнено')
-                                ->body($e->getMessage())
+                                ->body(ErrorMessage::forDisplay($e->getMessage()))
                                 ->danger()
                                 ->send();
                         }

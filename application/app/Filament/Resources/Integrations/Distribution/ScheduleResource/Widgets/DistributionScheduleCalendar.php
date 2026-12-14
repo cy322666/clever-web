@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Distribution\ScheduleResource\Widgets;
 
+use App\Support\ErrorMessage;
 use App\Models\amoCRM\Staff;
 use App\Models\Integrations\Distribution\Setting as DistributionSetting;
 use App\Services\Distribution\ScheduleSettingsService;
@@ -249,7 +250,7 @@ class DistributionScheduleCalendar extends CalendarWidget
             ], $queue['queue_uuid'] ?? null, $queue['template'] ?? null);
         } catch (Throwable $exception) {
             Notification::make()
-                ->title($exception->getMessage() ?: 'Не удалось добавить период')
+                ->title(ErrorMessage::forDisplay($exception->getMessage() ?: 'Не удалось добавить период'))
                 ->danger()
                 ->send();
 
@@ -373,7 +374,7 @@ class DistributionScheduleCalendar extends CalendarWidget
             }
         } catch (Throwable $exception) {
             Notification::make()
-                ->title($exception->getMessage() ?: 'Не удалось удалить период')
+                ->title(ErrorMessage::forDisplay($exception->getMessage() ?: 'Не удалось удалить период'))
                 ->danger()
                 ->send();
 
@@ -440,7 +441,7 @@ class DistributionScheduleCalendar extends CalendarWidget
             );
         } catch (Throwable $exception) {
             Notification::make()
-                ->title($exception->getMessage() ?: 'Не удалось изменить период')
+                ->title(ErrorMessage::forDisplay($exception->getMessage() ?: 'Не удалось изменить период'))
                 ->danger()
                 ->send();
 

@@ -1,0 +1,5 @@
+{
+    "The given data was invalid.": "Проверьте введённые данные.",
+    "(and :count more error)": "(ещё :count ошибка)|(ещё :count ошибки)|(ещё :count ошибок)",
+    "(and :count more errors)": "(ещё :count ошибка)|(ещё :count ошибки)|(ещё :count ошибок)"
+}

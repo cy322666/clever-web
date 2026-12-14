@@ -22,7 +22,7 @@ class VetmanagerController extends Controller
         $setting = $user->vetmanagerSetting()->first();
 
         if (! $setting || ! $setting->active) {
-            return response()->json(['ok' => false, 'message' => 'integration is not configured'], 409);
+            return response()->json(['ok' => false, 'message' => 'Интеграция не настроена.'], 409);
         }
 
         $payload = $request->all();
@@ -35,7 +35,7 @@ class VetmanagerController extends Controller
         $receivedSecret = trim((string) ($event['params']['dop_param1'] ?? ''));
 
         if ($receivedSecret === '' || ! hash_equals((string) $setting->webhook_secret, $receivedSecret)) {
-            return response()->json(['ok' => false, 'message' => 'invalid webhook secret'], 403);
+            return response()->json(['ok' => false, 'message' => 'Неверный секрет вебхука.'], 403);
         }
 
         if (! $normalizer->isSupported($event['event_name'])) {
@@ -43,13 +43,13 @@ class VetmanagerController extends Controller
         }
 
         if ($event['admission_id'] === '') {
-            return response()->json(['ok' => false, 'message' => 'admission id is required'], 422);
+            return response()->json(['ok' => false, 'message' => 'Укажите ID приёма.'], 422);
         }
 
         $account = $setting->account()->first();
 
         if (! $account?->active) {
-            return response()->json(['ok' => false, 'message' => 'amoCRM account is not configured'], 422);
+            return response()->json(['ok' => false, 'message' => 'Подключите аккаунт amoCRM.'], 422);
         }
 
         $data = $event['data'];

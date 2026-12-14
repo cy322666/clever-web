@@ -2,6 +2,7 @@
 
 namespace App\Workflows\Actions;
 
+use App\Support\ErrorMessage;
 use App\Forms\Components\WorkflowValueInput;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
@@ -155,7 +156,7 @@ class TelegramSendMessageAction
             str_contains($lower, 'not enough permissions') => 'У бота нет права отправлять сообщения в этот чат или канал.',
             str_contains($lower, 'chat not found') => 'Чат не найден. Проверьте Chat ID и добавьте бота в чат.',
             str_contains($lower, 'user is deactivated') => 'Получатель Telegram деактивирован.',
-            default => $description !== '' ? Str::limit($description, 240, '…') : 'Проверьте Chat ID и права бота.',
+            default => $description !== '' ? Str::limit(ErrorMessage::forDisplay($description, $status), 240, '…') : 'Проверьте Chat ID и права бота.',
         };
         $reason = str_replace($token, '[токен скрыт]', $reason);
         $reason = preg_replace('/\b\d+:[a-zA-Z0-9_-]+\b/', '[токен скрыт]', $reason) ?? $reason;

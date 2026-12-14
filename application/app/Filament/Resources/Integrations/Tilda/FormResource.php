@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Tilda;
 
+use App\Support\ErrorMessage;
 use App\Helpers\Traits\TenantResource;
 use App\Filament\Resources\Integrations\Tilda\FormResource\Pages;
 use App\Jobs\Tilda\FormSend;
@@ -76,7 +77,7 @@ class FormResource extends Resource
                         'Выгружен' => 'success',
                         default => 'gray',
                     })
-                    ->tooltip(fn (Form $record): ?string => $record->last_error)
+                    ->tooltip(fn (Form $record): ?string => filled($record->last_error) ? ErrorMessage::forDisplay($record->last_error) : null)
                     ->sortable()
                     ->label('Статус'),
 

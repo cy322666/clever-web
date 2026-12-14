@@ -5,6 +5,7 @@ import test from 'node:test';
 
 const filamentErrors = readFileSync(new URL('../../vendor/filament/filament/resources/js/error-notifications.js', import.meta.url), 'utf8');
 const livewire = readFileSync(new URL('../../vendor/livewire/livewire/dist/livewire.js', import.meta.url), 'utf8');
+const platformScript = readFileSync(new URL('../../resources/js/app.js', import.meta.url), 'utf8');
 
 // Exercise the installed framework handlers, including Livewire 4 object payloads.
 function requestsAfterFailure({ notificationsEnabled, status = 419, offline = false }) {
@@ -89,4 +90,22 @@ test('native 419 handler expires the session once without forcing a reload', () 
     assert.equal(prompts, 1);
     assert.equal(reloads, 0);
     assert.match(livewire, /pauseWhile\(\(\) => sessionIsExpired\(\)\)/);
+});
+
+test('Livewire error prompts use Russian without changing the confirmation result', () => {
+    const prompts = [];
+    const window = {
+        confirm(message) { prompts.push(message); return false; },
+        addEventListener() {},
+    };
+    runInNewContext(platformScript, { window, document: { addEventListener() {} } });
+
+    assert.equal(window.confirm('This page has expired.\nWould you like to refresh the page?'), false);
+    assert.equal(window.confirm('The server returned an empty response.\nWould you like to refresh the page?'), false);
+    assert.equal(window.confirm('Удалить запись?'), false);
+    assert.deepEqual(prompts, [
+        'Срок действия сессии истёк. Обновить страницу?',
+        'Сервер вернул пустой ответ. Обновить страницу?',
+        'Удалить запись?',
+    ]);
 });

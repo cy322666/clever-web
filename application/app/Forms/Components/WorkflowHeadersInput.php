@@ -2,6 +2,7 @@
 
 namespace App\Forms\Components;
 
+use App\Support\ErrorMessage;
 use App\Services\Workflows\WorkflowHttpHeaders;
 use Filament\Forms\Components\Field;
 
@@ -17,7 +18,7 @@ class WorkflowHeadersInput extends Field
             // A whole-object expression can only be checked after resolving it.
             if (is_string($value) && str_starts_with(trim($value), '{{')) return;
             try { WorkflowHttpHeaders::parse($value); }
-            catch (\RuntimeException $error) { $fail($error->getMessage()); }
+            catch (\RuntimeException $error) { $fail(ErrorMessage::forDisplay($error->getMessage())); }
         }]);
     }
 }

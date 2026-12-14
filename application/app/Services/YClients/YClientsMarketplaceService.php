@@ -76,7 +76,7 @@ class YClientsMarketplaceService
         if ($configuredPartnerToken === '') {
             Log::critical('yclients.marketplace.callback_not_configured');
 
-            return response()->json(['ok' => false, 'message' => 'Marketplace callback is not configured.'], 503);
+            return response()->json(['ok' => false, 'message' => 'Обратный вызов маркетплейса не настроен.'], 503);
         }
 
         $incomingPartnerToken = trim((string)data_get($payload, 'partner_token', ''));
@@ -86,7 +86,7 @@ class YClientsMarketplaceService
                 'application_id' => data_get($payload, 'application_id'),
             ]);
 
-            return response()->json(['ok' => false, 'message' => 'Invalid partner token.'], 401);
+            return response()->json(['ok' => false, 'message' => 'Неверный токен партнёра.'], 401);
         }
 
         $salonId = $this->positiveInteger(data_get($payload, 'salon_id'));
@@ -95,7 +95,7 @@ class YClientsMarketplaceService
         $configuredApplicationId = $this->configuredApplicationId();
 
         if (!$salonId || !$applicationId || $event === '') {
-            return response()->json(['ok' => false, 'message' => 'Invalid marketplace callback payload.'], 422);
+            return response()->json(['ok' => false, 'message' => 'Некорректные данные обратного вызова маркетплейса.'], 422);
         }
 
         if ($configuredApplicationId && $configuredApplicationId !== $applicationId) {
@@ -105,7 +105,7 @@ class YClientsMarketplaceService
                 'salon_id' => $salonId,
             ]);
 
-            return response()->json(['ok' => false, 'message' => 'Unknown application.'], 403);
+            return response()->json(['ok' => false, 'message' => 'Приложение не найдено.'], 403);
         }
 
         Log::info('yclients.marketplace.callback_received', [

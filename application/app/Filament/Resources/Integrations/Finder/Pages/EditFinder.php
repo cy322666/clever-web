@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Finder\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\Finder\FinderResource;
 use App\Services\Finder\MonitoringState;
 use App\Services\Finder\SettingsValidator;
@@ -40,7 +41,7 @@ class EditFinder extends EditRecord
                         if (collect(array_keys($exception->errors()))->contains(fn ($field) => str_starts_with($field, 'settings.'))) {
                             throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn ($messages, $field) => ['data.'.$field => $messages])->all());
                         }
-                        Notification::make()->title('Не удалось включить контроль ответов')->body($exception->getMessage())->danger()->send();
+                        Notification::make()->title('Не удалось включить контроль ответов')->body(ErrorMessage::forDisplay($exception->getMessage()))->danger()->send();
 
                         return;
                     }

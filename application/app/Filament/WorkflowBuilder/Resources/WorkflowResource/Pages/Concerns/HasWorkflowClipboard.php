@@ -2,6 +2,7 @@
 
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns;
 
+use App\Support\ErrorMessage;
 use App\Services\Workflows\WorkflowExpressionCatalog;
 use App\Services\Workflows\WorkflowGraph;
 use App\Services\Workflows\WorkflowStartNodes;
@@ -82,7 +83,7 @@ trait HasWorkflowClipboard
         try {
             WorkflowGraph::ordered($definition);
         } catch (\InvalidArgumentException $exception) {
-            Notification::make()->warning()->title('Не удалось вставить ноды')->body($exception->getMessage())->send();
+            Notification::make()->warning()->title('Не удалось вставить ноды')->body(ErrorMessage::forDisplay($exception->getMessage()))->send();
             return [];
         }
         $this->workflowActions = $actions;

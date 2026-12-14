@@ -2,6 +2,7 @@
 
 namespace App\Workflows\Actions;
 
+use App\Support\ErrorMessage;
 use App\Forms\Components\WorkflowValueInput;
 use App\Forms\Components\WorkflowHeadersInput;
 use App\Services\Workflows\WorkflowHttpBody;
@@ -49,7 +50,7 @@ class WorkflowHttpRequestAction
                 ->helperText('Ответы 2xx проходят всегда. Укажите дополнительные коды через запятую, чтобы передать ответ дальше, например в условие. Пусто: остальные коды остановят запуск.')
                 ->rules([fn () => function (string $attribute, mixed $value, \Closure $fail): void {
                     try { WorkflowHttpStatusCodes::parse($value); }
-                    catch (RuntimeException $error) { $fail($error->getMessage()); }
+                    catch (RuntimeException $error) { $fail(ErrorMessage::forDisplay($error->getMessage())); }
                 }]),
         ];
     }

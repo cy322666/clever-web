@@ -2,6 +2,7 @@
 
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns;
 
+use App\Support\ErrorMessage;
 use App\Workflows\Engine\WorkflowDebugger;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Auth;
@@ -107,7 +108,7 @@ trait HasWorkflowDebugger
                 // Canvas play must not mount a form, change selection or discard a draft.
                 $result = $this->executeWorkflowNodePreview($node['step'], $this->workflowNodeRunInput(), $real);
             } catch (Throwable $exception) {
-                $result = ['id' => $actionId, 'status' => 'error', 'error' => $exception->getMessage()];
+                $result = ['id' => $actionId, 'status' => 'error', 'error' => ErrorMessage::forDisplay($exception->getMessage())];
                 if ($real) {
                     $this->nodeRunResults[$actionId] = $result;
                     $this->publishNodePreviewResults($actionId);
@@ -116,7 +117,7 @@ trait HasWorkflowDebugger
             if ($real && in_array($result['status'] ?? '', ['error', 'failed', 'validation_error'], true)) {
                 $names = \App\Services\Workflows\WorkflowExpressionCatalog::referenceNames($this->workflowActions, $this->definition);
                 Notification::make()->danger()->title($names[$actionId] ?? 'Нода')
-                    ->body($result['error'] ?? 'Не удалось выполнить ноду.')->send();
+                    ->body(ErrorMessage::forDisplay($result['error'] ?? 'Не удалось выполнить ноду.'))->send();
             }
             return $this->workflowNodeTestSummary($result, $real);
         });
@@ -125,6 +126,10 @@ trait HasWorkflowDebugger
 
     private function workflowNodeTestSummary(array $result, bool $real): array
     {
+        if (filled($result['error'] ?? null)) {
+            $result['error'] = ErrorMessage::forDisplay($result['error']);
+        }
+
         return array_intersect_key($result, array_flip(['status', 'error', 'display_count', 'condition_result']))
             + ['status' => 'error', 'real' => $real];
     }
@@ -152,7 +157,7 @@ trait HasWorkflowDebugger
             throw $exception;
         } catch (Throwable $exception) {
             $id = $this->editingActionId ?? $this->editingTriggerNodeId;
-            $this->nodeRunResults[$id] = ['id' => $id, 'status' => 'error', 'display_count' => 0, 'error' => $exception->getMessage()];
+            $this->nodeRunResults[$id] = ['id' => $id, 'status' => 'error', 'display_count' => 0, 'error' => ErrorMessage::forDisplay($exception->getMessage())];
             $this->publishNodePreviewResults($id);
         }
     }
@@ -224,7 +229,11 @@ trait HasWorkflowDebugger
         foreach (\App\Services\Workflows\WorkflowExecutionStats::annotate($session['results']) as $result) {
             $this->nodeRunResults[$result['id']] = array_replace($result, $this->explainDebugResults([$result])[0], ['real' => $session['real'] ?? true]);
         }
-        if ($session['error'] ?? null) $this->nodeRunResults[$nodeId] = array_replace($this->nodeRunResults[$nodeId] ?? [], ['id' => $nodeId, 'status' => 'error', 'error' => $session['error']]);
+        if ($session['error'] ?? null) {
+            $this->nodeRunResults[$nodeId] = array_replace($this->nodeRunResults[$nodeId] ?? [], [
+                'id' => $nodeId, 'status' => 'error', 'error' => ErrorMessage::forDisplay($session['error']),
+            ]);
+        }
         $this->nodePreviewSessionId ??= (string) Str::uuid();
         Cache::put($this->nodePreviewCacheKey(), $session['context'], now()->addHour());
         $this->publishNodePreviewResults($nodeId);
@@ -246,7 +255,7 @@ trait HasWorkflowDebugger
         }
         if (!$state || !empty($state['error'])) {
             $this->nodeRunResults[$nodeId] = array_replace($this->nodeRunResults[$nodeId] ?? [], ['id' => $nodeId, 'status' => 'error',
-                'error' => $state['error'] ?? 'Данные пробного запуска истекли. Проверьте результат перед повторным запуском.']);
+                'error' => ErrorMessage::forDisplay($state['error'] ?? 'Данные пробного запуска истекли. Проверьте результат перед повторным запуском.')]);
             $this->publishNodePreviewResults($nodeId);
         }
         $previews->acknowledge((int) Auth::id(), $id);
@@ -348,7 +357,7 @@ trait HasWorkflowDebugger
         } catch (\Illuminate\Validation\ValidationException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
-            Notification::make()->danger()->title('Не удалось начать отладку')->body($exception->getMessage())->send();
+            Notification::make()->danger()->title('Не удалось начать отладку')->body(ErrorMessage::forDisplay($exception->getMessage()))->send();
             return false;
         }
     }
@@ -429,7 +438,7 @@ trait HasWorkflowDebugger
             'start_node_id' => $triggerData['_workflow_start_node_id'] ?? 'trigger',
             'display_trigger_data' => \App\Services\Workflows\WorkflowOutputView::trigger($triggerData),
             'next_id' => $session['pending'][0]['step']['id'] ?? null,
-            'error' => $session['error'],
+            'error' => filled($session['error'] ?? null) ? ErrorMessage::forDisplay($session['error']) : null,
         ];
         $this->dispatch('workflow-debug-updated', state: $this->debugState);
     }
@@ -437,6 +446,9 @@ trait HasWorkflowDebugger
     protected function explainDebugResults(array $results): array
     {
         return array_map(static function (array $result): array {
+            if (filled($result['error'] ?? null)) {
+                $result['error'] = ErrorMessage::forDisplay($result['error']);
+            }
             $result['explanation'] = \App\Services\Workflows\WorkflowExecutionExplanation::forResult($result);
             $result['display_input'] ??= ['message' => 'Входные данные этого шага не записаны.'];
             $branch = \App\Services\Workflows\WorkflowOutputView::conditionBranch($result);

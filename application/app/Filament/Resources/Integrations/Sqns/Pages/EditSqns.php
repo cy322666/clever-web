@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Sqns\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\Sqns\SqnsResource;
 use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
@@ -136,7 +137,7 @@ class EditSqns extends EditRecord
 
             Notification::make()
                 ->title('Не удалось подключить SQNS')
-                ->body($exception->getMessage())
+                ->body(ErrorMessage::forDisplay($exception->getMessage()))
                 ->danger()
                 ->send();
         }
@@ -163,7 +164,7 @@ class EditSqns extends EditRecord
 
             Notification::make()
                 ->title('Не удалось отключить SQNS')
-                ->body($exception->getMessage())
+                ->body(ErrorMessage::forDisplay($exception->getMessage()))
                 ->danger()
                 ->send();
         }

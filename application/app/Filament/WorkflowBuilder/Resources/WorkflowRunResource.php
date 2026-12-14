@@ -2,6 +2,7 @@
 
 namespace App\Filament\WorkflowBuilder\Resources;
 
+use App\Support\ErrorMessage;
 use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource\Pages;
 use App\Models\Core\Account;
 use App\Models\Workflows\WorkflowRun;
@@ -401,7 +402,7 @@ class WorkflowRunResource extends Resource
         if ($run->status === RunStatus::FAILED && filled($run->error_message)) {
             return new HtmlString(sprintf(
                 '<span class="workflow-run-history-error">%s</span>',
-                e(str($run->error_message)->limit(110)),
+                e(str(ErrorMessage::forDisplay($run->error_message))->limit(110)),
             ));
         }
 
@@ -670,7 +671,7 @@ class WorkflowRunResource extends Resource
             Notification::make()
                 ->danger()
                 ->title('Не удалось перезапустить сценарий')
-                ->body($exception->getMessage())
+                ->body(ErrorMessage::forDisplay($exception->getMessage()))
                 ->send();
         }
     }

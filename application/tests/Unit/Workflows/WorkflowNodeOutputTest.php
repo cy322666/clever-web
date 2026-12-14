@@ -48,7 +48,7 @@ class WorkflowNodeOutputTest extends TestCase
         $html = $this->renderResult($timeout);
 
         $this->assertNotSame($this->viewerKey($this->renderResult($previous)), $this->viewerKey($html));
-        $this->assertStringContainsString('Connection timed out', $html);
+        $this->assertStringContainsString('Внешний сервис не ответил вовремя.', $html);
         $this->assertStringNotContainsString('Old unauthorized response', $html);
     }
 

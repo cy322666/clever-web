@@ -71,7 +71,7 @@
 
                 @if(!empty($step['error']))
                     <p class="mt-2 rounded-lg bg-danger-50 px-3 py-2 text-xs text-danger-700 dark:bg-danger-950/30 dark:text-danger-300">
-                        {{ $step['error'] }}
+                        {{ \App\Support\ErrorMessage::forDisplay($step['error']) }}
                     </p>
                 @endif
 

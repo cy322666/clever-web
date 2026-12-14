@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Vetmanager\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\Vetmanager\VetmanagerResource;
 use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
@@ -138,7 +139,7 @@ class EditVetmanager extends EditRecord
 
         Notification::make()
             ->title($title)
-            ->body($exception->getMessage())
+            ->body(ErrorMessage::forDisplay($exception->getMessage()))
             ->danger()
             ->send();
     }

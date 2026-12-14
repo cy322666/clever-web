@@ -2,6 +2,7 @@
 
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\RelationManagers;
 
+use App\Support\ErrorMessage;
 use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -62,9 +63,10 @@ class WorkflowRunsRelationManager extends BaseWorkflowRunsRelationManager
                     ->color(fn (int $state): string => $state > 0 ? 'warning' : 'gray'),
 
                 TextColumn::make('error_message')
+                    ->formatStateUsing(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
                     ->label(__('filament-workflows::workflows.fields.error_message.label'))
                     ->limit(50)
-                    ->tooltip(fn (?string $state): ?string => $state)
+                    ->tooltip(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
                     ->color('danger')
                     ->placeholder(__('filament-workflows::workflows.placeholders.error')),
             ])

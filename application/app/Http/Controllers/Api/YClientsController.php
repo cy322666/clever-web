@@ -36,7 +36,7 @@ class YClientsController extends Controller
 
             return response()->json([
                 'ok' => true,
-                'message' => 'ignored: resource is required',
+                'message' => 'Событие пропущено. Не указан тип ресурса.',
             ], 202);
         }
 
@@ -44,7 +44,7 @@ class YClientsController extends Controller
             'record' => static::record($user, $request),
             default => response()->json([
                 'ok' => false,
-                'message' => 'unsupported resource',
+                'message' => 'Этот тип ресурса не поддерживается.',
             ], 422),
         };
     }
@@ -72,12 +72,12 @@ class YClientsController extends Controller
         if (!$setting || !$account) {
             return response()->json([
                 'ok' => false,
-                'message' => 'amoCRM account is not configured for yclients',
+                'message' => 'Подключите аккаунт amoCRM в настройках YClients.',
             ], 422);
         }
 
         if (!RecordEventQueue::ready()) {
-            return response()->json(['ok' => false, 'message' => 'YClients event storage is not ready'], 503);
+            return response()->json(['ok' => false, 'message' => 'Хранилище событий YClients пока недоступно.'], 503);
         }
 
         $record = DB::transaction(function () use ($user, $setting, $account, $request): Record {

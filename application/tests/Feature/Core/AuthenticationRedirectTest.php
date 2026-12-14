@@ -25,7 +25,7 @@ class AuthenticationRedirectTest extends TestCase
         $response = app(Handler::class)->render($request, new AuthenticationException);
 
         $this->assertSame(401, $response->getStatusCode());
-        $this->assertSame(['message' => 'Unauthenticated.'], json_decode($response->getContent(), true));
+        $this->assertSame(['message' => 'Войдите в аккаунт.'], json_decode($response->getContent(), true));
         $this->assertFalse($response->headers->has('Location'));
     }
 

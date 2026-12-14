@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Sqns\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\Sqns\SqnsResource;
 use App\Jobs\Sqns\SyncVisitToAmo;
 use App\Models\Integrations\Sqns\Setting;
@@ -68,6 +69,7 @@ class ListSqnsVisits extends ListRecords
                     ->boolean()
                     ->alignCenter(),
                 TextColumn::make('error_message')
+                    ->formatStateUsing(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
                     ->label('Ошибка')
                     ->wrap()
                     ->toggleable(isToggledHiddenByDefault: true),

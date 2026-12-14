@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Vetmanager\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\Vetmanager\VetmanagerResource;
 use App\Jobs\Vetmanager\SyncVisit;
 use App\Models\Integrations\Vetmanager\Setting;
@@ -74,6 +75,7 @@ class ListVetmanagerVisits extends ListRecords
                         default => 'gray',
                     }),
                 TextColumn::make('error_message')
+                    ->formatStateUsing(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
                     ->label('Ошибка')
                     ->wrap()
                     ->limit(100)

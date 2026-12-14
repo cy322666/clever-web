@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\Vetmanager\Schemas;
 
+use App\Support\ErrorMessage;
 use App\Models\amoCRM\Field;
 use App\Models\amoCRM\Staff;
 use App\Models\amoCRM\Status;
@@ -47,7 +48,7 @@ class VetmanagerForm
                                                 try {
                                                     VetmanagerApiClient::normalizeBaseUrl((string) $value);
                                                 } catch (Throwable $exception) {
-                                                    $fail($exception->getMessage());
+                                                    $fail(ErrorMessage::forDisplay($exception->getMessage()));
                                                 }
                                             };
                                         },

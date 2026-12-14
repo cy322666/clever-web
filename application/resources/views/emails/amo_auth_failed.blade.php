@@ -32,7 +32,7 @@
                             <p style="margin:0; font-size:13px; color:#4F4F4F;">
                                 Аккаунт: <b style="color:#262626;">{{ $account->subdomain ?? '—' }}</b><br>
                                 Контекст: <b style="color:#262626;">{{ $context }}</b><br>
-                                Ошибка: <b style="color:#262626;">{{ $error ?: 'Неизвестная ошибка' }}</b>
+                                Ошибка: <b style="color:#262626;">{{ \App\Support\ErrorMessage::forDisplay($error ?: 'Неизвестная ошибка') }}</b>
                             </p>
                         </div>
 

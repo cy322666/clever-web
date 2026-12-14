@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Integrations\ImportExcel\ImportResource\Pages;
 
+use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\ImportExcel\ImportResource;
 use App\Jobs\ImportExcel\ProcessImportRow;
 use App\Models\Integrations\ImportExcel\ImportRecord;
@@ -97,10 +98,11 @@ class ListImport extends ListRecords
                     }, true),
 
                 TextColumn::make('error_message')
+                    ->formatStateUsing(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
                     ->label('Ошибка')
                     ->placeholder('—')
                     ->limit(120)
-                    ->tooltip(fn(?string $state): ?string => $state)
+                    ->tooltip(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
                     ->wrap()
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: false),

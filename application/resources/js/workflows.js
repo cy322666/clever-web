@@ -1,3 +1,7 @@
+function workflowErrorMessage(error, fallback) {
+    return typeof error?.message === 'string' && /\p{Script=Cyrillic}/u.test(error.message) ? error.message : fallback;
+}
+
 window.workflowJavascriptFormatting = (disabled = false) => ({
     formatDisabled: disabled,
     formatting: false,
@@ -13,7 +17,9 @@ window.workflowJavascriptFormatting = (disabled = false) => ({
             const applied = await formatEditor(editor, () => this.editor === editor);
             if (!applied && this.editor === editor) this.formatError = 'Код изменился. Нажмите «Форматировать» ещё раз.';
         } catch (error) {
-            if (this.editor === editor) this.formatError = 'Код не изменён. ' + (error instanceof SyntaxError ? 'Проверьте синтаксис: ' + error.message : 'Не удалось загрузить форматирование. Попробуйте ещё раз.');
+            if (this.editor === editor) this.formatError = error instanceof SyntaxError
+                ? 'Код не изменён. Проверьте синтаксис JavaScript.'
+                : 'Код не изменён. Не удалось загрузить форматирование. Попробуйте ещё раз.';
         } finally {
             this.formatting = false;
         }
@@ -1149,7 +1155,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         if (!draft || this.draggingNodeId || this.pasting || this.areaDrag || this.routeDrag || this.connecting || !draft.undoStack.length) return;
         event.preventDefault();
         try { draft.undo(); }
-        catch (error) { this.connectionError = error.message || 'Не удалось отменить действие.'; }
+        catch (error) { this.connectionError = workflowErrorMessage(error, 'Не удалось отменить действие.'); }
     },
 
     clipboardNotice(title, failure = false) {
@@ -1182,7 +1188,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             event.clipboardData.setData('text/plain', text);
             event.preventDefault();
             this.clipboardNotice(this.selectedNodeIds.length === 1 ? 'Нода скопирована' : 'Ноды скопированы');
-        } catch (error) { this.clipboardNotice(error.message || 'Не удалось скопировать ноды.', true); }
+        } catch (error) { this.clipboardNotice(workflowErrorMessage(error, 'Не удалось скопировать ноды.'), true); }
     },
 
     async pasteCanvasClipboard(event) {
@@ -1201,7 +1207,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             this.centerCopiedNodes(map, clipboard.positions);
         } catch (error) {
             event.preventDefault();
-            this.clipboardNotice(error.message || 'Не удалось вставить ноды.', true);
+            this.clipboardNotice(workflowErrorMessage(error, 'Не удалось вставить ноды.'), true);
         } finally {
             this.pasting = false;
         }
