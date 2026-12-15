@@ -10,6 +10,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
@@ -98,6 +99,41 @@ class BranchFormTest extends TestCase
         }
 
         $this->assertCount(2, $form->getComponents());
+        $leftColumn = $form->getComponents()[0]->getChildSchema();
+        [, $commonSettings, $branches, $mapping] = $leftColumn->getComponents();
+        $this->assertInstanceOf(Section::class, $commonSettings);
+        $this->assertTrue($commonSettings->isCollapsible());
+        $this->assertFalse($commonSettings->isCollapsed());
+        $this->assertSame($repeater, $branches);
+        $this->assertTrue($repeater->isCollapsible());
+        $this->assertTrue($repeater->isCollapsed($overrides));
+        $this->assertInstanceOf(Section::class, $mapping);
+        $this->assertSame($form->getComponentByStatePath('fields_lead'), $mapping->getChildSchema()->getComponentByStatePath('fields_lead'));
+        $this->assertSame($form->getComponentByStatePath('fields_contact'), $mapping->getChildSchema()->getComponentByStatePath('fields_contact'));
+    }
+
+    public function test_adding_branches_creates_separate_cards_below_common_settings(): void
+    {
+        $add = TestAction::make('add')->schemaComponent('branch_settings', 'form');
+        $page = Livewire::test(SqnsSidebarFixture::class)
+            ->assertSeeInOrder(['Общие настройки', 'Филиалы', 'Добавить филиал', 'Настройка полей amoCRM'])
+            ->set('data.status_id_wait', '100.204')
+            ->callAction($add);
+
+        $firstBranch = array_key_first($page->get('data.branch_settings'));
+        $this->assertNotNull($firstBranch);
+        $branchHtml = $page->effects['partials']['schema-component::form.branch_settings'] ?? $page->html();
+        $this->assertStringContainsString('Новый филиал', $branchHtml);
+        $this->assertStringContainsString('\u0022isCollapsed\u0022:false', $branchHtml);
+
+        $page->set('data.branch_settings.'.$firstBranch.'.status_id_wait', '100.207')
+            ->callAction($add)
+            ->assertSet('data.status_id_wait', '100.204')
+            ->assertSet('data.branch_settings.'.$firstBranch.'.status_id_wait', '100.207');
+
+        $branches = $page->get('data.branch_settings');
+        $this->assertCount(2, $branches);
+        $this->assertNull($branches[array_key_last($branches)]['status_id_wait']);
     }
 
     public function test_sidebar_opens_tariffs_and_instructions_and_dispatches_visits_for_its_record(): void

@@ -15,7 +15,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
-use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -30,72 +30,73 @@ class SqnsForm
     {
         return $schema
             ->components([
-                Section::make('')
-                    ->hiddenLabel()
-                    ->extraAttributes(['class' => 'self-start h-fit'])
-                    ->schema([
-                        Fieldset::make('Подключение SQNS')
-                            ->schema([
-                                TextInput::make('email')
-                                    ->label('Email')
-                                    ->email()
-                                    ->required(),
+                Group::make([
+                    Section::make('Подключение SQNS')
+                        ->collapsible()
+                        ->columns(2)
+                        ->schema([
+                            TextInput::make('email')
+                                ->label('Email')
+                                ->email()
+                                ->required(),
 
-                                TextInput::make('password')
-                                    ->label('Пароль')
-                                    ->password()
-                                    ->revealable()
-                                    ->dehydrated(fn (?string $state): bool => filled($state))
-                                    ->required(fn (?Setting $record): bool => blank($record?->password)),
-                            ]),
+                            TextInput::make('password')
+                                ->label('Пароль')
+                                ->password()
+                                ->revealable()
+                                ->dehydrated(fn (?string $state): bool => filled($state))
+                                ->required(fn (?Setting $record): bool => blank($record?->password)),
+                        ]),
 
-                        Fieldset::make('Настройки')
-                            ->schema([
-                                ...self::routingFields(),
-                                self::branchSettings(),
-                            ]),
+                    Section::make('Общие настройки')
+                        ->key('common_settings')
+                        ->collapsible()
+                        ->columns(2)
+                        ->schema(self::routingFields()),
 
-                        Section::make('Соотношение полей amoCRM')
-                            ->description('Сопоставление полей контакта и сделки общее для всех филиалов.')
-                            ->compact()
-                            ->collapsible()
-                            ->collapsed()
-                            ->schema([
-                                Tabs::make('Маппинг полей')
-                                    ->contained(false)
-                                    ->persistTabInQueryString('sqns-fields-tab')
-                                    ->tabs([
-                                        Tab::make('Сделка')
-                                            ->icon('heroicon-o-briefcase')
-                                            ->schema([
-                                                Repeater::make('fields_lead')
-                                                    ->hiddenLabel()
-                                                    ->schema(self::mappingFields(
-                                                        fn ($record = null): array => self::fieldOptions($record, 'leads'),
-                                                    ))
-                                                    ->columns(2)
-                                                    ->defaultItems(0)
-                                                    ->reorderable(false)
-                                                    ->addActionLabel('+ Добавить поле сделки'),
-                                            ]),
+                    self::branchSettings(),
 
-                                        Tab::make('Контакт')
-                                            ->icon('heroicon-o-user')
-                                            ->schema([
-                                                Repeater::make('fields_contact')
-                                                    ->hiddenLabel()
-                                                    ->schema(self::mappingFields(
-                                                        fn ($record = null): array => self::fieldOptions($record, 'contacts'),
-                                                    ))
-                                                    ->columns(2)
-                                                    ->defaultItems(0)
-                                                    ->reorderable(false)
-                                                    ->addActionLabel('+ Добавить поле контакта'),
-                                            ]),
-                                    ]),
-                            ]),
-                    ])
-                    ->columnSpan(2),
+                    Section::make('Настройка полей amoCRM')
+                        ->key('field_mapping')
+                        ->description('Сопоставление полей контакта и сделки общее для всех филиалов.')
+                        ->compact()
+                        ->collapsible()
+                        ->collapsed()
+                        ->schema([
+                            Tabs::make('Маппинг полей')
+                                ->contained(false)
+                                ->persistTabInQueryString('sqns-fields-tab')
+                                ->tabs([
+                                    Tab::make('Сделка')
+                                        ->icon('heroicon-o-briefcase')
+                                        ->schema([
+                                            Repeater::make('fields_lead')
+                                                ->hiddenLabel()
+                                                ->schema(self::mappingFields(
+                                                    fn ($record = null): array => self::fieldOptions($record, 'leads'),
+                                                ))
+                                                ->columns(2)
+                                                ->defaultItems(0)
+                                                ->reorderable(false)
+                                                ->addActionLabel('+ Добавить поле сделки'),
+                                        ]),
+
+                                    Tab::make('Контакт')
+                                        ->icon('heroicon-o-user')
+                                        ->schema([
+                                            Repeater::make('fields_contact')
+                                                ->hiddenLabel()
+                                                ->schema(self::mappingFields(
+                                                    fn ($record = null): array => self::fieldOptions($record, 'contacts'),
+                                                ))
+                                                ->columns(2)
+                                                ->defaultItems(0)
+                                                ->reorderable(false)
+                                                ->addActionLabel('+ Добавить поле контакта'),
+                                        ]),
+                                ]),
+                        ]),
+                ])->columnSpan(2),
 
                 Section::make()
                     ->compact()
@@ -165,7 +166,7 @@ class SqnsForm
     private static function branchSettings(): Repeater
     {
         return Repeater::make('branch_settings')
-            ->label('Настройки по филиалам')
+            ->label('Филиалы')
             ->helperText('Без отдельных настроек филиал использует общие. В списке отображаются организации, которые SQNS уже передала в Clever.')
             ->schema([
                 Select::make('organization_id')
@@ -183,7 +184,7 @@ class SqnsForm
             ->columns(2)
             ->defaultItems(0)
             ->reorderable(false)
-            ->collapsible()
+            ->collapsed()
             ->addActionLabel('+ Добавить филиал')
             ->itemLabel(fn (array $state, ?Setting $record): ?string => self::organizationOptions($record)[$state['organization_id'] ?? ''] ?? 'Новый филиал')
             ->columnSpanFull();
