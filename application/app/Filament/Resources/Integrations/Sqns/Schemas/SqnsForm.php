@@ -47,7 +47,7 @@ class SqnsForm
                                 ->required(fn (?Setting $record): bool => blank($record?->password)),
                         ]),
 
-                    Section::make('Общие настройки')
+                    Section::make()
                         ->key('common_settings')
                         ->collapsible()
                         ->columns(2)
