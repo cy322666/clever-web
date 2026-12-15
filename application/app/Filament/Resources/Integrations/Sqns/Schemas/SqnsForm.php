@@ -106,6 +106,7 @@ class SqnsForm
                                 ->label('Инструкция')
                                 ->icon('heroicon-o-book-open')
                                 ->color('gray')
+                                ->disabled()
                                 ->modalHeading('Как настроить SQNS')
                                 ->modalContent(fn () => view('filament.integrations.sqns.instructions'))
                                 ->modalSubmitAction(false)

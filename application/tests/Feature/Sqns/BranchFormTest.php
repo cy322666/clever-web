@@ -136,7 +136,7 @@ class BranchFormTest extends TestCase
         $this->assertNull($branches[array_key_last($branches)]['status_id_wait']);
     }
 
-    public function test_sidebar_opens_tariffs_and_instructions_and_dispatches_visits_for_its_record(): void
+    public function test_sidebar_keeps_instructions_disabled_and_supports_tariffs_and_visit_sync(): void
     {
         Queue::fake();
         $page = Livewire::test(SqnsSidebarFixture::class);
@@ -160,12 +160,11 @@ class BranchFormTest extends TestCase
         $this->assertSame(4, substr_count($tariffs, 'class="sqns-pricing__plan"'));
         $this->assertSame([], $page->instance()->getMountedAction()->getVisibleModalFooterActions());
 
-        $page->unmountAction()->mountAction($instruction)->assertActionMounted($instruction);
-        $guide = $page->effects['partials']['action-modals'] ?? $page->html();
-        $this->assertStringContainsString('Как настроить SQNS', $guide);
-        $this->assertStringContainsString('Для ручной загрузки нажмите', $guide);
-
         $page->unmountAction()
+            ->assertActionVisible($instruction)
+            ->assertActionDisabled($instruction)
+            ->mountAction($instruction)
+            ->assertActionNotMounted($instruction)
             ->set('connected', true)
             ->callAction($sync, ['date_from' => '2026-12-01', 'date_till' => '2026-12-12'])
             ->assertHasNoActionErrors();
