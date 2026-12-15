@@ -110,11 +110,14 @@ class AdmissionData
         }
     }
 
+    public function client(): ClientData
+    {
+        return new ClientData($this->clientId(), (array) data_get($this->admission, 'client', []));
+    }
+
     public function clientName(): string
     {
-        $name = $this->personName((array) data_get($this->admission, 'client', []));
-
-        return $name !== '' ? $name : 'Клиент Ветменеджера #'.($this->clientId() ?: 'unknown');
+        return $this->client()->name();
     }
 
     public function patientName(): string
@@ -126,37 +129,20 @@ class AdmissionData
 
     public function doctorName(): string
     {
-        $name = $this->personName((array) data_get($this->admission, 'doctor_data', []));
+        $name = ClientData::personName((array) data_get($this->admission, 'doctor_data', []));
 
         return $name !== '' ? $name : trim((string) data_get($this->admission, 'doctor_data.nickname', ''));
     }
 
-    /**
-     * @return array<int, string>
-     */
+    /** @return array<int, string> */
     public function phones(): array
     {
-        $client = (array) data_get($this->admission, 'client', []);
-        $prefix = preg_replace('/\D+/', '', (string) ($client['phone_prefix'] ?? '')) ?: '';
-        $result = [];
-
-        foreach (['cell_phone', 'home_phone', 'work_phone'] as $key) {
-            $phone = self::formatPhone((string) ($client[$key] ?? ''), $prefix);
-            $compare = self::comparablePhone($phone);
-
-            if ($phone && $compare && ! array_key_exists($compare, $result)) {
-                $result[$compare] = $phone;
-            }
-        }
-
-        return array_values($result);
+        return $this->client()->phones();
     }
 
     public function email(): ?string
     {
-        $email = mb_strtolower(trim((string) data_get($this->admission, 'client.email', '')));
-
-        return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
+        return $this->client()->email();
     }
 
     public function leadName(): string
@@ -175,47 +161,6 @@ class AdmissionData
 
     public static function comparablePhone(?string $phone): ?string
     {
-        $digits = preg_replace('/\D+/', '', (string) $phone);
-
-        if (! is_string($digits) || strlen($digits) < 10) {
-            return null;
-        }
-
-        return substr($digits, -10);
-    }
-
-    private static function formatPhone(string $phone, string $prefix): ?string
-    {
-        $phone = trim($phone);
-        $digits = preg_replace('/\D+/', '', $phone);
-
-        if (! is_string($digits) || strlen($digits) < 7) {
-            return null;
-        }
-
-        if (str_starts_with($phone, '+')) {
-            return '+'.$digits;
-        }
-
-        if ($prefix === '7' && strlen($digits) === 11 && str_starts_with($digits, '8')) {
-            return '+7'.substr($digits, 1);
-        }
-
-        if ($prefix !== '' && strlen($digits) <= 10 && ! str_starts_with($digits, $prefix)) {
-            $digits = $prefix.$digits;
-        }
-
-        return '+'.$digits;
-    }
-
-    /**
-     * @param  array<string, mixed>  $person
-     */
-    private function personName(array $person): string
-    {
-        return collect(['last_name', 'first_name', 'middle_name'])
-            ->map(fn (string $key): string => trim((string) ($person[$key] ?? '')))
-            ->filter()
-            ->implode(' ');
+        return ClientData::comparablePhone($phone);
     }
 }

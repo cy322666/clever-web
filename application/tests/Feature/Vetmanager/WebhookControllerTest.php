@@ -4,11 +4,13 @@ namespace Tests\Feature\Vetmanager;
 
 use App\Filament\Resources\Integrations\Vetmanager\Pages\EditVetmanager;
 use App\Http\Controllers\Api\VetmanagerController;
+use App\Jobs\Vetmanager\SyncInvoice;
 use App\Jobs\Vetmanager\SyncVisit;
 use App\Models\Core\Account;
 use App\Models\Integrations\Vetmanager\Setting;
 use App\Models\Integrations\Vetmanager\Visit;
 use App\Models\User;
+use App\Services\Vetmanager\VetmanagerWebhookManager;
 use App\Services\Vetmanager\WebhookPayloadNormalizer;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -48,6 +50,7 @@ class WebhookControllerTest extends TestCase
 
         $migration = require database_path('migrations/2026_09_07_120000_create_vetmanager_integration_tables.php');
         $migration->up();
+        (require database_path('migrations/2026_12_15_120000_add_vetmanager_invoice_sync.php'))->up();
     }
 
     public function test_supported_events_are_idempotent_and_do_not_store_the_secret(): void
@@ -87,6 +90,60 @@ class WebhookControllerTest extends TestCase
         $this->assertSame(403, $response->getStatusCode());
         $this->assertSame(0, Visit::query()->count());
         Bus::assertNothingDispatched();
+    }
+
+    public function test_invoice_mode_dispatches_invoice_events_and_ignores_admissions(): void
+    {
+        Bus::fake();
+        $user = $this->user();
+        $setting = $this->setting($user, $this->account(active: true));
+        $setting->update([
+            'sync_source' => Setting::SOURCE_INVOICES,
+            'webhook_id' => '230',
+            'webhook_sync_source' => Setting::SOURCE_INVOICES,
+        ]);
+
+        $ignored = $this->send($user, $setting, 'admissionAccepted', '1200.00');
+        $invoice = $this->send($user, $setting, 'invoiceRun', '1200.00');
+
+        $this->assertSame(202, $ignored->getStatusCode());
+        $this->assertSame(202, $invoice->getStatusCode());
+        $this->assertSame(0, Visit::query()->count());
+        Bus::assertNotDispatched(SyncVisit::class);
+        Bus::assertDispatched(SyncInvoice::class, fn (SyncInvoice $job): bool => $job->invoiceId === '123'
+            && $job->settingId === $setting->id && $job->accountId === (int) $setting->account_id);
+    }
+
+    public function test_reconnection_switches_an_existing_webhook_to_invoice_events(): void
+    {
+        URL::forceRootUrl('https://app.clevercrm.pro');
+        URL::forceScheme('https');
+        $setting = $this->setting($this->user(), $this->account(active: true));
+        $setting->update(['sync_source' => Setting::SOURCE_INVOICES, 'webhook_id' => '230']);
+        $this->assertSame(Setting::SOURCE_ADMISSIONS, $setting->activeSyncSource());
+        $this->assertTrue($setting->webhookNeedsConnection());
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://clinic.vetmanager.ru/rest/api/webHook' => Http::response([
+                'success' => true, 'data' => ['webHook' => [['id' => '230', 'value' => $setting->webhookUrl()]]],
+            ]),
+            'https://clinic.vetmanager.ru/rest/api/webHook/230' => Http::response([
+                'success' => true, 'data' => ['webHook' => [['id' => '230']]],
+            ]),
+        ]);
+
+        app(VetmanagerWebhookManager::class)->synchronize($setting);
+
+        $this->assertSame(Setting::SOURCE_INVOICES, $setting->refresh()->activeSyncSource());
+        $this->assertFalse($setting->webhookNeedsConnection());
+        Http::assertSent(function (ClientRequest $request) use ($setting): bool {
+            $payload = json_decode($request->body(), true);
+
+            return $request->method() === 'PUT'
+                && ($payload['value'] ?? null) === $setting->webhookUrl()
+                && ($payload['dop_param3'] ?? null) === implode(',', Setting::INVOICE_EVENTS);
+        });
     }
 
     public function test_rejects_a_setting_bound_to_an_inactive_amo_account(): void

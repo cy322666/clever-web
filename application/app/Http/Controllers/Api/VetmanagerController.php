@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\Vetmanager\SyncInvoice;
 use App\Jobs\Vetmanager\SyncVisit;
+use App\Models\Integrations\Vetmanager\Setting;
 use App\Models\Integrations\Vetmanager\Visit;
 use App\Models\User;
 use App\Services\Vetmanager\WebhookPayloadNormalizer;
@@ -36,6 +38,31 @@ class VetmanagerController extends Controller
 
         if ($receivedSecret === '' || ! hash_equals((string) $setting->webhook_secret, $receivedSecret)) {
             return response()->json(['ok' => false, 'message' => 'Неверный секрет вебхука.'], 403);
+        }
+
+        if ($setting->activeSyncSource() === Setting::SOURCE_INVOICES) {
+            if (! in_array($event['event_name'], Setting::INVOICE_EVENTS, true)) {
+                return response()->json(['ok' => true, 'message' => 'Событие пропущено.'], 202);
+            }
+
+            if (preg_match('/^[1-9]\d*$/D', $event['invoice_id']) !== 1) {
+                return response()->json(['ok' => false, 'message' => 'Укажите ID счёта.'], 422);
+            }
+
+            if (! $setting->account()->first()?->active) {
+                return response()->json(['ok' => false, 'message' => 'Подключите аккаунт amoCRM.'], 422);
+            }
+
+            SyncInvoice::dispatch(
+                $setting->id,
+                (int) $setting->account_id,
+                $event['invoice_id'],
+                $event['event_name'],
+                $this->stringOrNull($event['data']['client_id'] ?? null),
+                $this->stringOrNull($event['data']['invoice_date'] ?? null),
+            );
+
+            return response()->json(['ok' => true], 202);
         }
 
         if (! $normalizer->isSupported($event['event_name'])) {
@@ -91,7 +118,7 @@ class VetmanagerController extends Controller
 
     private function stringOrNull(mixed $value): ?string
     {
-        $value = trim((string) $value);
+        $value = is_scalar($value) ? trim((string) $value) : '';
 
         return $value !== '' ? $value : null;
     }

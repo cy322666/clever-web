@@ -66,6 +66,18 @@ class VetmanagerForm
 
                         Fieldset::make('Настройки')
                             ->schema([
+                                Select::make('sync_source')
+                                    ->label('Создавать сделки по')
+                                    ->options([
+                                        Setting::SOURCE_ADMISSIONS => 'Приёмам',
+                                        Setting::SOURCE_INVOICES => 'Счетам владельца за день',
+                                    ])
+                                    ->default(Setting::SOURCE_ADMISSIONS)
+                                    ->required()
+                                    ->live()
+                                    ->helperText('После смены режима сохраните настройки и переподключите Ветменеджер.')
+                                    ->columnSpanFull(),
+
                                 Select::make('pipelines')
                                     ->label('Воронки Ветменеджера')
                                     ->options(fn ($record = null): array => self::pipelineOptions($record))
@@ -82,16 +94,20 @@ class VetmanagerForm
                                     ->label('Клиент записан')
                                     ->options(fn ($record = null): array => self::statusOptions($record))
                                     ->searchable()
+                                    ->visible(fn (Get $get): bool => $get('sync_source') !== Setting::SOURCE_INVOICES)
                                     ->required(),
 
                                 Select::make('status_id_confirm')
                                     ->label('Клиент подтвердил')
                                     ->options(fn ($record = null): array => self::statusOptions($record))
                                     ->searchable()
+                                    ->visible(fn (Get $get): bool => $get('sync_source') !== Setting::SOURCE_INVOICES)
                                     ->required(),
 
                                 Select::make('status_id_came')
-                                    ->label('Клиент пришел')
+                                    ->label(fn (Get $get): string => $get('sync_source') === Setting::SOURCE_INVOICES
+                                        ? 'Этап новой сделки по счетам'
+                                        : 'Клиент пришел')
                                     ->options(fn ($record = null): array => self::statusOptions($record))
                                     ->searchable()
                                     ->required(),
@@ -100,16 +116,19 @@ class VetmanagerForm
                                     ->label('Клиент отменил')
                                     ->options(fn ($record = null): array => self::statusOptions($record))
                                     ->searchable()
+                                    ->visible(fn (Get $get): bool => $get('sync_source') !== Setting::SOURCE_INVOICES)
                                     ->required(),
 
                                 Select::make('status_id_delete')
                                     ->label('Запись удалена')
                                     ->options(fn ($record = null): array => self::statusOptions($record))
                                     ->searchable()
+                                    ->visible(fn (Get $get): bool => $get('sync_source') !== Setting::SOURCE_INVOICES)
                                     ->required(),
 
                                 Toggle::make('sync_price')
                                     ->label('Записывать сумму приема в бюджет сделки')
+                                    ->visible(fn (Get $get): bool => $get('sync_source') !== Setting::SOURCE_INVOICES)
                                     ->default(true)
                                     ->columnSpanFull(),
                             ]),
@@ -126,6 +145,7 @@ class VetmanagerForm
                                     ->tabs([
                                         Tab::make('Сделка')
                                             ->icon('heroicon-o-briefcase')
+                                            ->visible(fn (Get $get): bool => $get('sync_source') !== Setting::SOURCE_INVOICES)
                                             ->schema([
                                                 Repeater::make('fields_lead')
                                                     ->hiddenLabel()

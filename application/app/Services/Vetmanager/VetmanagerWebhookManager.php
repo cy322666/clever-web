@@ -40,7 +40,7 @@ class VetmanagerWebhookManager
         }
 
         if (! $setting->isReadyToSync()) {
-            throw new RuntimeException('Настройте все этапы amoCRM для событий Ветменеджера.');
+            throw new RuntimeException('Настройте этапы amoCRM для выбранного режима Ветменеджера.');
         }
 
         $url = $setting->webhookUrl();
@@ -62,12 +62,13 @@ class VetmanagerWebhookManager
 
         $timezone = blank($setting->webhook_id) ? $client->clinicTimezone() : null;
 
+        $byInvoice = $setting->syncSource() === Setting::SOURCE_INVOICES;
         $payload = [
-            'title' => 'CleverCRM: посещения в amoCRM',
+            'title' => $byInvoice ? 'CleverCRM: счета в amoCRM' : 'CleverCRM: посещения в amoCRM',
             'value' => $url,
             'dop_param1' => (string) $setting->webhook_secret,
             'dop_param2' => '',
-            'dop_param3' => implode(',', Setting::WEBHOOK_EVENTS),
+            'dop_param3' => implode(',', $byInvoice ? Setting::INVOICE_EVENTS : Setting::WEBHOOK_EVENTS),
             'is_active' => 1,
         ];
 
@@ -78,6 +79,7 @@ class VetmanagerWebhookManager
         $setting->forceFill([
             'webhook_id' => (string) $webhook['id'],
             'webhook_synced_at' => now(),
+            'webhook_sync_source' => $setting->syncSource(),
             'timezone' => $timezone ?? $setting->timezone,
         ])->save();
 

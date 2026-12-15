@@ -14,6 +14,10 @@ class Setting extends Model
 {
     use SettingRelation;
 
+    public const SOURCE_ADMISSIONS = 'admissions';
+
+    public const SOURCE_INVOICES = 'invoices';
+
     private const STATUS_MAPPING_FIELDS = [
         'wait' => 'status_id_wait',
         'confirm' => 'status_id_confirm',
@@ -74,6 +78,14 @@ class Setting extends Model
         'admissionInvoicesSumChanged',
     ];
 
+    public const INVOICE_EVENTS = [
+        'invoiceAdd',
+        'invoiceEdit',
+        'invoiceRun',
+        'invoiceRollback',
+        'invoiceDelete',
+    ];
+
     public static string $resource = VetmanagerResource::class;
 
     public static array $cost = [
@@ -92,6 +104,8 @@ class Setting extends Model
         'webhook_secret',
         'webhook_id',
         'webhook_synced_at',
+        'sync_source',
+        'webhook_sync_source',
         'pipelines',
         'target_status',
         'status_id_cancel',
@@ -182,6 +196,12 @@ class Setting extends Model
 
     public function isReadyToSync(): bool
     {
+        if ($this->syncSource() === self::SOURCE_INVOICES) {
+            $target = $this->statusIdsFor('came');
+
+            return $target !== null && in_array($target['pipeline_id'], $this->pipelineIds(), true);
+        }
+
         foreach (array_keys(self::STATUS_MAPPING_FIELDS) as $stage) {
             if (! $this->statusIdsFor($stage)) {
                 return false;
@@ -189,6 +209,23 @@ class Setting extends Model
         }
 
         return true;
+    }
+
+    public function syncSource(): string
+    {
+        return $this->sync_source === self::SOURCE_INVOICES ? self::SOURCE_INVOICES : self::SOURCE_ADMISSIONS;
+    }
+
+    public function activeSyncSource(): string
+    {
+        return filled($this->webhook_id)
+            ? ($this->webhook_sync_source ?? self::SOURCE_ADMISSIONS)
+            : $this->syncSource();
+    }
+
+    public function webhookNeedsConnection(): bool
+    {
+        return blank($this->webhook_id) || $this->activeSyncSource() !== $this->syncSource();
     }
 
     /**

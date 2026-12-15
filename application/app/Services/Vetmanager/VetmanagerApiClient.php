@@ -4,6 +4,7 @@ namespace App\Services\Vetmanager;
 
 use App\Support\ErrorMessage;
 use App\Models\Integrations\Vetmanager\Setting;
+use Carbon\CarbonImmutable;
 use DateTimeZone;
 use Exception;
 use Illuminate\Http\Client\ConnectionException;
@@ -54,6 +55,95 @@ class VetmanagerApiClient
     public function ping(): void
     {
         $this->request('GET', '/rest/api/Admission', query: ['limit' => 1, 'offset' => 0]);
+    }
+
+    /** @return array<string, mixed>|null */
+    public function invoice(string $id): ?array
+    {
+        if (preg_match('/^[1-9]\d*$/D', $id) !== 1) {
+            throw new RuntimeException('Некорректный ID счета Ветменеджера.');
+        }
+
+        try {
+            $response = $this->request('GET', '/rest/api/Invoice/'.$id);
+        } catch (RuntimeException $exception) {
+            if ($exception->getCode() === 404) {
+                return null;
+            }
+
+            throw $exception;
+        }
+
+        $invoice = $this->modelItems($response, ['invoice'])[0] ?? null;
+        if ($invoice === null && (string) data_get($response, 'data.totalCount') === '0') {
+            return null;
+        }
+
+        if ((string) ($invoice['id'] ?? '') !== $id) {
+            throw new RuntimeException('Ветменеджер вернул другой счет.');
+        }
+
+        return $invoice;
+    }
+
+    /** @return array<string, mixed> */
+    public function client(string $id): array
+    {
+        $client = $this->modelItems($this->request('GET', '/rest/api/Client/'.rawurlencode($id)), ['client'])[0] ?? [];
+        if ((string) ($client['id'] ?? '') !== $id) {
+            throw new RuntimeException('Ветменеджер вернул другого клиента.');
+        }
+
+        return $client;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function invoicesForDay(string $clientId, CarbonImmutable $day): array
+    {
+        $from = $day->startOfDay()->toDateTimeString();
+        $until = $day->addDay()->startOfDay()->toDateTimeString();
+        $filter = json_encode([
+            ['property' => 'client_id', 'operator' => '=', 'value' => $clientId],
+            ['property' => 'invoice_date', 'operator' => '>=', 'value' => $from],
+            ['property' => 'invoice_date', 'operator' => '<', 'value' => $until],
+        ], JSON_THROW_ON_ERROR);
+        $invoices = [];
+        $total = null;
+
+        do {
+            $response = $this->request('GET', '/rest/api/Invoice', query: [
+                'filter' => $filter,
+                'limit' => 100,
+                'offset' => count($invoices),
+                'sort' => '[{"property":"id","direction":"ASC"}]',
+            ]);
+            $count = data_get($response, 'data.totalCount');
+            $items = data_get($response, 'data.invoice');
+
+            if (! is_numeric($count) || (int) $count < 0 || ! is_array($items)
+                || ($total !== null && $total !== (int) $count)
+                || ($items === [] && count($invoices) < (int) $count)) {
+                throw new RuntimeException('Ветменеджер вернул неполный список счетов за день.');
+            }
+
+            $total = (int) $count;
+            foreach ($items as $invoice) {
+                $id = (string) ($invoice['id'] ?? '');
+                $date = (string) ($invoice['invoice_date'] ?? '');
+                if ($id === '' || isset($invoices[$id]) || (string) ($invoice['client_id'] ?? '') !== $clientId
+                    || $date < $from || $date >= $until) {
+                    throw new RuntimeException('Список счетов Ветменеджера не соответствует клиенту и дате.');
+                }
+
+                $invoices[$id] = $invoice;
+            }
+        } while (count($invoices) < $total);
+
+        if (count($invoices) !== $total) {
+            throw new RuntimeException('Не совпало количество счетов Ветменеджера за день.');
+        }
+
+        return array_values($invoices);
     }
 
     public function clinicTimezone(): ?string

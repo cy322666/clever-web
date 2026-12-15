@@ -11,6 +11,7 @@ class WebhookPayloadNormalizer
      * @return array{
      *     event_name: string,
      *     admission_id: string,
+     *     invoice_id: string,
      *     data: array<string, mixed>,
      *     params: array<string, mixed>,
      *     event_payload: array<string, mixed>
@@ -28,6 +29,7 @@ class WebhookPayloadNormalizer
         return [
             'event_name' => $eventName,
             'admission_id' => $admissionId,
+            'invoice_id' => trim((string) ($data['id'] ?? $data['invoice_id'] ?? $body['invoice_id'] ?? '')),
             'data' => $data,
             'params' => $params,
             'event_payload' => $this->sanitize($body),

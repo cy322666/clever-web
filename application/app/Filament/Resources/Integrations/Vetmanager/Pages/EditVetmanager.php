@@ -43,16 +43,16 @@ class EditVetmanager extends EditRecord
     protected function vetmanagerConnectionAction(): Action
     {
         return Action::make('install_webhook')
-            ->label(fn (): string => filled($this->record->webhook_id)
-                ? 'Проверить Ветменеджер'
-                : 'Подключить Ветменеджер')
-            ->icon(fn (): string => filled($this->record->webhook_id)
-                ? 'heroicon-o-signal'
-                : 'heroicon-o-link')
+            ->label(fn (): string => match (true) {
+                blank($this->record->webhook_id) => 'Подключить Ветменеджер',
+                $this->record->webhookNeedsConnection() => 'Переподключить Ветменеджер',
+                default => 'Проверить Ветменеджер',
+            })
+            ->icon(fn (): string => $this->record->webhookNeedsConnection() ? 'heroicon-o-link' : 'heroicon-o-signal')
             ->action(function (): void {
                 $this->record->refresh();
 
-                if (filled($this->record->webhook_id)) {
+                if (! $this->record->webhookNeedsConnection()) {
                     $this->checkConnection();
 
                     return;
@@ -65,6 +65,7 @@ class EditVetmanager extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $data['api_key'] = null;
+        $data['sync_source'] ??= Setting::SOURCE_ADMISSIONS;
         unset($data['timezone']);
         $data['fields_contact'] = Setting::fieldMappingRows($data, 'contacts');
         $data['fields_lead'] = Setting::fieldMappingRows($data, 'leads');
@@ -77,7 +78,9 @@ class EditVetmanager extends EditRecord
         $data = array_merge(
             $data,
             Setting::fieldMappingAttributes($data['fields_contact'] ?? [], 'contacts'),
-            Setting::fieldMappingAttributes($data['fields_lead'] ?? [], 'leads'),
+            ($data['sync_source'] ?? null) === Setting::SOURCE_INVOICES
+                ? []
+                : Setting::fieldMappingAttributes($data['fields_lead'] ?? [], 'leads'),
         );
 
         unset(
@@ -122,7 +125,9 @@ class EditVetmanager extends EditRecord
 
             Notification::make()
                 ->title('Вебхук Ветменеджера подключен')
-                ->body('Будут обрабатываться создание, изменение, статусы и удаление приемов.')
+                ->body($this->record->activeSyncSource() === Setting::SOURCE_INVOICES
+                    ? 'Проведённые счета владельца за день объединяются в одной сделке.'
+                    : 'Будут обрабатываться создание, изменение, статусы и удаление приемов.')
                 ->success()
                 ->send();
         } catch (Throwable $exception) {

@@ -3,6 +3,7 @@
 namespace App\Jobs\Vetmanager;
 
 use App\Jobs\Concerns\BuildsHorizonTags;
+use App\Models\Integrations\Vetmanager\Setting;
 use App\Models\Integrations\Vetmanager\Visit;
 use App\Services\Vetmanager\VisitSynchronizer;
 use Illuminate\Bus\Queueable;
@@ -56,7 +57,7 @@ class SyncVisit implements ShouldQueueAfterCommit
     {
         $visit = Visit::query()->find($this->visitId);
 
-        if (! $visit) {
+        if (! $visit || $visit->setting?->activeSyncSource() === Setting::SOURCE_INVOICES) {
             return;
         }
 
