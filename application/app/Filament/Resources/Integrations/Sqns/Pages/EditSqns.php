@@ -7,6 +7,7 @@ use App\Filament\Resources\Integrations\Sqns\SqnsResource;
 use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
 use App\Jobs\Sqns\SyncVisits;
+use App\Models\Integrations\Sqns\Setting;
 use App\Services\Sqns\WebhookLifecycle;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -100,12 +101,19 @@ class EditSqns extends EditRecord
         unset($data['token'], $data['webhook_secret'], $data['webhook_key']);
         $data['password'] = null;
 
+        $data['branch_settings'] = array_map(static function (array $branch): array {
+            $branch['pipelines'] = Setting::branchPipelineIds($branch);
+            unset($branch['pipeline_id']);
+
+            return $branch;
+        }, $data['branch_settings'] ?? []);
+
         return $data;
     }
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        unset($data['connection_state'], $data['pricing']);
+        unset($data['connection_state']);
 
         if (blank($data['password'] ?? null)) {
             unset($data['password']);

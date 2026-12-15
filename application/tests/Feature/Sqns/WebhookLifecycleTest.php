@@ -443,12 +443,23 @@ class WebhookLifecycleTest extends TestCase
             'pipelines' => [100],
             'status_id_wait' => '100.204',
             'default_responsible_user_id' => 300,
-            'branch_settings' => [[
-                'organization_id' => '78',
-                'pipeline_id' => 101,
-                'status_id_wait' => '101.205',
-                'default_responsible_user_id' => 301,
-            ]],
+            'branch_settings' => [
+                [
+                    'organization_id' => '78',
+                    'pipeline_id' => 101,
+                    'status_id_wait' => '101.205',
+                    'default_responsible_user_id' => 301,
+                ],
+                [
+                    'organization_id' => 79,
+                    'pipelines' => [102, 103],
+                    'status_id_wait' => '103.206',
+                ],
+                [
+                    'organization_id' => 80,
+                    'status_id_wait' => '100.207',
+                ],
+            ],
         ]);
 
         $lifecycle = app(WebhookLifecycle::class);
@@ -456,7 +467,14 @@ class WebhookLifecycleTest extends TestCase
         $leads = Mockery::mock(AmoLeads::class);
         $sync = new AmoSync($contacts, $leads);
 
-        foreach ([77 => [100, 204, 300, 455], 78 => [101, 205, 301, 456]] as $branchId => [$pipeline, $stage, $staff, $leadId]) {
+        $routing = [
+            77 => [[100], '100', '204', 300, 455],
+            78 => [[101], '101', '205', 301, 456],
+            79 => [[102, 103], '103', '206', 300, 457],
+            80 => [[100], '100', '207', 300, 458],
+        ];
+
+        foreach ($routing as $branchId => [$pipelines, $pipeline, $stage, $staff, $leadId]) {
             (new ProcessWebhook($setting->id, 10, ['visit' => [
                 'id' => 123,
                 'clientData' => ['id' => 55, 'name' => 'Клиент '.$branchId],
@@ -474,11 +492,11 @@ class WebhookLifecycleTest extends TestCase
                 Mockery::any(),
                 $staff,
             )->andReturn($contact);
-            $leads->shouldReceive('openForContact')->once()->with($contact, [$pipeline])->andReturn([]);
+            $leads->shouldReceive('openForContact')->once()->with($contact, $pipelines)->andReturn([]);
             $leads->shouldReceive('create')->once()->with(
                 $contact,
                 Mockery::any(),
-                Mockery::on(fn (object $status): bool => (int) $status->pipeline_id === $pipeline && (int) $status->status_id === $stage),
+                Mockery::on(fn (object $status): bool => $status->pipeline_id === $pipeline && $status->status_id === $stage),
                 Mockery::on(fn (Visit $candidate): bool => $candidate->is($visit)),
                 $staff,
             )->andReturn($lead);
@@ -488,10 +506,10 @@ class WebhookLifecycleTest extends TestCase
             $this->assertSame($leadId, (int) $visit->fresh()->lead_id);
         }
 
-        $this->assertSame([77 => 'Филиал 77', 78 => 'Филиал 78'], $setting->organizationOptions());
-        $this->assertSame(2, $setting->visits()->where('visit_id', 123)->count());
-        $this->assertSame(2, $setting->clients()->where('client_id', 55)->count());
-        Queue::assertPushed(SyncVisitToAmo::class, 2);
+        $this->assertSame([77 => 'Филиал 77', 78 => 'Филиал 78', 79 => 'Филиал 79', 80 => 'Филиал 80'], $setting->organizationOptions());
+        $this->assertSame(4, $setting->visits()->where('visit_id', 123)->count());
+        $this->assertSame(4, $setting->clients()->where('client_id', 55)->count());
+        Queue::assertPushed(SyncVisitToAmo::class, 4);
         Http::assertNothingSent();
     }
 

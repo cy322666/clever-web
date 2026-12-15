@@ -2,6 +2,7 @@
 
 namespace App\Services\Sqns;
 
+use App\Models\Integrations\Sqns\Setting;
 use App\Models\Integrations\Sqns\Visit;
 use App\Services\amoCRM\Client as AmoClient;
 use Illuminate\Support\Facades\Log;
@@ -39,9 +40,8 @@ class AmoSync
             throw new \RuntimeException('Не настроен этап amoCRM для события «'.$visit->eventLabel().'».');
         }
 
-        $pipelines = ! empty($branch['pipeline_id'])
-            ? [(int) $branch['pipeline_id']]
-            : array_values(array_filter(array_map('intval', (array) $setting->pipelines)));
+        $pipelines = Setting::branchPipelineIds($branch)
+            ?: array_values(array_filter(array_map('intval', (array) $setting->pipelines)));
 
         if ($pipelines === []) {
             $pipelines = [(int) $status->pipeline_id];

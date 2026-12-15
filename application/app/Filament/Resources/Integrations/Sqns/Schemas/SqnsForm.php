@@ -6,12 +6,9 @@ use App\Models\amoCRM\Field;
 use App\Models\amoCRM\Staff;
 use App\Models\amoCRM\Status;
 use App\Models\Integrations\Sqns\Setting;
-use App\Support\Integrations\PricingView;
-use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
@@ -47,48 +44,7 @@ class SqnsForm
 
                         Fieldset::make('Настройки')
                             ->schema([
-                                Select::make('pipelines')
-                                    ->label('Воронки SQNS')
-                                    ->options(fn ($record = null): array => self::pipelineOptions($record))
-                                    ->multiple()
-                                    ->searchable()
-                                    ->helperText('Поиск и создание сделок выполняются только в этих воронках.'),
-
-                                Select::make('default_responsible_user_id')
-                                    ->label('Ответственный по умолчанию')
-                                    ->options(fn ($record = null): array => self::staffOptions($record))
-                                    ->searchable(),
-
-                                Select::make('status_id_wait')
-                                    ->label('Клиент записан')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                Select::make('status_id_confirm')
-                                    ->label('Клиент подтвердил')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                Select::make('status_id_came')
-                                    ->label('Клиент пришёл')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                Select::make('status_id_cancel')
-                                    ->label('Клиент отменил')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
-                                Select::make('status_id_delete')
-                                    ->label('Запись удалена')
-                                    ->options(fn ($record = null): array => self::statusOptions($record))
-                                    ->required()
-                                    ->searchable(),
-
+                                ...self::routingFields(),
                                 self::branchSettings(),
                             ]),
 
@@ -132,29 +88,8 @@ class SqnsForm
                                     ]),
                             ]),
                     ])
-                    ->columnSpan(2),
-
-                Section::make()
-                    ->extraAttributes(['class' => 'self-start h-fit'])
-                    ->schema([
-                        Action::make('instruction')
-                            ->label('Видео инструкция')
-                            ->url('')
-                            ->disabled()
-                            ->openUrlInNewTab(),
-
-                        Section::make()
-                            ->schema([
-                                TextEntry::make('pricing')
-                                    ->hiddenLabel()
-                                    ->html()
-                                    ->state(fn ($model) => PricingView::sidebarHtml($model::$cost, showSavings: false)),
-                            ]),
-                    ])
-                    ->compact()
-                    ->columnSpan(1),
-            ])
-            ->columns(3);
+                    ->columnSpanFull(),
+            ]);
     }
 
     private static function branchSettings(): Repeater
@@ -170,52 +105,83 @@ class SqnsForm
                     ->live()
                     ->disableOptionsWhenSelectedInSiblingRepeaterItems()
                     ->distinct()
-                    ->required(),
-
-                Select::make('pipeline_id')
-                    ->label('Воронка филиала')
-                    ->placeholder('Как в общих настройках')
-                    ->options(fn (?Setting $record): array => self::pipelineOptions($record))
-                    ->searchable()
-                    ->live()
-                    ->afterStateUpdated(function (Set $set): void {
-                        foreach (array_keys(Setting::STATUS_MAPPING_FIELDS) as $field) {
-                            $set($field, null);
-                        }
-                    }),
-
-                Select::make('default_responsible_user_id')
-                    ->label('Ответственный')
-                    ->placeholder('Как в общих настройках')
-                    ->options(fn (?Setting $record): array => self::staffOptions($record))
-                    ->searchable()
+                    ->required()
                     ->columnSpanFull(),
 
-                ...self::branchStatusFields(),
+                ...self::routingFields(branch: true),
             ])
             ->columns(2)
             ->defaultItems(0)
             ->reorderable(false)
             ->collapsible()
             ->addActionLabel('+ Добавить филиал')
-            ->itemLabel(fn (array $state, ?Setting $record): ?string => self::organizationOptions($record)[$state['organization_id'] ?? ''] ?? null)
+            ->itemLabel(fn (array $state, ?Setting $record): ?string => self::organizationOptions($record)[$state['organization_id'] ?? ''] ?? 'Новый филиал')
             ->columnSpanFull();
     }
 
-    private static function branchStatusFields(): array
+    private static function routingFields(bool $branch = false): array
     {
-        $fields = [];
+        $pipelines = Select::make('pipelines')
+            ->label('Воронки SQNS')
+            ->options(fn (?Setting $record): array => self::pipelineOptions($record))
+            ->multiple()
+            ->searchable()
+            ->live()
+            ->afterStateUpdated(function (Get $get, Set $set) use ($branch): void {
+                $allowed = self::routingPipelineIds($get, $branch);
+
+                if ($allowed === []) {
+                    return;
+                }
+
+                foreach (array_keys(Setting::STATUS_MAPPING_FIELDS) as $field) {
+                    $mapping = $get($field);
+                    if (filled($mapping) && ! in_array((int) $mapping, $allowed, true)) {
+                        $set($field, null);
+                    }
+                }
+            });
+
+        $responsible = Select::make('default_responsible_user_id')
+            ->label('Ответственный по умолчанию')
+            ->options(fn (?Setting $record): array => self::staffOptions($record))
+            ->searchable();
+
+        if ($branch) {
+            $pipelines->placeholder('Как в общих настройках');
+            $responsible->placeholder('Как в общих настройках');
+        } else {
+            $pipelines->helperText('Поиск и создание сделок выполняются только в этих воронках.');
+        }
+
+        $fields = [$pipelines, $responsible];
 
         foreach (Setting::STATUS_MAPPING_FIELDS as $field => $label) {
             $fields[] = Select::make($field)
                 ->label($label)
-                ->options(fn (Get $get, ?Setting $record): array => self::statusOptions($record, (int) $get('pipeline_id')))
+                ->options(fn (Get $get, ?Setting $record): array => self::statusOptions($record, self::routingPipelineIds($get, $branch)))
                 ->searchable()
-                ->visible(fn (Get $get): bool => filled($get('pipeline_id')))
-                ->required(fn (Get $get): bool => filled($get('pipeline_id')));
+                ->placeholder(fn (Get $get): string => $branch && self::canInheritStatus($get, $field)
+                    ? 'Как в общих настройках'
+                    : 'Выберите этап')
+                ->required(fn (Get $get): bool => ! $branch || ! self::canInheritStatus($get, $field));
         }
 
         return $fields;
+    }
+
+    private static function routingPipelineIds(Get $get, bool $branch): array
+    {
+        $pipelines = $get('pipelines') ?: ($branch ? $get('../../pipelines') : []);
+
+        return array_map('intval', (array) $pipelines);
+    }
+
+    private static function canInheritStatus(Get $get, string $field): bool
+    {
+        $pipelines = array_map('intval', (array) $get('pipelines'));
+
+        return $pipelines === [] || in_array((int) $get('../../'.$field), $pipelines, true);
     }
 
     private static function organizationOptions(?Setting $record): array
@@ -260,7 +226,7 @@ class SqnsForm
             ->toArray() : [];
     }
 
-    private static function statusOptions(mixed $record, int $pipelineId = 0): array
+    private static function statusOptions(mixed $record, array $pipelineIds): array
     {
         $userId = self::ownerUserId($record);
         $options = [];
@@ -273,7 +239,7 @@ class SqnsForm
             ->where('user_id', $userId)
             ->where('active', true)
             ->where('is_archive', false)
-            ->when($pipelineId, fn ($query) => $query->where('pipeline_id', $pipelineId))
+            ->when($pipelineIds !== [], fn ($query) => $query->whereIn('pipeline_id', $pipelineIds))
             ->where('name', '!=', 'Неразобранное')
             ->orderBy('pipeline_name')
             ->orderBy('id')
