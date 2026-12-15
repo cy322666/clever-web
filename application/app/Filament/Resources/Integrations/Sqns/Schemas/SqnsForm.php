@@ -57,7 +57,6 @@ class SqnsForm
 
                     Section::make('Настройка полей amoCRM')
                         ->key('field_mapping')
-                        ->description('Сопоставление полей контакта и сделки общее для всех филиалов.')
                         ->compact()
                         ->collapsible()
                         ->collapsed()
