@@ -155,6 +155,10 @@ class BranchFormTest extends TestCase
         }
         $this->assertStringNotContainsString('2 990 руб', $tariffs);
         $this->assertStringNotContainsString('1 месяц', $tariffs);
+        $this->assertStringContainsString('sqns-pricing-modal', $tariffs);
+        $this->assertStringContainsString('fi-width-lg', $tariffs);
+        $this->assertSame(4, substr_count($tariffs, 'class="sqns-pricing__plan"'));
+        $this->assertSame([], $page->instance()->getMountedAction()->getVisibleModalFooterActions());
 
         $page->unmountAction()->mountAction($instruction)->assertActionMounted($instruction);
         $guide = $page->effects['partials']['action-modals'] ?? $page->html();

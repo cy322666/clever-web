@@ -7,7 +7,6 @@ use App\Models\amoCRM\Field;
 use App\Models\amoCRM\Staff;
 use App\Models\amoCRM\Status;
 use App\Models\Integrations\Sqns\Setting;
-use App\Support\Integrations\PricingView;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
@@ -22,7 +21,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Arr;
+use Filament\Support\Enums\Width;
 
 class SqnsForm
 {
@@ -121,12 +120,11 @@ class SqnsForm
                                 ->icon('heroicon-o-tag')
                                 ->color('gray')
                                 ->modalHeading('Тарифы SQNS')
-                                ->modalContent(fn () => PricingView::sidebarHtml(
-                                    Arr::except(Setting::$cost, ['1_month']),
-                                    showSavings: false,
-                                ))
+                                ->modalWidth(Width::Large)
+                                ->extraModalWindowAttributes(['class' => 'sqns-pricing-modal'])
+                                ->modalContent(fn () => view('filament.integrations.sqns.pricing', ['prices' => Setting::$cost]))
                                 ->modalSubmitAction(false)
-                                ->modalCancelActionLabel('Закрыть'),
+                                ->modalCancelAction(false),
                         ])->key('tariffs')->fullWidth(),
                     ]),
             ])
