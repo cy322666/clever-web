@@ -105,6 +105,7 @@ class BranchFormTest extends TestCase
         $this->assertTrue($commonSettings->isCollapsible());
         $this->assertFalse($commonSettings->isCollapsed());
         $this->assertSame($repeater, $branches);
+        $this->assertTrue($repeater->isLabelHidden());
         $this->assertTrue($repeater->isCollapsible());
         $this->assertTrue($repeater->isCollapsed($overrides));
         $this->assertInstanceOf(Section::class, $mapping);
@@ -116,7 +117,7 @@ class BranchFormTest extends TestCase
     {
         $add = TestAction::make('add')->schemaComponent('branch_settings', 'form');
         $page = Livewire::test(SqnsSidebarFixture::class)
-            ->assertSeeInOrder(['Общие настройки', 'Филиалы', 'Добавить филиал', 'Настройка полей amoCRM'])
+            ->assertSeeInOrder(['Общие настройки', 'Добавить филиал', 'Настройка полей amoCRM'])
             ->set('data.status_id_wait', '100.204')
             ->callAction($add);
 

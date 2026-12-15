@@ -166,6 +166,7 @@ class SqnsForm
     {
         return Repeater::make('branch_settings')
             ->label('Филиалы')
+            ->hiddenLabel()
             ->schema([
                 Select::make('organization_id')
                     ->label('Филиал')
