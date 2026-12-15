@@ -3,7 +3,11 @@
 namespace Tests\Feature\Sqns;
 
 use App\Filament\Resources\Integrations\Sqns\Schemas\SqnsForm;
+use App\Jobs\Sqns\SyncVisits;
 use App\Models\Integrations\Sqns\Setting;
+use Filament\Actions\Concerns\InteractsWithActions;
+use Filament\Actions\Contracts\HasActions;
+use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -11,7 +15,9 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Component;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class BranchFormTest extends TestCase
@@ -91,6 +97,72 @@ class BranchFormTest extends TestCase
             $this->assertNull($overrides->getComponentByStatePath($field));
         }
 
-        $this->assertCount(1, $form->getComponents());
+        $this->assertCount(2, $form->getComponents());
+    }
+
+    public function test_sidebar_opens_tariffs_and_instructions_and_dispatches_visits_for_its_record(): void
+    {
+        Queue::fake();
+        $page = Livewire::test(SqnsSidebarFixture::class);
+        $pricing = TestAction::make('pricing')->schemaComponent('tariffs', 'form');
+        $instruction = TestAction::make('instruction')->schemaComponent('guide', 'form');
+        $sync = TestAction::make('sync_visits')->schemaComponent('visits', 'form');
+
+        $page->assertActionDisabled($sync)
+            ->assertDontSee('7 990 руб')
+            ->mountAction($pricing)
+            ->assertActionMounted($pricing);
+
+        $tariffs = $page->effects['partials']['action-modals'] ?? $page->html();
+        foreach (['Тарифы SQNS', '3 месяца', '6 месяцев', '12 месяцев', '24 месяца', '7 990 руб', '39 900 руб'] as $label) {
+            $this->assertStringContainsString($label, $tariffs);
+        }
+        $this->assertStringNotContainsString('2 990 руб', $tariffs);
+        $this->assertStringNotContainsString('1 месяц', $tariffs);
+
+        $page->unmountAction()->mountAction($instruction)->assertActionMounted($instruction);
+        $guide = $page->effects['partials']['action-modals'] ?? $page->html();
+        $this->assertStringContainsString('Как настроить SQNS', $guide);
+        $this->assertStringContainsString('Для ручной загрузки нажмите', $guide);
+
+        $page->unmountAction()
+            ->set('connected', true)
+            ->callAction($sync, ['date_from' => '2026-12-01', 'date_till' => '2026-12-12'])
+            ->assertHasNoActionErrors();
+
+        Queue::assertPushed(SyncVisits::class, fn (SyncVisits $job): bool => $job->settingId === 57
+            && $job->dateFrom === '2026-12-01'
+            && $job->dateTill === '2026-12-12');
+    }
+}
+
+class SqnsSidebarFixture extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public ?array $data = [];
+
+    public bool $connected = false;
+
+    public function form(Schema $schema): Schema
+    {
+        $setting = (new Setting)->forceFill([
+            'id' => 57,
+            'token' => $this->connected ? 'test-token' : null,
+            ...array_fill_keys(array_keys(Setting::STATUS_MAPPING_FIELDS), '100.204'),
+        ]);
+
+        return SqnsForm::configure($schema->record($setting)->statePath('data'));
+    }
+
+    public function render(): string
+    {
+        return <<<'BLADE'
+            <div>
+                {{ $this->form }}
+                <x-filament-actions::modals />
+            </div>
+            BLADE;
     }
 }

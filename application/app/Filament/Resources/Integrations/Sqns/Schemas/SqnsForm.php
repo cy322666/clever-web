@@ -2,13 +2,19 @@
 
 namespace App\Filament\Resources\Integrations\Sqns\Schemas;
 
+use App\Jobs\Sqns\SyncVisits;
 use App\Models\amoCRM\Field;
 use App\Models\amoCRM\Staff;
 use App\Models\amoCRM\Status;
 use App\Models\Integrations\Sqns\Setting;
+use App\Support\Integrations\PricingView;
+use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
@@ -16,6 +22,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Arr;
 
 class SqnsForm
 {
@@ -88,8 +95,71 @@ class SqnsForm
                                     ]),
                             ]),
                     ])
-                    ->columnSpanFull(),
-            ]);
+                    ->columnSpan(2),
+
+                Section::make()
+                    ->compact()
+                    ->extraAttributes(['class' => 'self-start h-fit'])
+                    ->schema([
+                        Actions::make([
+                            Action::make('instruction')
+                                ->label('Инструкция')
+                                ->icon('heroicon-o-book-open')
+                                ->color('gray')
+                                ->modalHeading('Как настроить SQNS')
+                                ->modalContent(fn () => view('filament.integrations.sqns.instructions'))
+                                ->modalSubmitAction(false)
+                                ->modalCancelActionLabel('Закрыть'),
+                        ])->key('guide')->fullWidth(),
+
+                        Actions::make([self::syncVisitsAction()])->key('visits')->fullWidth(),
+
+                        Actions::make([
+                            Action::make('pricing')
+                                ->label('Тарифы')
+                                ->icon('heroicon-o-tag')
+                                ->color('gray')
+                                ->modalHeading('Тарифы SQNS')
+                                ->modalContent(fn () => PricingView::sidebarHtml(
+                                    Arr::except(Setting::$cost, ['1_month']),
+                                    showSavings: false,
+                                ))
+                                ->modalSubmitAction(false)
+                                ->modalCancelActionLabel('Закрыть'),
+                        ])->key('tariffs')->fullWidth(),
+                    ]),
+            ])
+            ->columns(3);
+    }
+
+    private static function syncVisitsAction(): Action
+    {
+        return Action::make('sync_visits')
+            ->label('Загрузить визиты')
+            ->icon('heroicon-o-arrow-path')
+            ->disabled(fn (?Setting $record): bool => ! $record?->isReadyToSync())
+            ->tooltip(fn (?Setting $record): ?string => $record?->isReadyToSync()
+                ? null
+                : 'Сначала подключите SQNS и настройте все этапы amoCRM.')
+            ->schema([
+                DatePicker::make('date_from')
+                    ->label('С')
+                    ->default(now()->subDays(30)->toDateString())
+                    ->required(),
+                DatePicker::make('date_till')
+                    ->label('По')
+                    ->default(now()->addMonths(6)->toDateString())
+                    ->afterOrEqual('date_from')
+                    ->required(),
+            ])
+            ->action(function (Setting $record, array $data): void {
+                SyncVisits::dispatch($record->id, (string) $data['date_from'], (string) $data['date_till']);
+
+                Notification::make()
+                    ->title('Загрузка визитов поставлена в очередь')
+                    ->success()
+                    ->send();
+            });
     }
 
     private static function branchSettings(): Repeater

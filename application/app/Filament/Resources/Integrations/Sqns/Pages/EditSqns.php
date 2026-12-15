@@ -6,11 +6,9 @@ use App\Support\ErrorMessage;
 use App\Filament\Resources\Integrations\Sqns\SqnsResource;
 use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
-use App\Jobs\Sqns\SyncVisits;
 use App\Models\Integrations\Sqns\Setting;
 use App\Services\Sqns\WebhookLifecycle;
 use Filament\Actions\Action;
-use Filament\Forms\Components\DatePicker;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\Log;
@@ -33,37 +31,6 @@ class EditSqns extends EditRecord
             ),
 
             $this->sqnsConnectionAction(),
-
-            Action::make('sync_visits')
-                ->label('Загрузить визиты')
-                ->icon('heroicon-o-arrow-path')
-                ->disabled(fn (): bool => ! $this->record->isReadyToSync())
-                ->tooltip(fn (): ?string => $this->record->isReadyToSync()
-                    ? null
-                    : 'Сначала подключите SQNS и настройте все этапы amoCRM.')
-                ->form([
-                    DatePicker::make('date_from')
-                        ->label('С')
-                        ->default(now()->subDays(30)->toDateString())
-                        ->required(),
-                    DatePicker::make('date_till')
-                        ->label('По')
-                        ->default(now()->addMonths(6)->toDateString())
-                        ->afterOrEqual('date_from')
-                        ->required(),
-                ])
-                ->action(function (array $data): void {
-                    SyncVisits::dispatch(
-                        $this->record->id,
-                        (string) $data['date_from'],
-                        (string) $data['date_till'],
-                    );
-
-                    Notification::make()
-                        ->title('Загрузка визитов поставлена в очередь')
-                        ->success()
-                        ->send();
-                }),
 
             Action::make('history')
                 ->label('История')
