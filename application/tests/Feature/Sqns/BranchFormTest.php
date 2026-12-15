@@ -100,7 +100,9 @@ class BranchFormTest extends TestCase
 
         $this->assertCount(2, $form->getComponents());
         $leftColumn = $form->getComponents()[0]->getChildSchema();
-        [, $commonSettings, $branches, $mapping] = $leftColumn->getComponents();
+        [$connectionSettings, $commonSettings, $branches, $mapping] = $leftColumn->getComponents();
+        $this->assertInstanceOf(Section::class, $connectionSettings);
+        $this->assertFalse($connectionSettings->isCollapsible());
         $this->assertInstanceOf(Section::class, $commonSettings);
         $this->assertNull($commonSettings->getHeading());
         $this->assertTrue($commonSettings->isCollapsible());

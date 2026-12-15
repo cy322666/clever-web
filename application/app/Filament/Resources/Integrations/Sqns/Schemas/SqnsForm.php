@@ -31,7 +31,6 @@ class SqnsForm
             ->components([
                 Group::make([
                     Section::make('Подключение SQNS')
-                        ->collapsible()
                         ->columns(2)
                         ->schema([
                             TextInput::make('email')
