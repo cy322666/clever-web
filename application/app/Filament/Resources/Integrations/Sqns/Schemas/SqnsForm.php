@@ -63,6 +63,7 @@ class SqnsForm
                         ->schema([
                             Tabs::make('Маппинг полей')
                                 ->contained(false)
+                                ->extraAttributes(['class' => 'sqns-field-tabs'])
                                 ->persistTabInQueryString('sqns-fields-tab')
                                 ->tabs([
                                     Tab::make('Сделка')

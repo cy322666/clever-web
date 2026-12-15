@@ -306,6 +306,14 @@ body.fi-body {
     color: var(--clever-orange-dark) !important;
 }
 
+.sqns-field-tabs > .fi-tabs {
+    padding-block: 0.25rem;
+}
+
+.sqns-field-tabs > .fi-tabs > .fi-sc-tabs-tablist > .fi-tabs-item {
+    padding-block: 0.375rem;
+}
+
 .dark body.fi-body,
 .dark .fi-body {
     background: #121212;
