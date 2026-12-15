@@ -166,7 +166,6 @@ class SqnsForm
     {
         return Repeater::make('branch_settings')
             ->label('Филиалы')
-            ->helperText('Без отдельных настроек филиал использует общие. В списке отображаются организации, которые SQNS уже передала в Clever.')
             ->schema([
                 Select::make('organization_id')
                     ->label('Филиал')
