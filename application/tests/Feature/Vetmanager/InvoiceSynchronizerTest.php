@@ -39,7 +39,7 @@ class InvoiceSynchronizerTest extends TestCase
         (require database_path('migrations/2026_12_15_120000_add_vetmanager_invoice_sync.php'))->up();
     }
 
-    public function test_owner_totals_are_recalculated_without_creating_a_deal_per_invoice(): void
+    public function test_owner_totals_reuse_an_open_deal_and_create_only_when_needed(): void
     {
         DB::table('users')->insert(['id' => 1]);
         DB::table('accounts')->insert(['id' => 10, 'active' => true]);
@@ -86,7 +86,12 @@ class InvoiceSynchronizerTest extends TestCase
 
         $amo = new class extends AmoCrmGateway
         {
-            public array $leads = [];
+            public array $leads = [601 => [
+                'id' => 601, 'account_id' => 110, 'pipeline_id' => 100, 'status_id' => 111, 'price' => 0,
+                '_embedded' => ['contacts' => [['id' => 1001]]],
+            ]];
+
+            public array $relatedLeadIds = [601];
 
             public array $notes = [];
 
@@ -95,10 +100,12 @@ class InvoiceSynchronizerTest extends TestCase
                 return match ([$method, $path]) {
                     ['GET', '/api/v4/contacts'] => ['_embedded' => ['contacts' => []]],
                     ['POST', '/api/v4/contacts'] => ['_embedded' => ['contacts' => [['id' => 1001]]]],
-                    ['GET', '/api/v4/contacts/1001'] => ['id' => 1001, 'custom_fields_values' => [[
+                    ['GET', '/api/v4/contacts/1001'] => ['id' => 1001, 'account_id' => 110, 'custom_fields_values' => [[
                         'field_code' => 'PHONE', 'values' => [['value' => '+79001234567']],
-                    ]]],
-                    ['GET', '/api/v4/leads'] => ['_embedded' => ['leads' => []]],
+                    ]], '_embedded' => ['leads' => array_map(fn (int $id): array => ['id' => $id], $this->relatedLeadIds)]],
+                    ['GET', '/api/v4/leads'] => ['_embedded' => ['leads' => array_values(
+                        array_intersect_key($this->leads, array_flip($query['filter']['id'] ?? [])),
+                    )]],
                     ['POST', '/api/v4/leads'] => $this->storeLead($payload[0]),
                     ['GET', '/api/v4/leads/601'] => $this->leads[601],
                     ['GET', '/api/v4/leads/602'] => $this->leads[602],
@@ -131,23 +138,26 @@ class InvoiceSynchronizerTest extends TestCase
         $sync = new InvoiceSynchronizer($amo, new ContactSynchronizer($amo));
 
         $sync->synchronize($setting, '503', 'invoiceAdd', '45', '2026-12-15 15:00:00');
-        $this->assertCount(0, $amo->leads);
+        $this->assertCount(1, $amo->leads);
+        $this->assertSame(0, $amo->leads[601]['price']);
 
         $sync->synchronize($setting, '501', 'invoiceRun', '45', '2026-12-15 13:00:00');
         $sync->synchronize($setting, '502', 'invoiceRun', '45', '2026-12-15 14:00:00');
         $this->assertCount(1, $amo->leads);
         $this->assertSame(2001, $amo->leads[601]['price']);
-        $this->assertSame(142, $amo->leads[601]['status_id']);
-        $this->assertSame(['501', '502'], DailyInvoiceDeal::query()->firstOrFail()->invoice_ids);
+        $this->assertSame(111, $amo->leads[601]['status_id']);
+        $this->assertSame(['501', '502'], DailyInvoiceDeal::query()->where('lead_id', 601)->firstOrFail()->invoice_ids);
         $this->assertStringContainsString('№501', $amo->notes[801]['params']['text']);
         $this->assertStringContainsString('№502', $amo->notes[801]['params']['text']);
         $this->assertStringNotContainsString('№503', $amo->notes[801]['params']['text']);
 
+        $amo->leads[601]['status_id'] = 142;
         $invoices[501]['invoice_date'] = '2026-12-16 16:00:00';
         $sync->synchronize($setting, '501', 'invoiceEdit', '45', '2026-12-16 16:00:00');
         $this->assertCount(2, $amo->leads);
         $this->assertSame(400, $amo->leads[601]['price']);
         $this->assertSame(1600, $amo->leads[602]['price']);
+        $this->assertSame(142, $amo->leads[602]['status_id']);
 
         unset($invoices[502]);
         $sync->synchronize($setting, '502', 'invoiceRollback', null, null);
@@ -155,5 +165,20 @@ class InvoiceSynchronizerTest extends TestCase
         $this->assertSame([], DailyInvoiceDeal::query()->where('lead_id', 601)->firstOrFail()->invoice_ids);
         $this->assertCount(2, $amo->notes);
         $this->assertStringContainsString('Проведённых счетов нет.', $amo->notes[801]['params']['text']);
+
+        $amo->leads[603] = array_replace($amo->leads[601], ['id' => 603, 'status_id' => 111]);
+        $amo->leads[604] = array_replace($amo->leads[603], ['id' => 604]);
+        $amo->relatedLeadIds = [601, 603, 604];
+        $invoices[504] = array_replace($invoices[501], ['id' => '504', 'invoice_date' => '2026-12-17 16:00:00']);
+
+        try {
+            $sync->synchronize($setting, '504', 'invoiceRun', '45', '2026-12-17 16:00:00');
+            $this->fail('Expected multiple open deals to block automatic assignment.');
+        } catch (RuntimeException $failure) {
+            $this->assertStringContainsString('несколько открытых сделок', $failure->getMessage());
+        }
+
+        $this->assertCount(4, $amo->leads);
+        $this->assertNull(DailyInvoiceDeal::query()->where('invoice_date', '2026-12-17')->firstOrFail()->lead_id);
     }
 }

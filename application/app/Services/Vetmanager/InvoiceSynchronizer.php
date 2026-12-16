@@ -132,6 +132,7 @@ class InvoiceSynchronizer
 
             $client = new ClientData($clientId, $clientPayload);
             $contactId = $this->contacts->synchronize($setting, $account, $client);
+            $lead ??= $this->findActiveLead($setting, $account, $contactId);
         }
 
         if (! $lead) {
@@ -227,6 +228,60 @@ class InvoiceSynchronizer
         $lead = $this->amo->entityById($account, 'leads', $leadId, ['with' => 'contacts']);
 
         return $lead ? $this->checkLead($setting, $lead) : null;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function findActiveLead(Setting $setting, Account $account, int $contactId): ?array
+    {
+        $contact = $this->amo->entityById($account, 'contacts', $contactId, ['with' => 'leads']);
+        $links = $contact['_embedded']['leads'] ?? [];
+        $crmAccountId = (int) ($contact['account_id'] ?? 0);
+        if ((int) ($contact['id'] ?? 0) !== $contactId || $crmAccountId <= 0 || ! is_array($links)) {
+            throw new RuntimeException('Не удалось проверить сделки контакта amoCRM.');
+        }
+
+        $ids = array_values(array_unique(array_map('intval', array_column($links, 'id'))));
+        if (count(array_column($links, 'id')) !== count($links) || in_array(0, $ids, true)) {
+            throw new RuntimeException('amoCRM вернула неполные связи контакта со сделками.');
+        }
+
+        $candidates = [];
+        $pipelineIds = $setting->pipelineIds();
+        foreach (array_chunk($ids, 100) as $chunk) {
+            $response = $this->amo->request($account, 'GET', '/api/v4/leads', query: [
+                'filter' => ['id' => $chunk], 'with' => 'contacts', 'limit' => 250,
+            ]);
+            $leads = (array) data_get($response, '_embedded.leads', []);
+            if (isset($response['_links']['next']) || count($leads) !== count($chunk)
+                || array_diff($chunk, array_column($leads, 'id')) !== []) {
+                throw new RuntimeException('Не удалось получить все сделки контакта amoCRM.');
+            }
+
+            foreach ($leads as $lead) {
+                $status = (int) ($lead['status_id'] ?? 0);
+                $linkedContacts = array_map('intval', array_column(data_get($lead, '_embedded.contacts', []), 'id'));
+                if ((int) ($lead['account_id'] ?? 0) !== $crmAccountId || $status <= 0
+                    || ! in_array($contactId, $linkedContacts, true)) {
+                    throw new RuntimeException('Связи контакта со сделками изменились. Повторите синхронизацию.');
+                }
+
+                if (empty($lead['is_deleted']) && ! in_array($status, [142, 143], true)
+                    && in_array((int) ($lead['pipeline_id'] ?? 0), $pipelineIds, true)) {
+                    $candidates[] = $lead;
+                }
+            }
+        }
+
+        if (count($candidates) > 1) {
+            throw new RuntimeException('У контакта несколько открытых сделок в воронках Ветменеджера. Требуется выбрать сделку для счетов.');
+        }
+
+        $lead = $candidates[0] ?? null;
+        if ($lead && DailyInvoiceDeal::query()->where('account_id', $account->id)->where('lead_id', $lead['id'])->exists()) {
+            throw new RuntimeException('Открытая сделка контакта уже связана со счетами другого дня или владельца.');
+        }
+
+        return $lead;
     }
 
     /** @param array<string, mixed> $lead */
