@@ -15,7 +15,7 @@ test('basic settings stay minimal across creation, requests, loops and schedules
         ['amocrm_add_note', ['target_entity','target_entity_id','is_system','text'], ['target_entity','target_entity_id','is_system','text']],
         ['http_request', ['method','url','headers','body_format','body','form_fields','timeout','allowed_status_codes'], ['method','url']],
         ['workflow_loop', ['items','mode','limit'], ['items']],
-        ['telegram_send_message', ['credential_id','chat_id','text','parse_mode','continue_on_error'], ['credential_id','chat_id','text']],
+        ['telegram_send_message', ['credential_id','chat_id','text','inline_buttons','parse_mode','continue_on_error'], ['credential_id','chat_id','text','inline_buttons']],
         ['schedule', ['timezone','rules'], ['rules']],
     ]) {
         const schema=fields.map(path=>input(path));

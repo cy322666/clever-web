@@ -30,6 +30,7 @@ class WorkflowTelegramTest extends TestCase
         $result = (new TelegramSendMessageAction)->handle($config, $context);
         $this->assertSame('Привет, Анна', $result['output']['text']);
         $this->assertTrue($result['output']['dry_run']);
+        $this->assertArrayNotHasKey('reply_markup', $result['output']);
         Http::assertNothingSent();
     }
 
@@ -64,6 +65,49 @@ class WorkflowTelegramTest extends TestCase
             'Telegram отклонил сообщение (код 403): Пользователь заблокировал бота. Разблокируйте его и нажмите Start.',
             $result['error'],
         );
+    }
+
+    public function test_sends_only_url_buttons_in_order_and_resolves_expressions(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 7]])]);
+        $config = TelegramSendMessageAction::protectConfig([
+            'bot_token' => '12345:test-token',
+            'chat_id' => '123',
+            'text' => 'Новая заявка',
+            'inline_buttons' => [
+                'first-row' => ['text' => 'Открыть {{ $json.name }}', 'url' => '{{ $json.link }}', 'callback_data' => 'ignored'],
+                'second-row' => ['text' => 'Написать', 'url' => 'tg://user?id=123'],
+            ],
+        ]);
+        $context = (new WorkflowContext)->setTriggerData(['name' => 'заявку', 'link' => 'https://example.test/order/42']);
+
+        $result = (new TelegramSendMessageAction)->handle($config, $context);
+
+        $this->assertTrue($result['success']);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendMessage')
+            && $request['reply_markup'] === ['inline_keyboard' => [
+                [['text' => 'Открыть заявку', 'url' => 'https://example.test/order/42']],
+                [['text' => 'Написать', 'url' => 'tg://user?id=123']],
+            ]]);
+    }
+
+    public function test_invalid_resolved_button_url_stops_before_sending(): void
+    {
+        $config = TelegramSendMessageAction::protectConfig([
+            'bot_token' => '12345:test-token',
+            'chat_id' => '123',
+            'text' => 'Новая заявка',
+            'inline_buttons' => [['text' => 'Открыть', 'url' => '{{ $json.link }}']],
+        ]);
+        $context = (new WorkflowContext)->setTriggerData(['link' => 'javascript:alert(1)']);
+
+        $result = (new TelegramSendMessageAction)->handle($config, $context);
+
+        $this->assertFalse($result['success']);
+        $this->assertFalse($result['retryable']);
+        $this->assertStringContainsString('для кнопки Telegram №1', $result['error']);
+        Http::assertNothingSent();
     }
 
     public function test_saving_the_form_preserves_a_hidden_token_when_only_text_changes(): void

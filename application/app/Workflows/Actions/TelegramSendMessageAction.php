@@ -4,6 +4,7 @@ namespace App\Workflows\Actions;
 
 use App\Support\ErrorMessage;
 use App\Forms\Components\WorkflowValueInput;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Group;
@@ -55,6 +56,19 @@ class TelegramSendMessageAction
                 ->createOptionUsing(fn (array $data, Schema $schema): int => WorkflowCredentials::saveFromForm(['provider' => 'telegram'] + $data, $schema)),
             WorkflowValueInput::make('chat_id')->label('Чат ID')->placeholder('-100… или @channel')->required(),
             WorkflowValueInput::make('text')->label('Сообщение')->multiline(6)->required()->maxLength(4096),
+            Repeater::make('inline_buttons')->label('Инлайн-кнопки')
+                ->defaultItems(0)->addActionLabel('Добавить кнопку')
+                ->schema([
+                    WorkflowValueInput::make('text')->label('Текст кнопки')->required()->rules(['string']),
+                    WorkflowValueInput::make('url')->label('Ссылка')->placeholder('https://example.com')->required()
+                        ->rules([fn () => static function (string $attribute, mixed $value, \Closure $fail): void {
+                            $valid = is_string($value) && (self::validButtonUrl($value)
+                                || (str_contains($value, '{{') && str_contains($value, '}}')));
+                            if (!$valid) {
+                                $fail('Укажите корректную ссылку HTTP, HTTPS или tg://.');
+                            }
+                        }]),
+                ]),
             WorkflowValueInput::make('parse_mode')->label('Формат')->options(['plain' => 'Обычный текст', 'HTML' => 'HTML', 'MarkdownV2' => 'Markdown V2'])->default('plain')
                 ->afterStateHydrated(fn (WorkflowValueInput $component, $state) => $component->state($state ?: 'plain')),
             Toggle::make('continue_on_error')->label('Продолжать сценарий при ошибке отправки')->default(false)
@@ -122,6 +136,14 @@ class TelegramSendMessageAction
             if (in_array($format, ['HTML', 'MarkdownV2'], true)) {
                 $body['parse_mode'] = $format;
             }
+            try {
+                $keyboard = self::inlineKeyboard($config['inline_buttons'] ?? []);
+            } catch (\InvalidArgumentException $error) {
+                return ['success' => false, 'error' => $error->getMessage(), 'retryable' => false];
+            }
+            if ($keyboard !== []) {
+                $body['reply_markup'] = ['inline_keyboard' => $keyboard];
+            }
             if ($context?->getVariable('_dry_run') || $context?->getVariable('_test_mode')) {
                 return ['success' => true, 'output' => ['dry_run' => true] + $body];
             }
@@ -142,6 +164,38 @@ class TelegramSendMessageAction
         } catch (\Throwable $error) {
             return ['success' => false, 'error' => $error instanceof \Illuminate\Contracts\Encryption\DecryptException ? 'Не удалось прочитать токен. Сохраните его заново.' : $error->getMessage()];
         }
+    }
+
+    public static function validButtonUrl(string $url): bool
+    {
+        return Str::isUrl(trim($url), ['http', 'https', 'tg']);
+    }
+
+    private static function inlineKeyboard(mixed $buttons): array
+    {
+        if (! is_array($buttons)) {
+            throw new \InvalidArgumentException('Укажите кнопки Telegram списком.');
+        }
+
+        $keyboard = [];
+        foreach (array_values($buttons) as $index => $button) {
+            $number = $index + 1;
+            if (! is_array($button)) {
+                throw new \InvalidArgumentException("Проверьте настройки кнопки Telegram №{$number}.");
+            }
+            $text = $button['text'] ?? null;
+            $url = $button['url'] ?? null;
+            if (! is_string($text) || trim($text) === '') {
+                throw new \InvalidArgumentException("Укажите текст кнопки Telegram №{$number}.");
+            }
+            if (! is_string($url) || ! self::validButtonUrl($url)) {
+                throw new \InvalidArgumentException("Укажите корректную ссылку HTTP, HTTPS или tg:// для кнопки Telegram №{$number}.");
+            }
+
+            $keyboard[] = [['text' => trim($text), 'url' => trim($url)]];
+        }
+
+        return $keyboard;
     }
 
     private function telegramError(int $status, mixed $description, string $token): string

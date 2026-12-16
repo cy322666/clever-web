@@ -2,6 +2,7 @@
 
 namespace App\Services\Workflows;
 
+use App\Workflows\Actions\TelegramSendMessageAction;
 use App\Workflows\Actions\WorkflowAmoCrmActionCatalog;
 use Leek\FilamentWorkflows\Actions\ActionRegistry;
 use Leek\FilamentWorkflows\Triggers\TriggerRegistry;
@@ -143,9 +144,39 @@ final class WorkflowDefinitionValidator
         if ($type === 'telegram_send_message') {
             if (blank($config['credential_id'] ?? null) && blank($config['bot_token'] ?? $config['bot_token_encrypted'] ?? null)) $errors[] = 'Выберите подключение Telegram-бота.';
             if (filled($config['credential_id'] ?? null) && (!is_scalar($config['credential_id']) || !preg_match('/^[1-9]\d*$/D', (string) $config['credential_id']))) $errors[] = 'Выберите подключение из списка.';
+            $errors = array_merge($errors, self::telegramButtonIssues($config['inline_buttons'] ?? []));
         }
 
         return array_values(array_unique($errors));
+    }
+
+    private static function telegramButtonIssues(mixed $buttons): array
+    {
+        if (!is_array($buttons)) {
+            return ['Укажите инлайн-кнопки Telegram списком.'];
+        }
+
+        $errors = [];
+        foreach (array_values($buttons) as $index => $button) {
+            $number = $index + 1;
+            if (!is_array($button)) {
+                $errors[] = 'Проверьте настройки кнопки №'.$number.'.';
+                continue;
+            }
+
+            $text = $button['text'] ?? null;
+            $url = $button['url'] ?? null;
+            if (!is_string($text) || trim($text) === '') {
+                $errors[] = 'Укажите текст кнопки №'.$number.'.';
+            }
+            if (!is_string($url) || trim($url) === '') {
+                $errors[] = 'Укажите ссылку для кнопки №'.$number.'.';
+            } elseif (!self::expression($url) && !TelegramSendMessageAction::validButtonUrl(trim($url))) {
+                $errors[] = 'Укажите корректную ссылку HTTP(S) или tg:// для кнопки №'.$number.'.';
+            }
+        }
+
+        return $errors;
     }
 
     private static function expression(mixed $value): bool

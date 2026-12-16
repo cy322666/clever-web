@@ -10,7 +10,7 @@ const primaryPaths = {
     workflow_javascript: ['javascript_code'],
     http_request: ['method', 'url'],
     workflow_http_request: ['method', 'url'],
-    telegram_send_message: ['credential_id', 'chat_id', 'text'],
+    telegram_send_message: ['credential_id', 'chat_id', 'text', 'inline_buttons'],
     run_workflow: ['workflow_id'],
     workflow_call: ['workflow_id'],
     send_notification: ['title', 'body', 'recipient_type', 'recipient_user_id', 'recipient_role', 'recipient_field'],

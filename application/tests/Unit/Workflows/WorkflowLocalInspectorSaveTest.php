@@ -59,6 +59,28 @@ class WorkflowLocalInspectorSaveTest extends TestCase
         Http::assertNothingSent();Queue::assertNothingPushed();
     }
 
+    public function test_telegram_inline_buttons_survive_saving_and_reopening_the_workflow(): void
+    {
+        $flow = $this->flow('telegram_send_message');
+        $buttons = [
+            ['text' => 'Открыть сайт', 'url' => 'https://example.test/'],
+            ['text' => 'Открыть сделку', 'url' => 'https://example.test/deals/{{ lead.id }}'],
+        ];
+        $page = Livewire::test(EditWorkflow::class, ['record' => $flow->id]);
+        $actions = $page->get('workflowActions');
+        $actions[0]['config']['inline_buttons'] = $buttons;
+
+        $page->set('workflowActions', $actions)
+            ->set('workflowLocalInspectorDirty', ['action:a' => true])
+            ->call('save')->assertHasNoErrors();
+
+        $this->assertSame($buttons, $flow->fresh()->definition['actions'][0]['config']['inline_buttons']);
+        Livewire::test(EditWorkflow::class, ['record' => $flow->id])
+            ->assertSet('workflowActions.0.config.inline_buttons', $buttons);
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
     public function test_creating_a_dictionary_option_reuses_the_existing_credentials_dialog(): void
     {
         $flow=$this->flow('telegram_send_message');
