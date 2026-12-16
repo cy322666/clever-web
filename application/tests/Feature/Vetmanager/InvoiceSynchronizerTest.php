@@ -35,6 +35,9 @@ class InvoiceSynchronizerTest extends TestCase
             $table->id();
             $table->boolean('active');
         });
+        Schema::create('yclients_settings', fn (Blueprint $table) => $table->id());
+        require_once database_path('migrations/2025_12_16_190852_create_records_table.php');
+        (new \CreateRecordsTable)->up();
         (require database_path('migrations/2026_09_07_120000_create_vetmanager_integration_tables.php'))->up();
         (require database_path('migrations/2026_12_15_120000_add_vetmanager_invoice_sync.php'))->up();
     }
@@ -111,8 +114,9 @@ class InvoiceSynchronizerTest extends TestCase
                     ['GET', '/api/v4/leads/602'] => $this->leads[602],
                     ['PATCH', '/api/v4/leads/601'] => $this->leads[601] = array_replace($this->leads[601], $payload),
                     ['PATCH', '/api/v4/leads/602'] => $this->leads[602] = array_replace($this->leads[602], $payload),
-                    ['GET', '/api/v4/leads/601/notes'], ['GET', '/api/v4/leads/602/notes'] => [],
-                    ['POST', '/api/v4/leads/601/notes'], ['POST', '/api/v4/leads/602/notes'] => $this->storeNote($payload[0]),
+                    ['PATCH', '/api/v4/leads/604'] => $this->leads[604] = array_replace($this->leads[604], $payload),
+                    ['GET', '/api/v4/leads/601/notes'], ['GET', '/api/v4/leads/602/notes'], ['GET', '/api/v4/leads/604/notes'] => [],
+                    ['POST', '/api/v4/leads/601/notes'], ['POST', '/api/v4/leads/602/notes'], ['POST', '/api/v4/leads/604/notes'] => $this->storeNote($payload[0]),
                     ['PATCH', '/api/v4/leads/601/notes/801'] => $this->notes[801] = $payload,
                     ['PATCH', '/api/v4/leads/602/notes/802'] => $this->notes[802] = $payload,
                     default => throw new RuntimeException('Unexpected amoCRM request: '.$method.' '.$path),
@@ -180,5 +184,16 @@ class InvoiceSynchronizerTest extends TestCase
 
         $this->assertCount(4, $amo->leads);
         $this->assertNull(DailyInvoiceDeal::query()->where('invoice_date', '2026-12-17')->firstOrFail()->lead_id);
+
+        DB::table('yclients_settings')->insert(['id' => 1]);
+        DB::table('yclients_records')->insert([
+            ['account_id' => 10, 'user_id' => 1, 'setting_id' => 1, 'lead_id' => 603, 'datetime' => '2026-12-14 09:00:00', 'attendance' => 1],
+            ['account_id' => 10, 'user_id' => 1, 'setting_id' => 1, 'lead_id' => 604, 'datetime' => '2026-12-17 13:00:00', 'attendance' => 1],
+        ]);
+
+        $sync->synchronize($setting, '504', 'invoiceRun', '45', '2026-12-17 16:00:00');
+        $this->assertCount(4, $amo->leads);
+        $this->assertSame(1600, $amo->leads[604]['price']);
+        $this->assertSame(['504'], DailyInvoiceDeal::query()->where('lead_id', 604)->firstOrFail()->invoice_ids);
     }
 }

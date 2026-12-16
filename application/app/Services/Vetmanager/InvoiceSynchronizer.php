@@ -6,6 +6,7 @@ use App\Models\Core\Account;
 use App\Models\Integrations\Vetmanager\DailyInvoiceDeal;
 use App\Models\Integrations\Vetmanager\Setting;
 use App\Models\Integrations\Vetmanager\Visit;
+use App\Models\Integrations\YClients\Record as YClientsRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -132,7 +133,7 @@ class InvoiceSynchronizer
 
             $client = new ClientData($clientId, $clientPayload);
             $contactId = $this->contacts->synchronize($setting, $account, $client);
-            $lead ??= $this->findActiveLead($setting, $account, $contactId);
+            $lead ??= $this->findActiveLead($setting, $account, $contactId, $day);
         }
 
         if (! $lead) {
@@ -231,7 +232,7 @@ class InvoiceSynchronizer
     }
 
     /** @return array<string, mixed>|null */
-    private function findActiveLead(Setting $setting, Account $account, int $contactId): ?array
+    private function findActiveLead(Setting $setting, Account $account, int $contactId, CarbonImmutable $day): ?array
     {
         $contact = $this->amo->entityById($account, 'contacts', $contactId, ['with' => 'leads']);
         $links = $contact['_embedded']['leads'] ?? [];
@@ -273,7 +274,18 @@ class InvoiceSynchronizer
         }
 
         if (count($candidates) > 1) {
-            throw new RuntimeException('У контакта несколько открытых сделок в воронках Ветменеджера. Требуется выбрать сделку для счетов.');
+            $attended = YClientsRecord::query()->where('account_id', $account->id)
+                ->whereIn('lead_id', array_column($candidates, 'id'))
+                ->where('attendance', 1)
+                ->where('datetime', '>=', $day->startOfDay()->toDateTimeString())
+                ->where('datetime', '<', $day->addDay()->startOfDay()->toDateTimeString())
+                ->distinct()->pluck('lead_id')->map(fn ($id): int => (int) $id)->all();
+
+            if (count($attended) !== 1) {
+                throw new RuntimeException('У контакта несколько открытых сделок в воронках Ветменеджера. Требуется выбрать сделку для счетов.');
+            }
+
+            $candidates = array_values(array_filter($candidates, fn (array $lead): bool => (int) $lead['id'] === $attended[0]));
         }
 
         $lead = $candidates[0] ?? null;
