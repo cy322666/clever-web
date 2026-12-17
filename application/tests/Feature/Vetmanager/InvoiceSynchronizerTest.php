@@ -149,13 +149,18 @@ class InvoiceSynchronizerTest extends TestCase
         $sync->synchronize($setting, '502', 'invoiceRun', '45', '2026-12-15 14:00:00');
         $this->assertCount(1, $amo->leads);
         $this->assertSame(2001, $amo->leads[601]['price']);
-        $this->assertSame(111, $amo->leads[601]['status_id']);
+        $this->assertSame(142, $amo->leads[601]['status_id']);
         $this->assertSame(['501', '502'], DailyInvoiceDeal::query()->where('lead_id', 601)->firstOrFail()->invoice_ids);
         $this->assertStringContainsString('№501', $amo->notes[801]['params']['text']);
         $this->assertStringContainsString('№502', $amo->notes[801]['params']['text']);
         $this->assertStringNotContainsString('№503', $amo->notes[801]['params']['text']);
 
-        $amo->leads[601]['status_id'] = 142;
+        $amo->leads[601]['status_id'] = 111;
+        $sync->synchronize($setting, '502', 'invoiceRun', '45', '2026-12-15 14:00:00');
+        $this->assertCount(1, $amo->leads);
+        $this->assertSame(2001, $amo->leads[601]['price']);
+        $this->assertSame(142, $amo->leads[601]['status_id']);
+
         $invoices[501]['invoice_date'] = '2026-12-16 16:00:00';
         $sync->synchronize($setting, '501', 'invoiceEdit', '45', '2026-12-16 16:00:00');
         $this->assertCount(2, $amo->leads);
@@ -163,9 +168,11 @@ class InvoiceSynchronizerTest extends TestCase
         $this->assertSame(1600, $amo->leads[602]['price']);
         $this->assertSame(142, $amo->leads[602]['status_id']);
 
+        $amo->leads[601]['status_id'] = 143;
         unset($invoices[502]);
         $sync->synchronize($setting, '502', 'invoiceRollback', null, null);
         $this->assertSame(0, $amo->leads[601]['price']);
+        $this->assertSame(143, $amo->leads[601]['status_id']);
         $this->assertSame([], DailyInvoiceDeal::query()->where('lead_id', 601)->firstOrFail()->invoice_ids);
         $this->assertCount(2, $amo->notes);
         $this->assertStringContainsString('Проведённых счетов нет.', $amo->notes[801]['params']['text']);
@@ -194,6 +201,7 @@ class InvoiceSynchronizerTest extends TestCase
         $sync->synchronize($setting, '504', 'invoiceRun', '45', '2026-12-17 16:00:00');
         $this->assertCount(4, $amo->leads);
         $this->assertSame(1600, $amo->leads[604]['price']);
+        $this->assertSame(142, $amo->leads[604]['status_id']);
         $this->assertSame(['504'], DailyInvoiceDeal::query()->where('lead_id', 604)->firstOrFail()->invoice_ids);
     }
 }

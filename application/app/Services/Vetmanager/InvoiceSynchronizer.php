@@ -155,8 +155,16 @@ class InvoiceSynchronizer
                 ]]);
             }
 
-            if ((int) ($lead['price'] ?? 0) !== $price) {
-                $this->amo->request($account, 'PATCH', '/api/v4/leads/'.$leadId, ['price' => $price]);
+            $changes = (int) ($lead['price'] ?? 0) !== $price ? ['price' => $price] : [];
+            if ($triggerInvoice !== null) {
+                $target = $this->invoiceStage($setting);
+                if ((int) $lead['pipeline_id'] !== $target['pipeline_id'] || (int) $lead['status_id'] !== $target['status_id']) {
+                    $changes += $target;
+                }
+            }
+
+            if ($changes !== []) {
+                $this->amo->request($account, 'PATCH', '/api/v4/leads/'.$leadId, $changes);
             }
         }
 
@@ -312,15 +320,21 @@ class InvoiceSynchronizer
         return '[VM-DAY#'.$dailyDeal->setting_id.':'.$dailyDeal->client_id.':'.$dailyDeal->invoice_date.']';
     }
 
-    private function createLead(Setting $setting, Account $account, DailyInvoiceDeal $dailyDeal, ClientData $client, int $contactId, int $price): int
+    /** @return array{pipeline_id: int, status_id: int} */
+    private function invoiceStage(Setting $setting): array
     {
         $target = $setting->statusIdsFor('came');
         if (! $target || ! in_array($target['pipeline_id'], $setting->pipelineIds(), true)) {
             throw new RuntimeException('Настройте этап amoCRM для сделок по счетам Ветменеджера.');
         }
 
+        return $target;
+    }
+
+    private function createLead(Setting $setting, Account $account, DailyInvoiceDeal $dailyDeal, ClientData $client, int $contactId, int $price): int
+    {
         $payload = [
-            ...$target,
+            ...$this->invoiceStage($setting),
             'name' => mb_substr($this->leadMarker($dailyDeal).' '.$client->name(), 0, 250),
             'price' => $price,
             '_embedded' => ['contacts' => [['id' => $contactId]]],

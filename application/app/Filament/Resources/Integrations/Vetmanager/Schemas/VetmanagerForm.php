@@ -106,7 +106,7 @@ class VetmanagerForm
 
                                 Select::make('status_id_came')
                                     ->label(fn (Get $get): string => $get('sync_source') === Setting::SOURCE_INVOICES
-                                        ? 'Этап новой сделки по счетам'
+                                        ? 'Этап сделки после проведения счёта'
                                         : 'Клиент пришел')
                                     ->options(fn ($record = null): array => self::statusOptions($record))
                                     ->searchable()
