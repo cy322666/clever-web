@@ -103,6 +103,8 @@ class WebhookLifecycleTest extends TestCase
         (require database_path('migrations/2026_09_07_120000_create_sqns_integration_tables.php'))->up();
         (require database_path('migrations/2026_11_24_120000_add_registered_webhook_url_to_sqns_settings.php'))->up();
         (require database_path('migrations/2026_11_30_120000_add_branches_to_sqns_settings.php'))->up();
+        Schema::drop('subscription_invoice_requests');
+        (require database_path('migrations/2026_12_17_115900_ensure_subscription_invoice_requests_table.php'))->up();
         (require database_path('migrations/2026_12_17_120000_add_sqns_branch_billing.php'))->up();
 
         DB::table('users')->insert([

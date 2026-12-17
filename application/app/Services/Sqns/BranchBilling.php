@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 final class BranchBilling
 {
-    public const MAX_BRANCHES = 65535;
+    public const MAX_BRANCHES = 32767;
 
     public const PERIODS = [
         3 => '3 месяца',
