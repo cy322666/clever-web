@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\Core\UserResource\RelationManagers;
 
 use App\Models\App;
-use App\Models\Billing\SubscriptionInvoiceRequest;
 use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Core\PlatformTechnicalMonitor;
 use App\Services\Integrations\IntegrationProvisioningService;
@@ -11,7 +10,6 @@ use App\Services\Sqns\BranchBilling;
 use Exception;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -45,13 +43,7 @@ class AppsRelationManager extends RelationManager
                 'name',
                 App::definitionNamesForCrmProvider($this->getOwnerRecord()->crm_provider),
             )
-            ->where(function (Builder $query): void {
-                $query->where('status', '!=', App::STATE_CREATED)
-                    ->orWhere(function (Builder $pending): void {
-                        $pending->where('name', 'sqns')
-                            ->whereExists(app(BranchBilling::class)->openInvoices((int) $this->getOwnerRecord()->id)->selectRaw('1')->toBase());
-                    });
-            })
+            ->where('status', '!=', App::STATE_CREATED)
             ->orderByRaw(
                 <<<'SQL'
 CASE
@@ -181,32 +173,6 @@ SQL,
                                 )
                                 ->success()
                                 ->send();
-                        }),
-                    Action::make('confirm_sqns_invoice')
-                        ->label('Подтвердить оплату SQNS')
-                        ->icon('heroicon-o-receipt-percent')
-                        ->authorize(fn (App $record): bool => $record->name === 'sqns' && (bool) auth()->user()?->is_root)
-                        ->visible(fn (App $record): bool => $record->name === 'sqns' && app(BranchBilling::class)->openInvoices((int) $record->user_id)->exists())
-                        ->modalSubmitActionLabel('Подтвердить оплату')
-                        ->schema([
-                            Select::make('invoice_id')
-                                ->label('Заявка на счёт')
-                                ->options(fn (App $record): array => app(BranchBilling::class)->openInvoices((int) $record->user_id)
-                                    ->latest('id')
-                                    ->get()
-                                    ->mapWithKeys(fn (SubscriptionInvoiceRequest $invoice): array => [
-                                        $invoice->id => sprintf(
-                                            '%d филиал(ов), %s, %s руб',
-                                            $invoice->quantity,
-                                            BranchBilling::PERIODS[$invoice->period_months] ?? 'срок не указан',
-                                            number_format((int) $invoice->amount_rub, 0, '.', ' '),
-                                        ),
-                                    ])->all())
-                                ->required(),
-                        ])
-                        ->action(function (App $record, array $data): void {
-                            app(BranchBilling::class)->confirmInvoice($record, (int) $data['invoice_id']);
-                            Notification::make()->title('Оплата SQNS подтверждена')->success()->send();
                         }),
                     Action::make('deactivate')
                         ->label('Отключить')

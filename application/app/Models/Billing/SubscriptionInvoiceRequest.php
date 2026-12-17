@@ -28,9 +28,6 @@ class SubscriptionInvoiceRequest extends Model
         'comment',
         'manager_note',
         'resolved_at',
-        'quantity',
-        'period_months',
-        'amount_rub',
     ];
 
     protected $casts = [

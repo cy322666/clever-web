@@ -13,7 +13,6 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Group;
@@ -130,55 +129,16 @@ class SqnsForm
                                 ->modalCancelAction(false),
                         ])->key('tariffs')->fullWidth(),
 
-                        Actions::make([self::invoiceAction()])->key('sqns_invoice')->fullWidth(),
+                        Actions::make([
+                            Action::make('support')
+                                ->label('Написать в поддержку')
+                                ->icon('heroicon-o-chat-bubble-left-right')
+                                ->color('gray')
+                                ->url(BranchBilling::SUPPORT_CHAT_URL, shouldOpenInNewTab: true),
+                        ])->key('sqns_support')->fullWidth(),
                     ]),
             ])
             ->columns(3);
-    }
-
-    private static function invoiceAction(): Action
-    {
-        return Action::make('request_invoice')
-            ->label('Запросить счёт')
-            ->icon('heroicon-o-document-text')
-            ->color('gray')
-            ->modalHeading('Счёт за филиалы SQNS')
-            ->modalSubmitActionLabel('Запросить счёт')
-            ->schema([
-                TextInput::make('quantity')
-                    ->label('Количество филиалов')
-                    ->integer()
-                    ->minValue(1)
-                    ->maxValue(BranchBilling::MAX_BRANCHES)
-                    ->default(fn (Setting $record): int => max(
-                        count($record->branchOrganizationIds()),
-                        app(BranchBilling::class)->appFor($record)?->sqnsPaidBranches() ?? 1,
-                    ))
-                    ->live(onBlur: true)
-                    ->required(),
-                Select::make('period_months')
-                    ->label('Срок')
-                    ->options(BranchBilling::PERIODS)
-                    ->default(3)
-                    ->live()
-                    ->required(),
-                TextEntry::make('invoice_total')
-                    ->label('К оплате')
-                    ->state(function (Get $get): ?string {
-                        $quantity = filter_var($get('quantity'), FILTER_VALIDATE_INT);
-                        $months = (int) $get('period_months');
-
-                        if ($quantity < 1 || $quantity > BranchBilling::MAX_BRANCHES || ! isset(BranchBilling::PERIODS[$months])) {
-                            return null;
-                        }
-
-                        return number_format(BranchBilling::amount($quantity, $months), 0, '.', ' ').' руб';
-                    }),
-            ])
-            ->action(function (Setting $record, array $data): void {
-                app(BranchBilling::class)->requestInvoice($record, (int) $data['quantity'], (int) $data['period_months']);
-                Notification::make()->title('Заявка на счёт принята')->success()->send();
-            });
     }
 
     private static function syncVisitsAction(): Action

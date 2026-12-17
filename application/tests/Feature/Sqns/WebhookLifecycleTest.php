@@ -9,7 +9,6 @@ use App\Jobs\Sqns\ProcessWebhook;
 use App\Jobs\Sqns\SyncVisits;
 use App\Jobs\Sqns\SyncVisitToAmo;
 use App\Models\App;
-use App\Models\Billing\SubscriptionInvoiceRequest;
 use App\Models\Core\Account;
 use App\Models\Integrations\Sqns\Setting;
 use App\Models\Integrations\Sqns\Visit;
@@ -434,11 +433,10 @@ class WebhookLifecycleTest extends TestCase
         ]);
     }
 
-    public function test_paid_invoice_unlocks_the_second_branch_and_is_applied_only_once(): void
+    public function test_second_branch_can_only_be_saved_after_the_paid_limit_is_increased(): void
     {
         $setting = Setting::query()->findOrFail(1);
         $app = App::query()->findOrFail(20);
-        $billing = app(BranchBilling::class);
         $page = new class extends EditSqns
         {
             public function saveBranches(Setting $setting, array $branches): void
@@ -459,26 +457,10 @@ class WebhookLifecycleTest extends TestCase
         }
         $this->assertSame([$primary], $setting->fresh()->branch_settings);
 
-        $billing->requestInvoice($setting, 2, 3);
-        $billing->requestInvoice($setting, 2, 3);
-        $invoice = $billing->openInvoices(1)->sole();
-        $this->assertSame(15980, (int) $invoice->amount_rub);
-        $this->assertSame(1, $app->fresh()->sqnsPaidBranches());
-
-        $billing->confirmInvoice($app, $invoice->id);
-        $this->assertSame(SubscriptionInvoiceRequest::STATUS_PAID_MANUAL, $invoice->fresh()->status);
-        $this->assertSame(2, $app->fresh()->sqnsPaidBranches());
+        $this->assertSame(1, $app->sqnsPaidBranches());
+        $app->forceFill(['sqns_paid_branches' => 2])->save();
         $page->saveBranches($setting, [$primary, $additional]);
         $this->assertSame([$primary, $additional], $setting->fresh()->branch_settings);
-        $expiresAt = $app->fresh()->expires_tariff_at;
-
-        try {
-            $billing->confirmInvoice($app, $invoice->id);
-            $this->fail('The same invoice was confirmed twice.');
-        } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('invoice_id', $exception->errors());
-        }
-        $this->assertSame($expiresAt, $app->fresh()->expires_tariff_at);
     }
 
     public function test_unpaid_branch_visits_are_saved_for_discovery_and_are_not_sent_to_amocrm(): void
