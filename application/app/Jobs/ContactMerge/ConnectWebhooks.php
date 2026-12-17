@@ -7,6 +7,7 @@ use App\Services\ContactMerge\Webhooks;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 
 class ConnectWebhooks implements ShouldBeUnique, ShouldQueue
 {
@@ -21,6 +22,14 @@ class ConnectWebhooks implements ShouldBeUnique, ShouldQueue
     public function __construct(public int $settingId, public int $accountId)
     {
         $this->onConnection('redis')->onQueue('default');
+    }
+
+    public static function dispatchAfterCommit(int $settingId, int $accountId): void
+    {
+        // PendingDispatch acquires the unique cache lock before the queue's afterCommit handling.
+        DB::afterCommit(static function () use ($settingId, $accountId): void {
+            self::dispatch($settingId, $accountId);
+        });
     }
 
     public function uniqueId(): string

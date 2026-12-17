@@ -181,6 +181,25 @@ class PanelTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_webhook_registration_waits_for_commit_and_repeated_saves_share_the_job(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        $options = array_replace($this->own->options(), ['auto_enabled' => true]);
+        DB::beginTransaction();
+        try {
+            $this->putJson(self::URL.'settings', ['settings' => $options])->assertOk();
+            Queue::assertNotPushed(ConnectWebhooks::class);
+        } finally {
+            DB::rollBack();
+        }
+        $this->assertFalse($this->own->fresh()->options()['auto_enabled']);
+        $this->putJson(self::URL.'settings', ['settings' => $options])->assertOk();
+        $options['delay_seconds'] = 180;
+        $this->putJson(self::URL.'settings', ['settings' => $options])->assertOk();
+        $this->assertSame(180, $this->own->fresh()->options()['delay_seconds']);
+        Queue::assertPushed(ConnectWebhooks::class, 1);
+    }
+
     public function test_owner_reads_and_saves_rules_then_starts_an_analysis_via_panel_routes(): void
     {
         $this->actingAs(User::findOrFail(1));

@@ -21,7 +21,7 @@ class Webhooks
     public function resume(Setting $setting): void
     {
         if ($this->wanted($setting)) {
-            ConnectWebhooks::dispatch($setting->id, $setting->account_id)->afterCommit();
+            ConnectWebhooks::dispatchAfterCommit($setting->id, $setting->account_id);
             app(Discovery::class)->reindex($setting);
         }
     }
@@ -34,7 +34,7 @@ class Webhooks
             ->with(['account', 'user'])->chunkById(100, function ($settings) {
                 foreach ($settings as $setting) {
                     if (app(Access::class)->canRun($setting)) {
-                        ConnectWebhooks::dispatch($setting->id, $setting->account_id);
+                        ConnectWebhooks::dispatchAfterCommit($setting->id, $setting->account_id);
                     }
                 }
             });

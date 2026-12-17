@@ -128,7 +128,7 @@ class ContactMergeController extends Controller
             $locked->save();
             if ($locked->enabled && $options['auto_enabled']) {
                 if (! $old['auto_enabled'] || ! $wasEnabled || ! $locked->connected_at) {
-                    ConnectWebhooks::dispatch($locked->id, $locked->account_id)->afterCommit();
+                    ConnectWebhooks::dispatchAfterCommit($locked->id, $locked->account_id);
                 }
                 if (! $old['auto_enabled'] || ! $wasEnabled || Arr::except($old, ['delay_seconds']) !== Arr::except($options, ['delay_seconds'])) {
                     $this->discovery->reindex($locked);
