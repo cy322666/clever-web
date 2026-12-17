@@ -6,12 +6,6 @@ const labels = {
     indexing: 'Индексирование', matching: 'Поиск дублей', scanning: 'Чтение базы'
 };
 const sources = {base: 'Обработка базы', scan: 'Обработка базы', webhook: 'Вебхук'};
-const primaryOptions = {
-    oldest: 'Раньше создана', newest: 'Позже создана',
-    with_leads: 'Есть связанные сделки', most_filled: 'Больше заполненных полей'
-};
-const priorities = {primary: 'Основная карточка', secondary: 'Вторая карточка', oldest: 'Ранняя карточка', newest: 'Поздняя карточка'};
-const splitLines = value => value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 const displayDate = value => value ? new Date(value).toLocaleString('ru-RU') : '';
 
 function el(tag, ...children) {
@@ -25,7 +19,6 @@ function panelControls(root) {
     function wrap(control) {
         const wrapper = clone('field-wrapper');
         if (!wrapper) { return control; }
-        if (control.matches('textarea')) { wrapper.classList.add('fi-fo-textarea'); }
         wrapper.querySelector('[data-cm-control]').replaceWith(control);
         return wrapper;
     }
@@ -55,29 +48,15 @@ function panelControls(root) {
         return node;
     }
 
-    return {field, section, button, wrap};
+    return {field, section, button};
 }
 
-function select(options, value) {
-    const control = el('select');
-    control.className = 'fi-select-input';
-    Object.entries(options).forEach(([key, label]) => control.add(new Option(label, key)));
-    control.value = value;
-    return control;
-}
 function input(type, value = '') {
     const control = el('input');
     control.type = type;
     control.className = type === 'checkbox' ? 'fi-checkbox-input' : 'fi-input';
     control.value = value;
     return control;
-}
-function checked(label, value) {
-    const control = input('checkbox');
-    control.checked = !!value;
-    const node = el('label', control, label);
-    node.className = 'cm-check';
-    return {node, control};
 }
 function tableRow(values) {
     const row = el('tr');
@@ -106,292 +85,23 @@ function table(headers) {
 
 const standardFields = {phone: 'Телефон', email: 'Email', name: 'Полное имя', first_name: 'Имя', last_name: 'Фамилия'};
 
-function fieldCatalog(config) {
-    const names = {...standardFields};
-    const details = new Map();
-    for (const info of config.fields || []) {
-        const key = 'cf:' + info.id;
-        names[key] = info.name;
-        details.set(key, info);
-    }
-    const used = config.settings || {};
-    const saved = [...(used.groups || []).flat(), ...Object.keys(used.exclude_fields || {}), ...Object.keys(used.field_priority || {})];
-    for (const key of saved) {
-        if (!names[key] && /^cf:\d+$/.test(key)) { names[key] = 'Сохранённое поле №' + key.slice(3); }
-    }
-    return {names, details};
-}
-
-let nextListId = 0;
-
-function searchableField(ui, control) {
-    if (control.options.length < 12) { return ui.wrap(control); }
-    const datalist = el('datalist');
-    datalist.id = 'cm-field-options-' + ++nextListId;
-    const search = input('search');
-    search.setAttribute('aria-label', 'Поиск поля контакта');
-    search.setAttribute('list', datalist.id);
-    search.placeholder = 'Найти поле контакта';
-    search.required = true;
-    const byLabel = new Map();
-    const counts = new Map();
-    for (const option of control.options) { counts.set(option.text, (counts.get(option.text) || 0) + 1); }
-    for (const option of control.options) {
-        // Account administrators can create multiple fields with the same name.
-        const name = counts.get(option.text) > 1 && option.value.startsWith('cf:')
-            ? option.text + ' (№' + option.value.slice(3) + ')' : option.text;
-        byLabel.set(name, option.value);
-        datalist.append(new Option(name, name));
-        if (option.selected) { search.value = name; }
-    }
-    search.oninput = () => {
-        const key = byLabel.get(search.value);
-        search.setCustomValidity(key ? '' : 'Выберите поле из списка.');
-        if (key && key !== control.value) {
-            control.value = key;
-            control.dispatchEvent(new Event('change'));
-        }
-    };
-    return el('div', ui.wrap(search), datalist);
-}
-
-function fieldPicker(ui, value, catalog, onChange) {
-    const options = {...catalog.names};
-    // Preserve installed rules even if their field is missing from the current account catalog.
-    for (const [key, info] of catalog.details) {
-        if (['PHONE', 'EMAIL'].includes(info.code) && key !== value) { delete options[key]; }
-    }
-    const manualMode = !catalog.details.size;
-    if (manualMode) { options.custom = 'Другое поле по ID'; }
-    const control = select(options, value || 'phone');
-    control.setAttribute('aria-label', 'Поле контакта');
-    const manual = input('number');
-    manual.min = 1; manual.placeholder = 'ID поля'; manual.setAttribute('aria-label', 'ID поля');
-    const manualNode = ui.wrap(manual);
-    manual.disabled = manualNode.hidden = true;
-    function read() { return control.value === 'custom' ? 'cf:' + manual.value : control.value; }
-    control.onchange = () => {
-        manual.disabled = manualNode.hidden = control.value !== 'custom';
-        manual.required = !manual.disabled;
-        onChange?.(read());
-    };
-    manual.onchange = () => onChange?.(read());
-    const node = el('div', searchableField(ui, control));
-    if (manualMode) { node.append(manualNode); }
-    node.className = 'cm-picker';
-    return {node, read};
-}
-
-// Suggested entries are stored using the API value; the visible label can be a tag name.
-function valueList(ui, values, choices, {label, addLabel, placeholder}) {
-    const selected = new Map(values.map(value => [String(value), value]));
-    const labels = new Map(choices.map(item => [String(item.value), item.label]));
-    const selectedList = el('ul');
-    selectedList.className = 'cm-selected-values';
-    const text = el('textarea');
-    text.rows = 1;
-    text.placeholder = placeholder;
-    text.setAttribute('aria-label', label);
-
-    const picker = select({}, '');
-    picker.setAttribute('aria-label', label);
-    picker.add(new Option(placeholder, ''));
-    choices.forEach(({label, value}, index) => picker.add(new Option(label, String(index))));
-    picker.add(new Option('Ввести другое значение', 'manual'));
-    const withChoices = choices.length > 0;
-    const textNode = ui.wrap(text);
-    function toggle() { text.disabled = textNode.hidden = withChoices && picker.value !== 'manual'; }
-    picker.onchange = toggle;
-    toggle();
-
-    function pending() {
-        if (!withChoices || picker.value === 'manual') { return splitLines(text.value); }
-        return picker.value === '' ? [] : [choices[Number(picker.value)].value];
-    }
-    function render() {
-        selectedList.replaceChildren();
-        for (const [key, value] of selected) {
-            const name = labels.get(key) || String(value);
-            const remove = ui.button('Убрать', () => { selected.delete(key); render(); });
-            remove.setAttribute('aria-label', 'Убрать: ' + name);
-            const item = el('li', el('span', name), remove);
-            item.className = 'cm-value-row';
-            selectedList.append(item);
-        }
-        selectedList.hidden = selected.size === 0;
-        for (let i = 0; i < choices.length; i++) {
-            picker.options[i + 1].disabled = selected.has(String(choices[i].value));
-        }
-    }
-    function add() {
-        for (const value of pending()) { selected.set(String(value), value); }
-        text.value = ''; picker.value = ''; toggle(); render();
-        (withChoices ? picker : text).focus();
-    }
-    text.onkeydown = event => {
-        if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); add(); }
-    };
-    const entry = el('div', ...(withChoices ? [ui.wrap(picker)] : []), textNode, ui.button(addLabel, add));
-    entry.className = 'cm-row';
-    const node = el('div', selectedList, entry);
-    node.className = 'cm-values';
-    render();
-    return {node, read() {
-        const result = new Map(selected);
-        for (const value of pending()) { result.set(String(value), value); }
-        return Array.from(result.values());
-    }};
-}
-
-function exclusionChoices(info) {
-    if (info?.type === 'checkbox') {
-        return [{value: '1', label: 'Да'}, {value: '0', label: 'Нет'}];
-    }
-    if (!['select', 'multiselect', 'radiobutton'].includes(info?.type)) { return []; }
-    return (info.enums || []).map(item => ({label: String(item.value), value: String(item.value)}));
-}
-
-function ruleForm(config, save, ui) {
-    const {field, section, button} = ui;
-    const s = config.settings || {};
-    const catalog = fieldCatalog(config);
-    const form = el('form');
-    const automatic = checked('Склеивать дубли при создании и изменении контакта', s.auto_enabled);
-    const delay = input('number', s.delay_seconds ?? 0);
-    delay.min = '0'; delay.max = '2592000'; delay.required = true;
-    const groups = el('div');
-    groups.className = 'cm-rule-groups';
-    const groupReaders = new Map();
-
-    function logic(text) {
-        const node = el('span', text);
-        node.className = 'cm-logic';
-        return node;
-    }
-    function addGroup(keys) {
-        const group = el('div');
-        group.className = 'cm-group';
-        const list = el('div');
-        list.className = 'cm-rule-fields';
-        const conditions = new Map();
-        function updateRemoveButtons() {
-            for (const control of list.querySelectorAll('[data-remove-condition]')) { control.hidden = conditions.size < 2; }
-        }
-        function addCondition(key) {
-            const picker = fieldPicker(ui, key, catalog);
-            const remove = button('Убрать условие', () => {
-                conditions.delete(row); row.remove(); updateRemoveButtons();
-            });
-            remove.setAttribute('data-remove-condition', '');
-            const row = el('div', logic('И'), picker.node, remove);
-            row.className = 'cm-row';
-            conditions.set(row, picker.read);
-            list.append(row);
-            updateRemoveButtons();
-        }
-        keys.forEach(addCondition);
-        group.append(logic('ИЛИ'), list, button('Добавить условие', () => addCondition('email')),
-            button('Удалить группу', () => { group.remove(); groupReaders.delete(group); }));
-        groupReaders.set(group, () => Array.from(conditions.values(), read => read()));
-        groups.append(group);
-    }
-    (s.groups || [['phone'], ['email']]).forEach(addGroup);
-
-    const phones = valueList(ui, s.exclude_phones || [], [], {
-        label: 'Исключаемый телефон', addLabel: 'Добавить телефон', placeholder: '+7 999 123-45-67'
-    });
-    const tags = valueList(ui, s.exclude_tags || [], (config.tags || []).map(tag => ({label: tag.name, value: tag.id})), {
-        label: 'Исключаемый тег', addLabel: 'Добавить тег', placeholder: config.tags?.length ? 'Выберите тег' : 'Название тега'
-    });
-    const primary = select(primaryOptions, s.primary || 'oldest');
-    const responsible = select(priorities, s.responsible || 'primary');
-    function mapping(items, isPriority) {
-        const rows = el('div');
-        const readers = new Map();
-        function add(key, value) {
-            let editor;
-            const container = el('div');
-            function setEditor(key, initial = []) {
-                editor = valueList(ui, initial, exclusionChoices(catalog.details.get(key)), {
-                    label: 'Исключаемое значение', addLabel: 'Добавить значение', placeholder: 'Значение поля'
-                });
-                container.replaceChildren(editor.node);
-            }
-            const picker = fieldPicker(ui, key, catalog, isPriority ? undefined : selected => setEditor(selected));
-            let priority;
-            if (isPriority) {
-                priority = select(priorities, value || 'primary');
-                priority.setAttribute('aria-label', 'Источник значения');
-                container.append(ui.wrap(priority));
-            } else { setEditor(key, value); }
-            const row = el('div', picker.node, container, button('Убрать поле', () => { row.remove(); readers.delete(row); }));
-            row.className = 'cm-row';
-            rows.append(row);
-            readers.set(row, () => [picker.read(), isPriority ? priority.value : editor.read()]);
-        }
-        Object.entries(items || {}).forEach(([key, value]) => add(key, value));
-        return {
-            node: el('div', rows, button('Добавить поле контакта', () => add('name'))),
-            read() {
-                const result = {};
-                for (const get of readers.values()) {
-                    const [key, value] = get();
-                    if (Object.hasOwn(result, key)) { throw new Error('Поле указано дважды.'); }
-                    if (!isPriority && !value.length) { throw new Error('Введите значение исключения.'); }
-                    result[key] = value;
-                }
-                return result;
-            }
-        };
-    }
-    const excludes = mapping(s.exclude_fields, false);
-    const priority = mapping(s.field_priority, true);
-    const submit = button('Сохранить правила', null, 'cm-primary');
-    submit.type = 'submit';
-    const webhookState = el('p', hookStatus(config));
-    webhookState.className = 'cm-help';
-    webhookState.setAttribute('data-cm-hook-status', '');
-    webhookState.hidden = !automatic.control.checked;
-    automatic.control.setAttribute('data-cm-automatic', '');
-    automatic.control.onchange = () => {
-        const changed = automatic.control.checked !== Boolean(config.settings.auto_enabled);
-        webhookState.hidden = !automatic.control.checked && !changed;
-        webhookState.textContent = changed ? 'Изменение вступит в силу после сохранения правил.' : hookStatus(config);
-    };
-    form.append(section('Обработка', automatic.node, webhookState, field('Задержка перед склейкой, сек.', delay)),
-        section('Условия совпадения', el('p', 'Внутри группы должны совпасть все поля. Достаточно совпадения одной группы.'),
-            groups, button('Добавить группу', () => addGroup(['phone']))),
-        section('Исключения', el('h4', 'Телефоны'), phones.node, el('h4', 'Теги'), tags.node,
-            el('h4', 'Значения полей'), excludes.node),
-        section('Объединение', field('Как выбрать основную карточку', primary), field('Откуда взять ответственного', responsible),
-            el('h4', 'Приоритет значений полей'), priority.node), submit);
-    if (config.can_edit === false) {
-        for (const control of form.elements) { control.disabled = true; }
-    }
-    form.onsubmit = event => {
-        event.preventDefault();
-        save(submit, () => {
-            const conditions = Array.from(groupReaders.values(), read => read());
-            if (!conditions.length || conditions.some(group => !group.length)) {
-                throw new Error('Добавьте хотя бы одно условие в каждую группу.');
-            }
-            return {settings: {
-                ...s, auto_enabled: automatic.control.checked, delay_seconds: Number(delay.value),
-                groups: conditions, primary: primary.value, responsible: responsible.value,
-                exclude_phones: phones.read(), exclude_tags: tags.read(),
-                exclude_fields: excludes.read(), field_priority: priority.read()
-            }};
-        });
-    };
-    return form;
-}
-
 function hookStatus(config) {
     if (config.can_edit === false || !config.account) { return 'Недоступно для этого подключения.'; }
     if (!config.active) { return 'Обработка выключена.'; }
     if (!config.settings.auto_enabled) { return 'Автоматическая склейка выключена.'; }
     return config.connected_at ? 'Регистрация подтверждена ' + displayDate(config.connected_at) + '.'
         : 'Ожидает подтверждения регистрации в amoCRM.';
+}
+
+function markTab(tab, rules, content, nav, historyAction) {
+    rules.hidden = tab !== 'rules';
+    content.hidden = tab === 'rules';
+    historyAction?.setAttribute('aria-current', tab === 'history' ? 'page' : 'false');
+    for (const control of nav.querySelectorAll('[data-tab]')) {
+        const active = control.dataset.tab === tab;
+        control.setAttribute('aria-current', active ? 'page' : 'false');
+        control.classList.toggle('fi-active', active);
+    }
 }
 
 function mountPanel(root, request) {
@@ -401,16 +111,17 @@ function mountPanel(root, request) {
     const content = root.querySelector('[data-cm-content]');
     const nav = root.querySelector('[data-cm-tabs]');
     const message = root.querySelector('[data-cm-message]');
-    const domainLabel = root.querySelector('[data-cm-account]');
-    const stateLabel = root.querySelector('[data-cm-status]');
+    const rules = root.querySelector('[data-cm-rules]');
     const feedback = root.querySelector('[data-cm-auth-feedback]');
-    if (!content || !nav || !message) { return; }
+    if (!content || !rules || !nav || !message) { return; }
     let pane;
+    let tab = 'rules';
     let openTab;
     let settings;
     let disposed = false;
     let filter = {contact_id: '', from: '', to: '', page: 1};
     let catalog = {...standardFields};
+    let statusRequest = 0;
 
     function notice(text, failed = false) {
         message.textContent = text;
@@ -419,7 +130,12 @@ function mountPanel(root, request) {
 
     function showSettings(config) {
         settings = Object.assign(settings || {}, config);
-        catalog = fieldCatalog(config).names;
+        if (config.fields) {
+            catalog = {...standardFields};
+            for (const info of config.fields) { catalog['cf:' + info.id] = info.name; }
+        }
+        const domainLabel = root.querySelector('[data-cm-account]');
+        const stateLabel = root.querySelector('[data-cm-status]');
         if (domainLabel) {
             domainLabel.textContent = config.account
                 ? (config.account.includes('.') ? config.account : config.account + '.amocrm.ru')
@@ -436,12 +152,13 @@ function mountPanel(root, request) {
             toggle.hidden = (toggle.dataset.cmToggle === 'on') === config.active;
             toggle.disabled = !(config.can_edit ?? (root.dataset.canConfigure === '1'));
         }
-        for (const hooks of root.querySelectorAll('[data-cm-hook-status]')) {
-            const automatic = hooks.closest('form')?.querySelector('[data-cm-automatic]');
-            const changed = automatic && automatic.checked !== Boolean(config.settings.auto_enabled);
-            hooks.hidden = Boolean(automatic && !automatic.checked && !changed);
-            hooks.textContent = changed ? 'Изменение вступит в силу после сохранения правил.' : hookStatus(config);
-        }
+        const hooks = root.querySelector('[data-cm-hook-status]');
+        if (hooks) { hooks.textContent = hookStatus(settings); }
+    }
+    async function refreshSettings() {
+        const sequence = ++statusRequest;
+        const fresh = await request('settings');
+        if (!disposed && sequence === statusRequest) { showSettings(fresh); }
     }
     async function action(control, perform, success) {
         const origin = pane;
@@ -478,7 +195,7 @@ function mountPanel(root, request) {
             if (isMerge) { ask(control, 'Объединить совпавшие контакты во всей базе по сохранённым правилам?', submit); }
             else { submit(); }
         }, isMerge ? '' : 'cm-primary');
-        launch.disabled = settings?.write_enabled === false;
+        launch.disabled = !settings?.write_enabled;
         return launch;
     }
     function scanStatus(scan) {
@@ -541,7 +258,7 @@ function mountPanel(root, request) {
         page.data.forEach(item => {
             const check = input('checkbox');
             check.setAttribute('aria-label', 'Выбрать склейку ' + item.id);
-            check.disabled = !item.can_undo || settings?.write_enabled === false;
+            check.disabled = !item.can_undo || !settings?.write_enabled;
             check.onchange = () => {
                 if (check.checked) { selected.add(item.id); } else { selected.delete(item.id); }
                 rollback.disabled = !selected.size;
@@ -559,29 +276,23 @@ function mountPanel(root, request) {
         target.append(grid.node, pages, rollback);
     }
 
-    openTab = async tab => {
-        const target = el('div');
-        target.dataset.section = tab;
+    openTab = async name => {
+        tab = name;
+        markTab(tab, rules, content, nav, page.querySelector('[data-cm-history]'));
+        const target = tab === 'rules' ? rules : el('div');
         pane = target;
+        if (tab === 'rules') {
+            content.replaceChildren();
+            notice('');
+            return;
+        }
+        target.dataset.section = tab;
         content.replaceChildren(target);
-        page.querySelector('[data-cm-history]')?.setAttribute('aria-current', tab === 'history' ? 'page' : 'false');
-        nav.querySelectorAll('[data-tab]').forEach(control => {
-            const active = control.dataset.tab === tab;
-            control.setAttribute('aria-current', active ? 'page' : 'false');
-            control.classList.toggle('fi-active', active);
-        });
         notice('Загрузка…');
         try {
-            if (tab === 'rules') {
-                const config = await request('settings');
-                if (disposed || target !== pane) { return; }
-                showSettings(config);
-                target.append(ruleForm(settings, (control, payload) => action(control,
-                    () => request('settings', 'PUT', payload()), async () => {
-                        await openTab('rules');
-                        notice('Правила сохранены.');
-                    }), ui));
-            } else if (tab === 'history') {
+            if (!settings) { await refreshSettings(); }
+            if (disposed || pane !== target) { return; }
+            if (tab === 'history') {
                 const summary = el('div', 'Загрузка…');
                 target.append(section('Статистика за всё время', summary, button('Обновить', () => openTab('history'))));
                 await Promise.all([historyStatistics(summary), history(target)]);
@@ -591,9 +302,9 @@ function mountPanel(root, request) {
                     section('Обработать все контакты', el('p', 'Анализ запишет найденные пары в историю. При объединении изменятся карточки в amoCRM.'),
                         runScan('analyze'), runScan('merge')));
             }
-            if (target === pane) { notice(''); }
+            if (!disposed && target === pane) { notice(''); }
         } catch (error) {
-            if (target === pane) {
+            if (!disposed && target === pane) {
                 notice(error.message || 'Ошибка загрузки.', true);
                 target.append(button('Повторить загрузку', () => openTab(tab)));
             }
@@ -620,8 +331,7 @@ function mountPanel(root, request) {
             if (refreshingAccount) { return; }
             refreshingAccount = true;
             try {
-                const fresh = await request('settings');
-                if (!disposed) { showSettings(fresh); }
+                await refreshSettings();
             } catch (error) {
                 if (!disposed) { notice(error.message || 'Не удалось обновить статус подключения.', true); }
             } finally { refreshingAccount = false; }
@@ -643,21 +353,17 @@ function mountPanel(root, request) {
                     location.assign(url.href);
                     return;
                 }
-                root.removeAttribute('data-connect-shared');
-                control.hidden = true;
-                await openTab('rules');
-                notice('Подключение платформы привязано.');
+                if (!disposed) { location.reload(); }
             } else {
                 const enable = control.dataset.cmToggle === 'on';
                 const result = await request('settings', 'PUT', {active: enable});
-                if (!settings) { showSettings(await request('settings')); }
+                if (disposed) { return; }
+                ++statusRequest;
+                if (!settings) { await refreshSettings(); }
                 else {
-                    // Preserve the open form and unsaved field edits; refresh only its persisted access state.
-                    Object.assign(settings, result, {write_enabled: result.active && settings.can_edit !== false});
-                    showSettings(settings);
+                    showSettings({...settings, ...result, write_enabled: result.active && settings.can_edit !== false});
                 }
-                const tab = pane?.dataset.section;
-                if (tab && tab !== 'rules') { await openTab(tab); }
+                if (tab !== 'rules') { await openTab(tab); }
                 notice(result.active ? 'Обработка включена.' : 'Обработка выключена.');
             }
         } catch (error) {
@@ -666,10 +372,30 @@ function mountPanel(root, request) {
             if (!control.hasAttribute('data-cm-toggle') || settings?.can_edit !== false) { control.disabled = false; }
         }
     }
+    const component = root.closest('[wire\\:id]') || page;
+    const refreshStatus = () => refreshSettings().catch(error => {
+        if (!disposed) { notice(error.message || 'Не удалось обновить статус подключения.', true); }
+    });
+    let stopMorph;
+    function watchMorph() {
+        stopMorph = window.Livewire?.hook('morphed', ({el}) => {
+            if (!disposed && el === component) {
+                markTab(tab, rules, content, nav, page.querySelector('[data-cm-history]'));
+                if (settings) { showSettings(settings); }
+            }
+        });
+    }
+    if (window.Livewire) { watchMorph(); }
+    else { document.addEventListener('livewire:init', watchMorph, {once: true}); }
     page.addEventListener('click', headerClick);
+    component.addEventListener('contact-merge-rules-saved', refreshStatus);
     openTab('rules');
+    refreshStatus();
     return () => {
         disposed = true;
+        stopMorph?.();
+        document.removeEventListener('livewire:init', watchMorph);
+        component.removeEventListener('contact-merge-rules-saved', refreshStatus);
         page.removeEventListener('click', headerClick);
         nav.removeEventListener('click', navigate);
     };
@@ -677,12 +403,16 @@ function mountPanel(root, request) {
 
 class ContactMergePanel extends HTMLElement {
     connectedCallback() {
-        this.cleanup?.();
-        this.cleanup = mountPanel(this, (path, method, data) => this.request(path, method, data));
+        queueMicrotask(() => {
+            if (this.isConnected && !this.cleanup) {
+                this.cleanup = mountPanel(this, (path, method, data) => this.request(path, method, data));
+            }
+        });
     }
 
     disconnectedCallback() {
         this.cleanup?.();
+        this.cleanup = null;
     }
 
     async request(path, method = 'GET', data) {

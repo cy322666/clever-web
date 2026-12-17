@@ -14,26 +14,39 @@
 
 <x-filament-panels::page>
     <clever-contact-merge-panel
-        wire:ignore
+        wire:key="contact-merge-panel-{{ $this->getRecord()->getKey() }}"
         class="clever-contact-merge"
         @if ($canConnectShared) data-connect-shared @endif
         data-can-configure="{{ (int) $canConfigure }}"
         data-csrf="{{ csrf_token() }}"
         data-api="{{ url('/contact-merge/panel-api') }}"
     >
-        <p role="status" aria-live="polite" data-cm-auth-feedback></p>
-        <p role="status" aria-live="polite" class="cm-message" data-cm-message></p>
+        <p wire:ignore role="status" aria-live="polite" data-cm-auth-feedback></p>
+        <p wire:ignore role="status" aria-live="polite" class="cm-message" data-cm-message></p>
 
         <div class="cm-layout">
             <div class="cm-main">
-                <x-filament::tabs label="Разделы автосклейки" data-cm-tabs>
+                <x-filament::tabs label="Разделы автосклейки" data-cm-tabs wire:ignore>
                     @foreach ($tabs as $key => [$label, $icon])
                         <x-filament::tabs.item :active="$loop->first" :icon="$icon" :data-tab="$key">
                             {{ $label }}
                         </x-filament::tabs.item>
                     @endforeach
                 </x-filament::tabs>
-                <div data-cm-content></div>
+                <div data-cm-rules wire:ignore.self>
+                    <form wire:submit="saveRules" class="cm-native-form">
+                        {{ $this->form }}
+
+                        @if ($canEditRules)
+                            <div>
+                                <x-filament::button type="submit" wire:target="saveRules" wire:loading.attr="disabled">
+                                    Сохранить правила
+                                </x-filament::button>
+                            </div>
+                        @endif
+                    </form>
+                </div>
+                <div data-cm-content wire:ignore hidden></div>
             </div>
             <aside>
                 <x-filament::section compact>
@@ -61,9 +74,9 @@
 
         <x-filament::modal id="contact-merge-account" heading="Подключение amoCRM" width="md">
             <dl class="cm-access">
-                <div><dt>Аккаунт</dt><dd data-cm-account>{{ $account?->subdomain ?: 'Не подключён' }}</dd></div>
-                <div><dt>Обработка контактов</dt><dd data-cm-status>Загрузка…</dd></div>
-                <div><dt>Автосклейка по вебхукам</dt><dd data-cm-hook-status>Загрузка…</dd></div>
+                <div><dt>Аккаунт</dt><dd wire:ignore data-cm-account>{{ $account?->subdomain ?: 'Не подключён' }}</dd></div>
+                <div><dt>Обработка контактов</dt><dd wire:ignore data-cm-status>Загрузка…</dd></div>
+                <div><dt>Автосклейка по вебхукам</dt><dd wire:ignore data-cm-hook-status>Загрузка…</dd></div>
             </dl>
         </x-filament::modal>
 

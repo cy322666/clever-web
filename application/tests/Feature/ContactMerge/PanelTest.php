@@ -117,6 +117,53 @@ class PanelTest extends TestCase
         Livewire::test(ManageContactMerge::class, ['record' => $this->other->id])->assertNotFound();
     }
 
+    public function test_native_form_preserves_saved_rules_when_a_field_or_tag_disappears_and_widget_is_paused(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $before = array_replace($this->own->options(), [
+            'groups' => [['phone', 'cf:91'], ['email']],
+            'exclude_tags' => [5, 'Бывший клиент'],
+            'exclude_phones' => ['+7 999 123-45-67'],
+            'exclude_fields' => ['cf:91' => ['Архив', 34], 'name' => ['Тест']],
+            'field_priority' => ['cf:91' => 'secondary'],
+            'primary' => 'with_leads', 'responsible' => 'oldest',
+        ]);
+        $this->own->update(['settings' => $before]);
+        $page = Livewire::test(ManageContactMerge::class, ['record' => $this->own->id]);
+        $page->assertSee('Сохранить правила')->assertSee('fi-fo-repeater', false)
+            ->assertSee('fi-toggle', false)->assertSee('wire:submit="saveRules"', false)
+            ->assertSet('data.primary', 'with_leads');
+        $this->putJson(self::URL.'settings', ['active' => false])->assertOk();
+        $page->set('data.delay_seconds', 75)->set('data.auto_enabled', true)
+            ->set('data.user_id', 2)->set('data.enabled', true)->call('saveRules')
+            ->assertHasNoFormErrors()->assertDispatched('contact-merge-rules-saved');
+        $saved = $this->own->fresh();
+        $this->assertFalse($saved->enabled);
+        $this->assertSame(1, $saved->user_id);
+        $this->assertSame(array_replace($before, ['delay_seconds' => 75, 'auto_enabled' => true]), $saved->options());
+        $this->assertFalse($this->other->fresh()->options()['auto_enabled']);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_native_form_validates_bad_rules_and_rechecks_subscription_at_submit(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $original = $this->own->options();
+        $page = Livewire::test(ManageContactMerge::class, ['record' => $this->own->id]);
+        $page->set('data.delay_seconds', -1)->call('saveRules')->assertHasFormErrors(['delay_seconds' => 'min']);
+        $page->set('data.delay_seconds', 60)->set('data.exclude_phones', ['bad'])->call('saveRules')
+            ->assertHasErrors(['data.exclude_phones.0']);
+        $page->set('data.exclude_phones', [])->set('data.groups', [])->call('saveRules')
+            ->assertHasFormErrors(['groups']);
+        $this->assertSame($original, $this->own->fresh()->options());
+        DB::table('apps')->where('user_id', 1)->update(['expires_tariff_at' => now()->subDay()->toDateString()]);
+        $page->call('save', false)->assertForbidden();
+        $this->assertSame($original, $this->own->fresh()->options());
+        Queue::assertNothingPushed();
+    }
+
     public function test_guests_and_disabled_platform_users_cannot_access_panel_endpoints(): void
     {
         $this->getJson(self::URL.'settings')->assertUnauthorized();

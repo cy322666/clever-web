@@ -4,26 +4,34 @@ import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 
 const source = readFileSync(new URL('../../public/js/app/contact-merge.js', import.meta.url), 'utf8');
-const {fieldCatalog, exclusionChoices, hookStatus} = runInNewContext(
-    source + '\n;({fieldCatalog, exclusionChoices, hookStatus})',
+const {markTab, hookStatus} = runInNewContext(
+    source + '\n;({markTab, hookStatus})',
     {HTMLElement: class {}, customElements: {get: () => true}}
 );
 
-test('field selection includes installed rules when the amoCRM catalog is unavailable or a field was removed', () => {
-    const settings = {groups: [['phone', 'cf:81']], exclude_fields: {'cf:82': ['Москва']}, field_priority: {'cf:83': 'oldest'}};
-    const catalog = fieldCatalog({settings, fields: [{id: 81, name: 'Направление'}]});
-    assert.equal(catalog.names['cf:81'], 'Направление');
-    assert.equal(catalog.names['cf:82'], 'Сохранённое поле №82');
-    assert.equal(catalog.names['cf:83'], 'Сохранённое поле №83');
-    assert.equal(catalog.names.phone, 'Телефон');
-});
-
-test('field exclusions store the amoCRM value instead of its option ID', () => {
-    const options = [{id: 71, value: 'Постоянный клиент'}];
-    assert.equal(exclusionChoices({type: 'select', enums: options})[0].value, 'Постоянный клиент');
-    assert.equal(exclusionChoices({type: 'multiselect', enums: options})[0].value, 'Постоянный клиент');
-    assert.equal(exclusionChoices({type: 'checkbox'})[1].value, '0');
-    assert.equal(exclusionChoices({type: 'multitext', enums: options}).length, 0);
+test('changing sections keeps the native rules form and its unsaved values mounted', () => {
+    const input = {value: '120'};
+    const rules = {hidden: false, firstChild: input};
+    const content = {hidden: true};
+    const link = key => ({
+        dataset: {tab: key},
+        setAttribute(name, value) { this[name] = value; },
+        classList: {toggle(name, flag) { this[name] = flag; }}
+    });
+    const buttons = [link('rules'), link('scan')];
+    const history = link('history');
+    const nav = {querySelectorAll: () => buttons};
+    for (const tab of ['scan', 'history', 'rules']) {
+        markTab(tab, rules, content, nav, history);
+        assert.equal(rules.hidden, tab !== 'rules');
+        assert.equal(content.hidden, tab === 'rules');
+        assert.equal(history['aria-current'], tab === 'history' ? 'page' : 'false');
+        for (const control of buttons) {
+            assert.equal(control.classList['fi-active'], control.dataset.tab === tab);
+        }
+    }
+    assert.equal(rules.firstChild, input);
+    assert.equal(input.value, '120');
 });
 
 test('webhook state only shows a confirmed date for an enabled, accessible automatic configuration', () => {

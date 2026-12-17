@@ -2,29 +2,23 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\ContactMerge\ConnectWebhooks;
 use App\Models\Core\Account;
 use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\amoCRM\Client;
 use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\ContactMerge\Access;
-use App\Services\ContactMerge\SharedAuthorization;
-use App\Services\ContactMerge\Api\AmoContactMergeService;
 use App\Services\ContactMerge\Discovery;
 use App\Services\ContactMerge\Operations;
-use App\Services\ContactMerge\Rules\ContactMergeRules;
+use App\Services\ContactMerge\SettingsEditor;
+use App\Services\ContactMerge\SharedAuthorization;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
-use InvalidArgumentException;
 
 class ContactMergeController extends Controller
 {
-    public function __construct(private Access $access, private Discovery $discovery) {}
+    public function __construct(private Access $access, private Discovery $discovery, private SettingsEditor $editor) {}
 
     private function setting(Request $request): Setting
     {
@@ -74,70 +68,12 @@ class ContactMergeController extends Controller
 
     public function settings(Request $request): JsonResponse
     {
-        $setting = $this->setting($request);
-        $allowed = $this->access->subscribed($setting);
-        $catalogs = ['fields' => [], 'tags' => []];
-        if ($allowed) {
-            foreach (array_keys($catalogs) as $catalog) {
-                try {
-                    $key = implode('.', ['cm.editor', $setting->account_id, $setting->account->amo_account_id, $catalog]);
-                    $catalogs[$catalog] = Cache::remember($key, 600, fn () =>
-                        app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account])->{$catalog}());
-                } catch (\Throwable) {
-                    // Rules already saved for this account remain editable when a directory is unavailable.
-                }
-            }
-        }
-
-        return response()->json(['settings' => $setting->options(), 'active' => $setting->enabled,
-            'can_edit' => $allowed, 'write_enabled' => $allowed && $setting->enabled,
-            'account' => $setting->account?->subdomain, 'connected_at' => $setting->connected_at] + $catalogs);
+        return response()->json($this->editor->settings($this->setting($request)));
     }
 
     public function update(Request $request): JsonResponse
     {
-        $setting = $this->setting($request);
-        abort_unless($this->access->subscribed($setting), 403);
-        $keys = array_keys($setting->options());
-        $input = $request->validate([
-            'active' => 'required_without:settings|boolean',
-            'settings' => ['required_without:active', 'array:'.implode(',', $keys), 'min:1'],
-            'settings.groups' => 'required_with:settings|array|max:50', 'settings.groups.*' => 'array|max:50',
-            'settings.delay_seconds' => 'required_with:settings|integer|min:0|max:2592000',
-            'settings.auto_enabled' => 'required_with:settings|boolean',
-        ]);
-        if (array_key_exists('settings', $input)) {
-            $input['settings'] = array_replace(ContactMergeRules::defaults(), $input['settings']);
-            $input['settings']['auto_enabled'] = (bool) $input['settings']['auto_enabled'];
-            $input['settings']['delay_seconds'] = (int) $input['settings']['delay_seconds'];
-            try {
-                new ContactMergeRules($input['settings']);
-            } catch (InvalidArgumentException $error) {
-                throw ValidationException::withMessages(['settings' => $error->getMessage()]);
-            }
-        }
-        $result = DB::transaction(function () use ($setting, $input) {
-            $locked = Setting::where('account_id', $setting->account_id)->whereKey($setting->id)->lockForUpdate()->firstOrFail();
-            $old = $locked->options();
-            $options = $input['settings'] ?? $old;
-            $wasEnabled = $locked->enabled;
-            $locked->fill(['enabled' => $input['active'] ?? $wasEnabled, 'settings' => $options]);
-            if (! $locked->enabled || ! $options['auto_enabled']) {
-                $locked->connected_at = null;
-            }
-            $locked->save();
-            if ($locked->enabled && $options['auto_enabled']) {
-                if (! $old['auto_enabled'] || ! $wasEnabled || ! $locked->connected_at) {
-                    ConnectWebhooks::dispatchAfterCommit($locked->id, $locked->account_id);
-                }
-                if (! $old['auto_enabled'] || ! $wasEnabled || Arr::except($old, ['delay_seconds']) !== Arr::except($options, ['delay_seconds'])) {
-                    $this->discovery->reindex($locked);
-                }
-            }
-            return ['settings' => $options, 'active' => $locked->enabled, 'connected_at' => $locked->connected_at];
-        });
-
-        return response()->json($result);
+        return response()->json($this->editor->save($this->setting($request), $request->all()));
     }
 
     public function scans(Request $request): JsonResponse

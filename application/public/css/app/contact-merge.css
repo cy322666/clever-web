@@ -1,6 +1,5 @@
 .clever-contact-merge {
     --cm-muted: var(--gray-600);
-    --cm-line: var(--gray-200);
     --cm-error: var(--danger-700);
     display: grid;
     gap: 1.5rem;
@@ -9,19 +8,19 @@
 
 .dark .clever-contact-merge {
     --cm-muted: var(--gray-400);
-    --cm-line: var(--gray-700);
     --cm-error: var(--danger-400);
 }
 
 [data-cm-toggle][hidden],
 [data-cm-connect][hidden],
 [data-cm-account-action][hidden],
-.clever-contact-merge [hidden],
+.clever-contact-merge [data-cm-rules][hidden],
+.clever-contact-merge [data-cm-content][hidden],
 .clever-contact-merge :is([data-cm-message], [data-cm-auth-feedback]):empty {
     display: none;
 }
 
-.clever-contact-merge .fi-tabs {
+.clever-contact-merge [data-cm-tabs] {
     justify-self: start;
     max-width: 100%;
 }
@@ -52,11 +51,11 @@
     line-height: 1.5;
 }
 
-.clever-contact-merge :is([data-cm-content], .fi-section, form, .fi-input-wrp, .cm-field, .cm-picker) {
+.clever-contact-merge :is([data-cm-rules], [data-cm-content], .cm-field, .cm-native-form) {
     min-width: 0;
 }
 
-.clever-contact-merge :is([data-cm-content] > div, [data-cm-content] form:not(.cm-filters), .cm-fields) {
+.clever-contact-merge :is([data-cm-content] > div, .cm-native-form, .cm-fields) {
     display: grid;
     gap: 1.25rem;
 }
@@ -65,7 +64,7 @@
     gap: 1rem;
 }
 
-.clever-contact-merge :is(.cm-fields, form, [data-cm-content] > div) > .fi-btn {
+.clever-contact-merge :is(.cm-fields, [data-cm-content] > div) > .fi-btn {
     justify-self: start;
 }
 
@@ -105,64 +104,17 @@
     gap: .375rem;
 }
 
-.clever-contact-merge :is(.cm-field-label, .cm-check) {
+.clever-contact-merge .cm-field-label {
     font-size: .875rem;
     font-weight: 500;
     line-height: 1.5;
 }
 
-.clever-contact-merge .cm-check,
-.clever-contact-merge .cm-row,
-.clever-contact-merge .cm-value-row,
-.clever-contact-merge .cm-picker,
 .clever-contact-merge .cm-filters {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: .625rem;
-}
-
-.clever-contact-merge .cm-filters {
     align-items: flex-end;
-}
-
-.clever-contact-merge .cm-check { flex-wrap: nowrap; }
-.clever-contact-merge .cm-picker { flex: 1 1 12rem; }
-.clever-contact-merge .cm-picker > .fi-input-wrp { flex: 1 1 9rem; }
-.clever-contact-merge .cm-picker > div:has(> datalist) { flex: 1 1 12rem; min-width: 0; }
-.clever-contact-merge .cm-value-row > span { overflow-wrap: anywhere; }
-.clever-contact-merge .cm-fields > h4 { font-size: .875rem; font-weight: 600; }
-.clever-contact-merge .cm-row > :is(.cm-field, .fi-input-wrp) { flex: 1 1 10rem; }
-.clever-contact-merge .cm-fields .fi-input-wrp { max-width: 100%; }
-.clever-contact-merge .cm-check input { flex: none; }
-.clever-contact-merge .cm-group {
-    min-width: 0;
-    border: 1px solid var(--cm-line);
-    border-radius: .75rem;
-    padding: 1rem;
-}
-
-.clever-contact-merge :is(.cm-rule-groups, .cm-rule-fields, .cm-values, .cm-selected-values) {
-    display: grid;
     gap: .625rem;
-    min-width: 0;
-}
-
-.clever-contact-merge .cm-group > .fi-btn,
-.clever-contact-merge .cm-fields > div > .fi-btn {
-    margin-block-start: .625rem;
-    margin-inline-end: .5rem;
-}
-
-.clever-contact-merge .cm-logic {
-    color: var(--cm-muted);
-    font-size: .75rem;
-    font-weight: 600;
-}
-
-.clever-contact-merge .cm-rule-fields > .cm-row:first-child > .cm-logic,
-.clever-contact-merge .cm-rule-groups > .cm-group:first-child > .cm-logic {
-    display: none;
 }
 
 .clever-contact-merge div:has(> table) {
@@ -175,21 +127,12 @@
     font-size: .875rem;
 }
 
-@media (min-width: 72rem) {
-    .clever-contact-merge .cm-fields:has(> .cm-field + .cm-field) {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .clever-contact-merge .cm-fields:has(> .cm-field + .cm-field) > :not(.cm-field) {
-        grid-column: 1 / -1;
-    }
-}
-
 @media (max-width: 70rem) {
     .clever-contact-merge .cm-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 40rem) {
-    .clever-contact-merge .fi-tabs {
+    .clever-contact-merge [data-cm-tabs] {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: .25rem;
@@ -197,15 +140,11 @@
         justify-self: stretch;
     }
 
-    .clever-contact-merge .fi-tabs-item {
+    .clever-contact-merge [data-cm-tabs] .fi-tabs-item {
         justify-content: flex-start;
         white-space: normal;
         padding-inline: .5rem;
     }
 
-    .clever-contact-merge .cm-row,
-    .clever-contact-merge .cm-picker { gap: .5rem; }
-
     .clever-contact-merge .cm-filters > .cm-field { flex: 1 1 9rem; }
-    .clever-contact-merge .cm-group { padding: .75rem; }
 }
