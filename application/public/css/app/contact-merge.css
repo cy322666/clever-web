@@ -89,6 +89,10 @@
 
 .clever-contact-merge .cm-access .fi-badge { width: fit-content; }
 
+.clever-contact-merge .cm-history-stats {
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+}
+
 .clever-contact-merge :is(.cm-message, [data-cm-auth-feedback]) {
     font-size: .875rem;
     line-height: 1.5;

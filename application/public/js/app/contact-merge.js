@@ -489,6 +489,25 @@ function mountPanel(root, request) {
         if (scan.created_at) { detail.push(displayDate(scan.created_at)); }
         return el('p', detail.filter(Boolean).join(' · '));
     }
+    async function historyStatistics(summary) {
+        try {
+            const stats = await request('statistics');
+            const metrics = el('dl');
+            metrics.className = 'cm-access cm-history-stats';
+            if (stats.indexed_contacts != null) {
+                metrics.append(el('div', el('dt', 'Контактов в индексе'), el('dd', stats.indexed_contacts)));
+            }
+            const counts = Object.entries(stats.counts || {});
+            for (const [status, count] of counts) {
+                metrics.append(el('div', el('dt', labels[status] || status), el('dd', count)));
+            }
+            summary.replaceChildren(metrics);
+            if (!counts.length) { summary.append(el('p', 'Статистика появится после первой обработки.')); }
+        } catch {
+            summary.textContent = 'Не удалось загрузить статистику.';
+        }
+    }
+
     async function history(target) {
         const contact = input('number', filter.contact_id); contact.min = 1;
         const from = input('date', filter.from);
@@ -563,20 +582,14 @@ function mountPanel(root, request) {
                         notice('Правила сохранены.');
                     }), ui));
             } else if (tab === 'history') {
-                await history(target);
-            } else {
+                const summary = el('div', 'Загрузка…');
+                target.append(section('Статистика за всё время', summary, button('Обновить', () => openTab('history'))));
+                await Promise.all([historyStatistics(summary), history(target)]);
+            } else if (tab === 'scan') {
                 const stats = await request('statistics');
-                if (tab === 'scan') {
-                    target.append(section('Последний запуск', scanStatus(stats.scan), button('Обновить', () => openTab('scan'))),
-                        section('Обработать все контакты', el('p', 'Анализ запишет найденные пары в историю. При объединении изменятся карточки в amoCRM.'),
-                            runScan('analyze'), runScan('merge')));
-                } else {
-                    const grid = table(['Результат', 'Пар контактов']);
-                    Object.entries(stats.counts || {}).forEach(([key, count]) => grid.body.append(tableRow([labels[key] || key, count])));
-                    if (stats.indexed_contacts != null) { target.append(el('p', 'Контактов в индексе: ' + stats.indexed_contacts)); }
-                    target.append(grid.body.children.length ? grid.node : el('p', 'Статистика появится после первой обработки.'));
-                    target.append(button('Обновить', () => openTab('stats')));
-                }
+                target.append(section('Последний запуск', scanStatus(stats.scan), button('Обновить', () => openTab('scan'))),
+                    section('Обработать все контакты', el('p', 'Анализ запишет найденные пары в историю. При объединении изменятся карточки в amoCRM.'),
+                        runScan('analyze'), runScan('merge')));
             }
             if (target === pane) { notice(''); }
         } catch (error) {
