@@ -131,7 +131,7 @@ class SqnsForm
 
                         Actions::make([
                             Action::make('support')
-                                ->label('Написать в поддержку')
+                                ->label('Оплатить виджет')
                                 ->icon('heroicon-o-chat-bubble-left-right')
                                 ->color('gray')
                                 ->url(BranchBilling::SUPPORT_CHAT_URL, shouldOpenInNewTab: true),

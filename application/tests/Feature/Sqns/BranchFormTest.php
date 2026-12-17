@@ -144,6 +144,7 @@ class BranchFormTest extends TestCase
     public function test_sqns_payment_goes_to_support_chat(): void
     {
         Livewire::test(SqnsSidebarFixture::class)
+            ->assertSee('Оплатить виджет')
             ->assertActionDoesNotExist(TestAction::make('request_invoice')->schemaComponent('sqns_invoice', 'form'))
             ->assertActionHasUrl(
                 TestAction::make('support')->schemaComponent('sqns_support', 'form'),
