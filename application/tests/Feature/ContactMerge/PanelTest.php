@@ -111,7 +111,8 @@ class PanelTest extends TestCase
         $this->actingAs(User::findOrFail(1));
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Livewire::test(ManageContactMerge::class, ['record' => $this->own->id])
-            ->assertSuccessful()->assertSee('clever-contact-merge-panel', false)->assertSee('contact-merge/panel-api', false);
+            ->assertSuccessful()->assertSee('clever-contact-merge-panel', false)->assertSee('contact-merge/panel-api', false)
+            ->assertSee('data-cm-history', false)->assertDontSee('data-tab="history"', false);
         Livewire::test(ManageContactMerge::class, ['record' => $this->other->id])->assertNotFound();
     }
 

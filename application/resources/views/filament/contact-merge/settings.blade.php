@@ -2,7 +2,6 @@
     $tabs = [
         'rules' => ['Правила', 'heroicon-o-adjustments-horizontal'],
         'scan' => ['Обработка базы', 'heroicon-o-circle-stack'],
-        'history' => ['История', 'heroicon-o-clock'],
         'stats' => ['Статистика', 'heroicon-o-chart-bar'],
     ];
     $versionedAsset = static fn (string $path): string => asset($path).'?v='.substr(hash_file('sha256', public_path($path)), 0, 12);

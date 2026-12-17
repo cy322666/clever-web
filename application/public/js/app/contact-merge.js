@@ -542,8 +542,10 @@ function mountPanel(root, request) {
 
     openTab = async tab => {
         const target = el('div');
+        target.dataset.section = tab;
         pane = target;
         content.replaceChildren(target);
+        page.querySelector('[data-cm-history]')?.setAttribute('aria-current', tab === 'history' ? 'page' : 'false');
         nav.querySelectorAll('[data-tab]').forEach(control => {
             const active = control.dataset.tab === tab;
             control.setAttribute('aria-current', active ? 'page' : 'false');
@@ -597,6 +599,10 @@ function mountPanel(root, request) {
     }
     let refreshingAccount = false;
     async function headerClick(event) {
+        if (event.target.closest('[data-cm-history]')) {
+            await openTab('history');
+            return;
+        }
         if (event.target.closest('[data-cm-account-action]')) {
             if (refreshingAccount) { return; }
             refreshingAccount = true;
@@ -637,7 +643,7 @@ function mountPanel(root, request) {
                     Object.assign(settings, result, {write_enabled: result.active && settings.can_edit !== false});
                     showSettings(settings);
                 }
-                const tab = nav.querySelector('[aria-current="page"]')?.dataset.tab;
+                const tab = pane?.dataset.section;
                 if (tab && tab !== 'rules') { await openTab(tab); }
                 notice(result.active ? 'Обработка включена.' : 'Обработка выключена.');
             }

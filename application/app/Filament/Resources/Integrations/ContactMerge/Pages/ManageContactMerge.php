@@ -39,9 +39,8 @@ final class ManageContactMerge extends ViewRecord
                     JS)
                 ->extraAttributes(['data-cm-account-action' => true, 'hidden' => $this->canConnectShared() || ! $setting->account]),
             Action::make('history')->label('История')->icon('heroicon-o-list-bullet')
-                ->alpineClickHandler(<<<'JS'
-                    $el.closest('.fi-page').querySelector('[data-tab=history]').click()
-                    JS),
+                ->livewireClickHandlerEnabled(false)
+                ->extraAttributes(['data-cm-history' => true]),
         ];
     }
 
