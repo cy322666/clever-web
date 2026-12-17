@@ -63,7 +63,6 @@ class AmoContactMergeService
         return ['contacts' => $contacts, 'next_page' => $next ? $page + 1 : null];
     }
 
-    /** @return list<array{id:int,name:string}> */
     public function fields(): array
     {
         $fields = [];
@@ -73,10 +72,30 @@ class AmoContactMergeService
             if (! is_string($field['name'] ?? null)) {
                 throw new RuntimeException('amoCRM вернула неизвестное название поля контакта.');
             }
-            $fields[] = ['id' => $id, 'name' => $field['name']];
+            $fields[] = [
+                'id' => $id, 'name' => $field['name'], 'type' => $field['type'] ?? null, 'code' => $field['code'] ?? null,
+                'enums' => collect($field['enums'] ?? [])
+                    ->filter(fn ($enum) => isset($enum['id'], $enum['value']) && is_string($enum['value']))
+                    ->map(fn ($enum) => ['id' => (int) $enum['id'], 'value' => $enum['value']])->values()->all(),
+            ];
         }
 
         return $fields;
+    }
+
+    public function tags(): array
+    {
+        $tags = [];
+        foreach ($this->rows('/api/v4/contacts/tags', 'tags', ['limit' => 250]) as $tag) {
+            $id = (int) ($tag['id'] ?? 0);
+            $this->requireId($id);
+            if (! is_string($tag['name'] ?? null) || trim($tag['name']) === '') {
+                throw new RuntimeException('amoCRM вернула тег контакта без названия.');
+            }
+            $tags[] = ['id' => $id, 'name' => $tag['name']];
+        }
+
+        return $tags;
     }
 
     /** Compare values are checked against this pair before they are used for any write. */

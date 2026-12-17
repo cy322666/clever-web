@@ -1,96 +1,197 @@
 .clever-contact-merge {
-    --cm-text: var(--gray-950, #1c1917);
-    --cm-muted: var(--gray-600, #57534e);
-    --cm-surface: white;
-    --cm-border: var(--gray-300, #d6d3d1);
-    --cm-accent: var(--primary-700, #c2410c);
-    --cm-error: var(--danger-700, #b42318);
-    display: block;
-    color: var(--cm-text);
-    font: inherit;
+    --cm-muted: var(--gray-600);
+    --cm-line: var(--gray-200);
+    --cm-error: var(--danger-700);
+    display: grid;
+    gap: 1.5rem;
+    min-width: 0;
 }
 
 .dark .clever-contact-merge {
-    color-scheme: dark;
-    --cm-text: var(--gray-100, #f5f5f4);
-    --cm-muted: var(--gray-300, #d6d3d1);
-    --cm-surface: var(--gray-900, #1c1917);
-    --cm-border: var(--gray-600, #57534e);
-    --cm-accent: var(--primary-400, #fb923c);
-    --cm-error: var(--danger-400, #f97066);
+    --cm-muted: var(--gray-400);
+    --cm-line: var(--gray-700);
+    --cm-error: var(--danger-400);
 }
 
-.clever-contact-merge nav, .clever-contact-merge .cm-row,
-.clever-contact-merge .cm-filters, .clever-contact-merge .cm-picker {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: .5rem;
+[data-cm-toggle][hidden],
+[data-cm-connect][hidden],
+[data-cm-account-action][hidden],
+.clever-contact-merge [hidden],
+.clever-contact-merge :is([data-cm-message], [data-cm-auth-feedback]):empty {
+    display: none;
 }
-.clever-contact-merge nav {
-    margin: 0 0 1.5rem;
-    padding: .3rem;
-    width: fit-content;
-    border-radius: .75rem;
-    border: 1px solid var(--cm-border);
-    background: var(--cm-surface);
+
+.clever-contact-merge .fi-tabs {
+    justify-self: start;
+    max-width: 100%;
 }
-.clever-contact-merge button {
-    cursor: pointer;
-    margin: .125rem;
-    padding: .4rem .8rem;
-    border: 1px solid var(--cm-border);
-    border-radius: .5rem;
-    background: var(--cm-surface);
-    color: var(--cm-text);
-    font: inherit;
+
+.clever-contact-merge .cm-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+}
+
+.clever-contact-merge .cm-main,
+.clever-contact-merge .cm-sidebar-actions {
+    display: grid;
+    min-width: 0;
+    gap: 1.5rem;
+    align-content: start;
+}
+
+.clever-contact-merge .cm-sidebar-actions { gap: 1rem; }
+
+.clever-contact-merge .cm-instructions {
+    display: grid;
+    gap: .75rem;
+    list-style: decimal;
+    padding-inline-start: 1.25rem;
+    font-size: .875rem;
+    line-height: 1.5;
+}
+
+.clever-contact-merge :is([data-cm-content], .fi-section, form, .fi-input-wrp, .cm-field, .cm-picker) {
+    min-width: 0;
+}
+
+.clever-contact-merge :is([data-cm-content] > div, [data-cm-content] form:not(.cm-filters), .cm-fields) {
+    display: grid;
+    gap: 1.25rem;
+}
+
+.clever-contact-merge .cm-fields {
+    gap: 1rem;
+}
+
+.clever-contact-merge :is(.cm-fields, form, [data-cm-content] > div) > .fi-btn {
+    justify-self: start;
+}
+
+.clever-contact-merge .cm-access {
+    display: grid;
+    gap: 1rem;
+}
+
+.clever-contact-merge :is(.cm-access dt, .cm-help, .cm-fields p) {
+    color: var(--cm-muted);
+    font-size: .875rem;
+    line-height: 1.5;
+}
+
+.clever-contact-merge .cm-access dd {
+    margin-top: .25rem;
     font-size: .875rem;
     font-weight: 500;
+    overflow-wrap: anywhere;
 }
-.clever-contact-merge nav button { border-color: transparent; color: var(--cm-muted); }
-.clever-contact-merge nav button[aria-current="page"] {
-    color: var(--cm-accent);
-    background: color-mix(in srgb, var(--cm-accent) 10%, var(--cm-surface));
+
+.clever-contact-merge .cm-access .fi-badge { width: fit-content; }
+
+.clever-contact-merge :is(.cm-message, [data-cm-auth-feedback]) {
+    font-size: .875rem;
+    line-height: 1.5;
 }
-.clever-contact-merge button.cm-primary {
-    background: var(--primary-600, #c2410c);
-    border-color: transparent;
-    color: white;
-}
-.clever-contact-merge button:focus-visible,
-.clever-contact-merge :is(input, select, textarea):focus-visible {
-    outline: 2px solid var(--cm-accent);
-    outline-offset: 2px;
-}
-.clever-contact-merge button:disabled { opacity: .45; cursor: default; }
-.clever-contact-merge fieldset {
-    min-width: 0;
-    border: 1px solid var(--cm-border);
-    border-radius: .75rem;
-    padding: .75rem 1.25rem 1.25rem;
-    margin: 0 0 1.5rem;
-    background: var(--cm-surface);
-}
-.clever-contact-merge legend { padding: 0 .4rem; font-weight: 600; }
-.clever-contact-merge label { display: grid; gap: .35rem; margin: .3rem 0 .8rem; }
-.clever-contact-merge label.cm-check { display: flex; gap: .5rem; align-items: center; }
-.clever-contact-merge :is(select, textarea, input:not([type="checkbox"])) {
-    font: inherit;
-    color: var(--cm-text);
-    background: var(--cm-surface);
-    border: 1px solid var(--cm-border);
-    border-radius: .5rem;
-    width: min(100%, 25rem);
-    padding: .35rem .6rem;
-    box-sizing: border-box;
-}
-.clever-contact-merge .cm-picker input:not([hidden]) { width: 9em; }
-.clever-contact-merge .cm-picker select { width: auto; max-width: 100%; }
-.clever-contact-merge .cm-group { border-left: 3px solid var(--cm-border); padding-left: .75rem; margin-bottom: .75rem; }
-.clever-contact-merge .cm-row { margin-bottom: .5rem; }
-.clever-contact-merge .cm-message:empty { display: none; }
-.clever-contact-merge p { margin: .3rem 0 .75rem; color: var(--cm-muted); }
+
 .clever-contact-merge .cm-error { color: var(--cm-error); }
-.clever-contact-merge div:has(>table) { overflow-x: auto; }
-.clever-contact-merge table { width: 100%; border-collapse: collapse; margin: .75rem 0; }
-.clever-contact-merge :is(th, td) { text-align: left; border-bottom: 1px solid var(--cm-border); padding: .5rem; }
+
+.clever-contact-merge .cm-field {
+    display: grid;
+    gap: .375rem;
+}
+
+.clever-contact-merge :is(.cm-field-label, .cm-check) {
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.clever-contact-merge .cm-check,
+.clever-contact-merge .cm-row,
+.clever-contact-merge .cm-value-row,
+.clever-contact-merge .cm-picker,
+.clever-contact-merge .cm-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .625rem;
+}
+
+.clever-contact-merge .cm-filters {
+    align-items: flex-end;
+}
+
+.clever-contact-merge .cm-picker { flex: 1 1 12rem; }
+.clever-contact-merge .cm-picker > .fi-input-wrp { flex: 1 1 9rem; }
+.clever-contact-merge .cm-picker > div:has(> datalist) { flex: 1 1 12rem; min-width: 0; }
+.clever-contact-merge .cm-value-row > span { overflow-wrap: anywhere; }
+.clever-contact-merge .cm-fields > h4 { font-size: .875rem; font-weight: 600; }
+.clever-contact-merge .cm-row > :is(.cm-field, .fi-input-wrp) { flex: 1 1 10rem; }
+.clever-contact-merge .cm-fields .fi-input-wrp { max-width: 100%; }
+.clever-contact-merge .cm-check input { flex: none; }
+.clever-contact-merge .cm-group {
+    min-width: 0;
+    border: 1px solid var(--cm-line);
+    border-radius: .75rem;
+    padding: 1rem;
+}
+
+.clever-contact-merge :is(.cm-rule-groups, .cm-rule-fields, .cm-values, .cm-selected-values) {
+    display: grid;
+    gap: .625rem;
+    min-width: 0;
+}
+
+.clever-contact-merge .cm-group > .fi-btn,
+.clever-contact-merge .cm-fields > div > .fi-btn {
+    margin-block-start: .625rem;
+    margin-inline-end: .5rem;
+}
+
+.clever-contact-merge .cm-logic {
+    color: var(--cm-muted);
+    font-size: .75rem;
+    font-weight: 600;
+}
+
+.clever-contact-merge .cm-rule-fields > .cm-row:first-child > .cm-logic,
+.clever-contact-merge .cm-rule-groups > .cm-group:first-child > .cm-logic {
+    display: none;
+}
+
+.clever-contact-merge div:has(> table) {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.clever-contact-merge .fi-ta-cell {
+    padding: .75rem 1rem;
+    font-size: .875rem;
+}
+
+@media (min-width: 72rem) {
+    .clever-contact-merge .cm-fields:has(> .cm-field + .cm-field) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .clever-contact-merge .cm-fields:has(> .cm-field + .cm-field) > :not(.cm-field) {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 70rem) {
+    .clever-contact-merge .cm-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 40rem) {
+    .clever-contact-merge .fi-tabs {
+        width: 100%;
+        justify-self: stretch;
+    }
+
+    .clever-contact-merge .cm-row,
+    .clever-contact-merge .cm-picker { gap: .5rem; }
+
+    .clever-contact-merge .cm-filters > .cm-field { flex: 1 1 9rem; }
+    .clever-contact-merge .cm-group { padding: .75rem; }
+}

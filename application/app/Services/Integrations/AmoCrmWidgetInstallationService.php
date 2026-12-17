@@ -255,9 +255,6 @@ class AmoCrmWidgetInstallationService
                             ->update(['account_id' => $account->id]);
                     }
                     $setting->forceFill(['account_id' => $account->id, 'connected_at' => null])->save();
-                    if ($setting->enabled && data_get($setting->settings, 'auto_enabled')) {
-                        \App\Jobs\ContactMerge\ConnectWebhooks::dispatch($setting->id, $account->id)->afterCommit();
-                    }
                 });
             }
             if ($widget === 'finder') {
@@ -273,6 +270,14 @@ class AmoCrmWidgetInstallationService
             $widget,
             (int) config("integrations.definitions.{$widget}.trial_days", 7),
         );
+
+        if ($widget === 'contact-merge' && $app?->setting_id) {
+            $setting = \App\Models\Integrations\ContactMerge\Setting::where('account_id', $account->id)
+                ->where('user_id', $user->id)->find($app->setting_id);
+            if ($setting) {
+                app(\App\Services\ContactMerge\Webhooks::class)->resume($setting);
+            }
+        }
 
         if ($result['createdUser']) {
             try {

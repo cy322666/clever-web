@@ -100,9 +100,10 @@ final class SharedAuthorization
                 'access_token' => $token['access_token'], 'refresh_token' => $token['refresh_token'],
                 'expires_in' => (int) ($token['expires_in'] ?? 86400), 'created_at' => (int) ($token['created_at'] ?? time()),
             ])->save();
-            $locked->update(['account_id' => $slot->id]);
+            $locked->forceFill(['account_id' => $slot->id, 'connected_at' => null])->save();
             app(WidgetSubscriptionAccessService::class)->ensureTrialForWidget($user, 'contact-merge',
                 (int) config('integrations.definitions.contact-merge.trial_days', 7));
+            app(Webhooks::class)->resume($locked->refresh());
         });
     }
 }

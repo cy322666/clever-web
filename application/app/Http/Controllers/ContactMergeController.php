@@ -65,6 +65,9 @@ class ContactMergeController extends Controller
         });
         app(WidgetSubscriptionAccessService::class)->ensureTrialForWidget($setting->user_id, 'contact-merge',
             (int) config('integrations.definitions.contact-merge.trial_days', 7));
+        if (! $setting->connected_at) {
+            app(\App\Services\ContactMerge\Webhooks::class)->resume($setting->refresh());
+        }
 
         return $this->settings($request);
     }
@@ -73,19 +76,22 @@ class ContactMergeController extends Controller
     {
         $setting = $this->setting($request);
         $allowed = $this->access->subscribed($setting);
-        $fields = [];
+        $catalogs = ['fields' => [], 'tags' => []];
         if ($allowed) {
-            try {
-                $fields = Cache::remember('cm.fields.'.$setting->account_id.'.'.$setting->account->amo_account_id, 600,
-                    fn () => app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account])->fields());
-            } catch (\Throwable) {
-                // The rule editor can also use a known field ID when the catalog is unavailable.
+            foreach (array_keys($catalogs) as $catalog) {
+                try {
+                    $key = implode('.', ['cm.editor', $setting->account_id, $setting->account->amo_account_id, $catalog]);
+                    $catalogs[$catalog] = Cache::remember($key, 600, fn () =>
+                        app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account])->{$catalog}());
+                } catch (\Throwable) {
+                    // Rules already saved for this account remain editable when a directory is unavailable.
+                }
             }
         }
 
         return response()->json(['settings' => $setting->options(), 'active' => $setting->enabled,
-            'write_enabled' => $allowed && $setting->enabled, 'fields' => $fields,
-            'account' => $setting->account?->subdomain, 'connected_at' => $setting->connected_at]);
+            'can_edit' => $allowed, 'write_enabled' => $allowed && $setting->enabled,
+            'account' => $setting->account?->subdomain, 'connected_at' => $setting->connected_at] + $catalogs);
     }
 
     public function update(Request $request): JsonResponse
@@ -94,24 +100,32 @@ class ContactMergeController extends Controller
         abort_unless($this->access->subscribed($setting), 403);
         $keys = array_keys($setting->options());
         $input = $request->validate([
-            'active' => 'required|boolean', 'settings' => ['required', 'array:'.implode(',', $keys)],
-            'settings.groups' => 'required|array|max:50', 'settings.groups.*' => 'array|max:50',
-            'settings.delay_seconds' => 'required|integer|min:0|max:2592000',
-            'settings.auto_enabled' => 'required|boolean',
+            'active' => 'required_without:settings|boolean',
+            'settings' => ['required_without:active', 'array:'.implode(',', $keys), 'min:1'],
+            'settings.groups' => 'required_with:settings|array|max:50', 'settings.groups.*' => 'array|max:50',
+            'settings.delay_seconds' => 'required_with:settings|integer|min:0|max:2592000',
+            'settings.auto_enabled' => 'required_with:settings|boolean',
         ]);
-        $options = array_replace(ContactMergeRules::defaults(), $input['settings']);
-        $options['auto_enabled'] = (bool) $options['auto_enabled'];
-        $options['delay_seconds'] = (int) $options['delay_seconds'];
-        try {
-            new ContactMergeRules($options);
-        } catch (InvalidArgumentException $error) {
-            throw ValidationException::withMessages(['settings' => $error->getMessage()]);
+        if (array_key_exists('settings', $input)) {
+            $input['settings'] = array_replace(ContactMergeRules::defaults(), $input['settings']);
+            $input['settings']['auto_enabled'] = (bool) $input['settings']['auto_enabled'];
+            $input['settings']['delay_seconds'] = (int) $input['settings']['delay_seconds'];
+            try {
+                new ContactMergeRules($input['settings']);
+            } catch (InvalidArgumentException $error) {
+                throw ValidationException::withMessages(['settings' => $error->getMessage()]);
+            }
         }
-        DB::transaction(function () use ($setting, $input, $options) {
+        $result = DB::transaction(function () use ($setting, $input) {
             $locked = Setting::where('account_id', $setting->account_id)->whereKey($setting->id)->lockForUpdate()->firstOrFail();
             $old = $locked->options();
+            $options = $input['settings'] ?? $old;
             $wasEnabled = $locked->enabled;
-            $locked->update(['enabled' => $input['active'], 'settings' => $options]);
+            $locked->fill(['enabled' => $input['active'] ?? $wasEnabled, 'settings' => $options]);
+            if (! $locked->enabled || ! $options['auto_enabled']) {
+                $locked->connected_at = null;
+            }
+            $locked->save();
             if ($locked->enabled && $options['auto_enabled']) {
                 if (! $old['auto_enabled'] || ! $wasEnabled || ! $locked->connected_at) {
                     ConnectWebhooks::dispatch($locked->id, $locked->account_id)->afterCommit();
@@ -120,9 +134,10 @@ class ContactMergeController extends Controller
                     $this->discovery->reindex($locked);
                 }
             }
+            return ['settings' => $options, 'active' => $locked->enabled, 'connected_at' => $locked->connected_at];
         });
 
-        return response()->json(['settings' => $options, 'active' => (bool) $input['active']]);
+        return response()->json($result);
     }
 
     public function scans(Request $request): JsonResponse

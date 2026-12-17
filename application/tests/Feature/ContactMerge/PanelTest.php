@@ -83,6 +83,7 @@ class PanelTest extends TestCase
 
         $api = Mockery::mock(AmoContactMergeService::class);
         $api->allows('fields')->andReturn([['id' => 9, 'name' => 'Город']]);
+        $api->allows('tags')->andReturn([['id' => 5, 'name' => 'Клиент']]);
         $this->app->bind(AmoContactMergeService::class, fn () => $api);
     }
 
@@ -159,11 +160,32 @@ class PanelTest extends TestCase
         $this->putJson(self::URL.'settings', $payload, ['X-CSRF-TOKEN' => 'test-session-token'])->assertOk();
     }
 
+    public function test_paused_widget_keeps_its_rule_editor_available_to_the_owner(): void
+    {
+        $this->own->update(['enabled' => false]);
+        $this->actingAs(User::findOrFail(1))->getJson(self::URL.'settings')
+            ->assertOk()->assertJsonPath('can_edit', true)->assertJsonPath('write_enabled', false)
+            ->assertJsonPath('active', false)->assertJsonPath('tags.0.id', 5);
+    }
+
+    public function test_header_and_rule_form_can_save_independently(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        $settings = array_replace($this->own->options(), ['delay_seconds' => 300]);
+        $this->putJson(self::URL.'settings', ['active' => false])->assertOk()->assertJsonPath('active', false);
+        $this->putJson(self::URL.'settings', ['settings' => $settings])->assertOk()->assertJsonPath('active', false);
+        $this->putJson(self::URL.'settings', ['active' => true])->assertOk()->assertJsonPath('settings.delay_seconds', 300);
+        $this->putJson(self::URL.'settings', ['active' => true, 'settings' => []])->assertUnprocessable();
+        $this->putJson(self::URL.'settings', [])->assertUnprocessable();
+        Queue::assertNothingPushed();
+    }
+
     public function test_owner_reads_and_saves_rules_then_starts_an_analysis_via_panel_routes(): void
     {
         $this->actingAs(User::findOrFail(1));
         $this->getJson(self::URL.'settings?setting_id='.$this->other->id)->assertOk()
-            ->assertJsonPath('account', 'panel-1')->assertJsonPath('fields.0.id', 9)->assertJsonPath('write_enabled', true);
+            ->assertJsonPath('account', 'panel-1')->assertJsonPath('fields.0.id', 9)->assertJsonPath('tags.0.name', 'Клиент')
+            ->assertJsonPath('can_edit', true)->assertJsonPath('write_enabled', true);
         $options = array_replace($this->own->options(), [
             'auto_enabled' => true, 'groups' => [['phone', 'cf:9']], 'delay_seconds' => 180,
         ]);

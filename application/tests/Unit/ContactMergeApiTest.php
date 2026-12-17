@@ -189,7 +189,20 @@ class ContactMergeApiTest extends TestCase
         Http::fake(['*/contacts/custom_fields?*' => Http::sequence()
             ->push(['_embedded' => ['custom_fields' => [['id' => 13, 'name' => 'Телефоны']]],
                 '_links' => ['next' => ['href' => 'next']]])
-            ->push(['_embedded' => ['custom_fields' => [['id' => 14, 'name' => 'Город']]]])]);
-        $this->assertSame([['id' => 13, 'name' => 'Телефоны'], ['id' => 14, 'name' => 'Город']], $this->api->fields());
+            ->push(['_embedded' => ['custom_fields' => [['id' => 14, 'name' => 'Город', 'type' => 'select',
+                'code' => 'CITY', 'enums' => [['id' => 8, 'value' => 'Псков', 'sort' => 1]]]]]])]);
+        $this->assertSame([
+            ['id' => 13, 'name' => 'Телефоны', 'type' => null, 'code' => null, 'enums' => []],
+            ['id' => 14, 'name' => 'Город', 'type' => 'select', 'code' => 'CITY', 'enums' => [['id' => 8, 'value' => 'Псков']]],
+        ], $this->api->fields());
+    }
+
+    public function test_tag_picker_uses_only_contact_tags_and_includes_later_pages(): void
+    {
+        Http::fake(['*/contacts/tags?*' => Http::sequence()
+            ->push(['_embedded' => ['tags' => [['id' => 5, 'name' => 'Клиент']]], '_links' => ['next' => ['href' => 'next']]])
+            ->push(['_embedded' => ['tags' => [['id' => 9, 'name' => 'Партнёр']]]])]);
+        $this->assertSame([['id' => 5, 'name' => 'Клиент'], ['id' => 9, 'name' => 'Партнёр']], $this->api->tags());
+        Http::assertSentCount(2);
     }
 }

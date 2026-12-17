@@ -2,9 +2,11 @@
 
 namespace App\Services\ContactMerge;
 
+use App\Jobs\ContactMerge\ConnectWebhooks;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\amoCRM\Client;
 use RuntimeException;
+use Throwable;
 
 class Webhooks
 {
@@ -16,9 +18,31 @@ class Webhooks
             $setting->account_id, $setting->account?->amo_account_id]), (string) config('app.key'));
     }
 
+    public function resume(Setting $setting): void
+    {
+        if ($this->wanted($setting)) {
+            ConnectWebhooks::dispatch($setting->id, $setting->account_id)->afterCommit();
+            app(Discovery::class)->reindex($setting);
+        }
+    }
+
+    public function scheduleChecks(): void
+    {
+        Setting::query()->where('active', true)->where('enabled', true)->whereNotNull('account_id')
+            ->where('settings->auto_enabled', true)
+            ->where(fn ($q) => $q->whereNull('connected_at')->orWhere('connected_at', '<=', now()->subHours(6)))
+            ->with(['account', 'user'])->chunkById(100, function ($settings) {
+                foreach ($settings as $setting) {
+                    if (app(Access::class)->canRun($setting)) {
+                        ConnectWebhooks::dispatch($setting->id, $setting->account_id);
+                    }
+                }
+            });
+    }
+
     public function connect(Setting $setting): void
     {
-        if (! app(Access::class)->canRun($setting) || ! $setting->options()['auto_enabled']) {
+        if (! $this->wanted($setting)) {
             return;
         }
         $url = rtrim(config('workflow-webhooks.public_url') ?: config('app.url'), '/')
@@ -26,19 +50,55 @@ class Webhooks
         if (parse_url($url, PHP_URL_SCHEME) !== 'https') {
             throw new RuntimeException('Для подписки на события нужен HTTPS.');
         }
-        $client = new Client($setting->account);
-        $connected = function () use ($client, $url) {
-            $hooks = $client->requestV4('GET', '/api/v4/webhooks');
-            $hook = collect(data_get($hooks, '_embedded.webhooks', []))->firstWhere('destination', $url);
+        $accountId = $setting->account_id;
+        $amoId = $setting->account->amo_account_id;
+        try {
+            $client = app()->makeWith(Client::class, ['account' => $setting->account]);
+            if (! $this->confirmed($client, $url, $amoId)) {
+                $this->mark($setting, $accountId, null);
+                $remote = $client->requestV4('GET', '/api/v4/account');
+                if ((int) ($remote['id'] ?? 0) !== $amoId || strcasecmp((string) ($remote['subdomain'] ?? ''), $setting->account->subdomain) !== 0) {
+                    throw new RuntimeException('amoCRM не подтвердила аккаунт перед подпиской.');
+                }
+                $setting->refresh();
+                if ($setting->account_id != $accountId || $setting->account?->amo_account_id !== $amoId || ! $this->wanted($setting)) {
+                    return;
+                }
+                $client->requestV4('POST', '/api/v4/webhooks', ['destination' => $url, 'settings' => self::EVENTS]);
+                if (! $this->confirmed($client, $url, $amoId)) {
+                    throw new RuntimeException('amoCRM не подтвердила подписку.');
+                }
+            }
+        } catch (Throwable $exception) {
+            $this->mark($setting, $accountId, null);
+            // The response body or request URL can contain the signed destination.
+            throw new RuntimeException('Не удалось подтвердить вебхук контактов в amoCRM.', (int) $exception->getCode());
+        }
 
-            return $hook && empty($hook['disabled']) && ! array_diff(self::EVENTS, $hook['settings'] ?? []);
-        };
-        if (! $connected()) {
-            $client->requestV4('POST', '/api/v4/webhooks', ['destination' => $url, 'settings' => self::EVENTS]);
-            if (! $connected()) {
-                throw new RuntimeException('amoCRM не подтвердил подписку на события контактов.');
+        $this->mark($setting, $accountId, now());
+    }
+
+    private function confirmed(Client $client, string $url, int $amoId): bool
+    {
+        $hooks = $client->requestV4('GET', '/api/v4/webhooks', [], ['filter' => ['destination' => $url]]);
+        foreach ($hooks['_embedded']['webhooks'] ?? [] as $hook) {
+            if (($hook['destination'] ?? null) === $url && empty($hook['disabled'])
+                && (int) ($hook['account_id'] ?? $amoId) === $amoId && ! array_diff(self::EVENTS, $hook['settings'] ?? [])) {
+                return true;
             }
         }
-        Setting::whereKey($setting->id)->where('account_id', $setting->account_id)->update(['connected_at' => now()]);
+
+        return false;
+    }
+
+    private function wanted(Setting $setting): bool
+    {
+        return $setting->options()['auto_enabled'] && app(Access::class)->canRun($setting);
+    }
+
+    private function mark(Setting $setting, int $accountId, ?\DateTimeInterface $confirmedAt): void
+    {
+        Setting::whereKey($setting->id)->where('account_id', $accountId)->where('enabled', true)->where('active', true)
+            ->where('settings->auto_enabled', true)->update(['connected_at' => $confirmedAt]);
     }
 }

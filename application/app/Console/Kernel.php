@@ -40,6 +40,7 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping();
 
         $schedule->command('contact-merge:dispatch')->everyMinute()->withoutOverlapping();
+        $schedule->command('contact-merge:check-webhooks')->everyFifteenMinutes()->withoutOverlapping();
 
         $schedule->command('finder:check')
             ->everyMinute()
