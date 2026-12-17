@@ -13,6 +13,7 @@ return [
         'amocrm' => 'amoCRM',
         'workflows' => 'Потоки',
         'import-excel' => 'Импорт Excel',
+        'contact-merge' => 'Автосклейка дублей контактов',
         'finder' => 'Контроль ответов',
         'sqns' => 'SQNS',
         'yclients' => 'YCLIENTS',

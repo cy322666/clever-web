@@ -103,6 +103,12 @@ final class AmoCrmDisconnectService
                     'active' => false,
                 ])->save();
 
+                if ($account->widget === 'contact-merge') {
+                    \App\Models\Integrations\ContactMerge\Setting::query()
+                        ->where('user_id', $account->user_id)->where('account_id', $account->id)
+                        ->update(['enabled' => false, 'connected_at' => null]);
+                }
+
                 if ($account->widget === 'finder') {
                     // Finder can use another connection, so stop its monitoring
                     // rather than revoking that other widget's authorization.

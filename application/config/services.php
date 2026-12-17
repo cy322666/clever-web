@@ -44,6 +44,12 @@ return [
         'secrets_uri'  => env('AMO_SECRETS_URI'),
         'widgets' => [
             // Optional per-widget oauth credentials.
+            'contact-merge' => [
+                'client_id' => env('AMO_CONTACT_MERGE_CLIENT_ID'),
+                'client_secret' => env('AMO_CONTACT_MERGE_CLIENT_SECRET'),
+                'redirect_uri' => $widgetRedirectUri('AMO_CONTACT_MERGE_REDIRECT_URI', '/api/amocrm/install/contact-merge'),
+                'fallback_to_platform_credentials' => false,
+            ],
             'finder' => [
                 'client_id' => env('AMO_FINDER_CLIENT_ID'),
                 'client_secret' => env('AMO_FINDER_CLIENT_SECRET'),

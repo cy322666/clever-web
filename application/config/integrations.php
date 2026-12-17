@@ -12,6 +12,15 @@ return [
     'default_trial_days' => 7,
 
     'definitions' => [
+        'contact-merge' => [
+            'category' => 'universal',
+            'logo' => 'logo/clever_mini_logo.png',
+            'resource' => \App\Filament\Resources\Integrations\ContactMergeResource::class,
+            'public' => true,
+            'crm_providers' => ['amocrm'],
+            'title' => 'Автосклейка дублей контактов',
+            'description' => 'Поиск и объединение дублей в базе контактов по правилам аккаунта.',
+        ],
         'finder' => [
             'category' => 'universal',
             'logo' => 'logo/clever_mini_logo.png',

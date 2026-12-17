@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ContactMergeController;
 use App\Http\Controllers\System\IntegrationOpenController;
 use App\Http\Controllers\System\MetricsController;
 use App\Http\Controllers\YClientsMarketplaceController;
@@ -83,3 +84,14 @@ Route::middleware(['auth', 'throttle:120,1'])->prefix('workflow-editor')->group(
 
 //архив? не смог зайти
 Route::get('/metrics', MetricsController::class)->name('metrics');
+
+Route::prefix('contact-merge/panel-api')->name('contact-merge.panel.')->middleware(['auth', 'throttle:90,1'])
+    ->controller(ContactMergeController::class)->group(function () {
+        Route::post('connect-shared', 'connectShared')->name('connect-shared');
+        Route::get('settings', 'settings')->name('settings');
+        Route::put('settings', 'update')->name('update');
+        Route::post('scans', 'scans')->name('scan');
+        Route::get('history', 'history')->name('history');
+        Route::get('statistics', 'statistics')->name('statistics');
+        Route::post('undo', 'undo')->name('undo');
+    });

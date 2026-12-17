@@ -2,6 +2,7 @@
 
 namespace App\Support\Integrations;
 
+use App\Filament\Resources\Integrations\ContactMergeResource;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -17,8 +18,17 @@ final class RetiredPlatformDataCleanup
 
     public function plan(): array
     {
-        if (array_intersect(self::MODULES, array_keys(config('integrations.definitions', [])))) {
+        $definitions = config('integrations.definitions', []);
+        // Fresh installs load the current catalog while replaying the November migration.
+        if (($definitions['contact-merge']['resource'] ?? null) === ContactMergeResource::class) {
+            unset($definitions['contact-merge']);
+        }
+        if (array_intersect(self::MODULES, array_keys($definitions))) {
             throw new RuntimeException('A retired module is still registered in the integration catalog.');
+        }
+        // The new integration reuses the old settings table name. Protect it even if the catalog is disabled.
+        if (Schema::hasColumn('contact_merge_settings', 'enabled')) {
+            throw new RuntimeException('Current contact merge schema is present.');
         }
         $apps = Schema::hasTable('apps') ? DB::table('apps')->whereIn('name', self::MODULES)->get(['id', 'status', 'installed_at']) : collect();
         if ($apps->contains(fn ($app) => (int) $app->status === 1 || $app->installed_at !== null)) {
@@ -38,6 +48,9 @@ final class RetiredPlatformDataCleanup
             }
         }
         foreach (Schema::getTables() as $table) {
+            if (str_starts_with($table['name'], 'contact_merge_') && !in_array($table['name'], self::TABLES, true)) {
+                throw new RuntimeException('Current contact merge schema is present.');
+            }
             if (in_array($table['name'], self::TABLES, true)) {
                 continue;
             }

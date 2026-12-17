@@ -39,6 +39,8 @@ class Kernel extends ConsoleKernel
             ->everyMinute()
             ->withoutOverlapping();
 
+        $schedule->command('contact-merge:dispatch')->everyMinute()->withoutOverlapping();
+
         $schedule->command('finder:check')
             ->everyMinute()
             ->withoutOverlapping()

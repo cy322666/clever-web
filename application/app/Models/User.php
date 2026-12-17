@@ -203,6 +203,10 @@ class User extends Authenticatable implements FilamentUser
             ->latest('id')
             ->first();
 
+        if ($widget === 'contact-merge') {
+            return $specific;
+        }
+
         if ($widget === 'import-excel') {
             if ($specific) {
                 return $createIfMissing || \App\Services\ImportExcel\ExcelConnectionAccess::isWidgetAccount($specific)

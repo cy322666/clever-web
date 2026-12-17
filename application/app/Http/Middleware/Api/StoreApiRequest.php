@@ -28,6 +28,9 @@ class StoreApiRequest
 
     public function handle(Request $request, Closure $next): Response
     {
+        if (\App\Services\ContactMerge\SharedAuthorization::isCallback($request)) {
+            return $next($request);
+        }
         $startedAt = microtime(true);
         $response = $next($request);
 

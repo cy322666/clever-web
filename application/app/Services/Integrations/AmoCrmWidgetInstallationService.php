@@ -241,6 +241,25 @@ class AmoCrmWidgetInstallationService
         $app = $provisioning->provisionAppForUser($user, $widget);
         if ($app) {
             $app = $provisioning->ensureSettingForApp($app);
+            if ($widget === 'contact-merge') {
+                DB::transaction(function () use ($user, $account, $app): void {
+                    $setting = \App\Models\Integrations\ContactMerge\Setting::query()->where('user_id', $user->id)
+                        ->lockForUpdate()->findOrFail($app->setting_id);
+                    $existing = $setting->account;
+                    if ($existing && (int) $existing->id !== (int) $account->id) {
+                        if ((int) $existing->amo_account_id !== (int) $account->amo_account_id
+                            || (int) $existing->user_id !== (int) $user->id) {
+                            throw new RuntimeException('Contact merge settings already belong to another amoCRM account.');
+                        }
+                        \App\Models\Integrations\ContactMerge\Operation::forSetting($setting)
+                            ->update(['account_id' => $account->id]);
+                    }
+                    $setting->forceFill(['account_id' => $account->id, 'connected_at' => null])->save();
+                    if ($setting->enabled && data_get($setting->settings, 'auto_enabled')) {
+                        \App\Jobs\ContactMerge\ConnectWebhooks::dispatch($setting->id, $account->id)->afterCommit();
+                    }
+                });
+            }
             if ($widget === 'finder') {
                 $setting = \App\Models\Integrations\Finder\Setting::query()
                     ->where('user_id', $user->id)->findOrFail($app->setting_id);
@@ -290,6 +309,43 @@ class AmoCrmWidgetInstallationService
             'account' => $account->fresh(),
             'created_user' => (bool) $result['createdUser'],
         ];
+    }
+
+    /** Exchange the grant and read its account identity before persisting any credentials. */
+    public function exchangeAccountGrant(string $authorizationCode, string $referer, string $widget): array
+    {
+        $authorizationCode = trim($authorizationCode);
+        $domain = $this->parseAmoDomain($referer);
+        $oauth = $this->oauthConfig($widget);
+
+        if ($authorizationCode === '') {
+            throw new RuntimeException('amoCRM authorization code is missing.');
+        }
+
+        $token = $this->amoRequest()
+            ->post($domain['base_url'].'/oauth2/access_token', [
+                'client_id' => $oauth['client_id'],
+                'client_secret' => $oauth['client_secret'],
+                'grant_type' => 'authorization_code',
+                'code' => $authorizationCode,
+                'redirect_uri' => $oauth['redirect_uri'],
+            ])
+            ->throw()
+            ->json();
+
+        $accessToken = trim((string) data_get($token, 'access_token', ''));
+        $refreshToken = trim((string) data_get($token, 'refresh_token', ''));
+
+        if ($accessToken === '' || $refreshToken === '') {
+            throw new RuntimeException('amoCRM did not return OAuth tokens.');
+        }
+
+        $accountData = $this->amoRequest($accessToken)
+            ->get($domain['base_url'].'/api/v4/account')
+            ->throw()
+            ->json();
+
+        return ['domain' => $domain, 'oauth' => $oauth, 'token' => $token, 'account' => $accountData];
     }
 
     private function amoRequest(?string $accessToken = null): PendingRequest

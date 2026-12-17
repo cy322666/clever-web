@@ -1,0 +1,345 @@
+<?php
+
+namespace Tests\Feature\ContactMerge;
+
+use App\Filament\Resources\Integrations\ContactMerge\Pages\ManageContactMerge;
+use App\Filament\Resources\Integrations\ContactMergeResource;
+use App\Http\Middleware\VerifyCsrfToken;
+use App\Jobs\ContactMerge\ConnectWebhooks;
+use App\Jobs\ContactMerge\ScanContacts;
+use App\Models\App;
+use App\Models\Integrations\ContactMerge\Operation;
+use App\Models\Integrations\ContactMerge\Setting;
+use App\Models\User;
+use App\Services\amoCRM\Client;
+use App\Services\ContactMerge\Api\AmoContactMergeService;
+use Filament\Facades\Filament;
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
+use Mockery;
+use Tests\TestCase;
+
+class PanelTest extends TestCase
+{
+    private const URL = '/contact-merge/panel-api/';
+
+    private Setting $own;
+
+    private Setting $other;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['app.key' => str_repeat('v', 32), 'cache.default' => 'array', 'session.driver' => 'array',
+            'database.default' => 'contact_panel', 'database.connections.contact_panel' => [
+                'driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true,
+            ]]);
+        DB::purge('contact_panel');
+        $apiLimit = $this->app->make(RateLimiter::class)->limiter('api');
+        $this->app->forgetInstance(RateLimiter::class);
+        $this->app->make(RateLimiter::class)->for('api', $apiLimit);
+        Queue::fake();
+        Http::preventStrayRequests();
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('active')->default(true);
+            $table->string('crm_provider')->default('amocrm');
+        });
+        Schema::create('accounts', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedInteger('user_id');
+            $table->unsignedInteger('amo_account_id')->nullable();
+            $table->string('widget')->nullable();
+            $table->string('subdomain');
+            $table->string('zone')->default('ru');
+            $table->boolean('active')->default(true);
+            $table->string('refresh_token')->nullable();
+            foreach (['access_token', 'client_id', 'client_secret', 'code', 'redirect_uri'] as $key) {
+                $table->string($key)->nullable();
+            }
+            $table->unsignedInteger('expires_in')->nullable();
+            $table->unsignedInteger('created_at')->nullable();
+        });
+        Schema::create('apps', function (Blueprint $table) {
+            $table->id();
+            $table->integer('user_id');
+            $table->integer('setting_id')->nullable();
+            $table->string('name');
+            $table->string('resource_name');
+            $table->integer('status');
+            $table->date('expires_tariff_at')->nullable();
+            $table->timestamp('installed_at')->nullable();
+            $table->timestamps();
+        });
+        (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
+        (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
+        $this->own = $this->tenant(1);
+        $this->other = $this->tenant(2);
+
+        $api = Mockery::mock(AmoContactMergeService::class);
+        $api->allows('fields')->andReturn([['id' => 9, 'name' => 'Город']]);
+        $this->app->bind(AmoContactMergeService::class, fn () => $api);
+    }
+
+    private function tenant(int $id): Setting
+    {
+        DB::table('users')->insert(['id' => $id]);
+        DB::table('accounts')->insert(['id' => $id, 'user_id' => $id, 'widget' => 'default', 'amo_account_id' => 100 + $id,
+            'subdomain' => 'panel-'.$id, 'refresh_token' => 'fixture']);
+        $setting = Setting::create(['user_id' => $id, 'account_id' => $id, 'enabled' => true, 'active' => true]);
+        DB::table('apps')->insert(['user_id' => $id, 'name' => 'contact-merge', 'resource_name' => ContactMergeResource::class,
+            'setting_id' => $setting->id, 'status' => App::STATE_ACTIVE, 'expires_tariff_at' => now()->addDay()]);
+
+        return $setting;
+    }
+
+    private function operation(Setting $setting, int $primary): Operation
+    {
+        return Operation::create(['setting_id' => $setting->id, 'account_id' => $setting->account_id,
+            'amo_account_id' => $setting->account->amo_account_id, 'primary_id' => $primary, 'secondary_id' => $primary + 1,
+            'status' => 'merged', 'source' => 'scan', 'reasons' => ['phone'], 'unmerge_hash' => 'fixture-hash']);
+    }
+
+    public function test_filament_settings_page_mounts_for_its_owner_and_protects_other_records(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Livewire::test(ManageContactMerge::class, ['record' => $this->own->id])
+            ->assertSuccessful()->assertSee('clever-contact-merge-panel', false)->assertSee('contact-merge/panel-api', false);
+        Livewire::test(ManageContactMerge::class, ['record' => $this->other->id])->assertNotFound();
+    }
+
+    public function test_guests_and_disabled_platform_users_cannot_access_panel_endpoints(): void
+    {
+        $this->getJson(self::URL.'settings')->assertUnauthorized();
+        $this->postJson(self::URL.'connect-shared')->assertUnauthorized();
+        DB::table('users')->where('id', 1)->update(['active' => false]);
+        $this->actingAs(User::findOrFail(1));
+        $this->getJson(self::URL.'history')->assertForbidden();
+    }
+
+    public function test_amocrm_has_no_management_endpoints_or_browser_widget_package(): void
+    {
+        foreach ([
+            'settings' => 'GET', 'history' => 'GET', 'statistics' => 'GET',
+            'scans' => 'POST', 'undo' => 'POST', 'connect-shared' => 'POST',
+        ] as $path => $method) {
+            $this->json($method, '/api/contact-merge/'.$path)->assertNotFound();
+        }
+        $this->putJson('/api/contact-merge/settings', [])->assertNotFound();
+        foreach (['widget.zip', 'manifest.json', 'script.js'] as $file) {
+            $this->assertFileDoesNotExist(public_path('amocrm/contact-merge/'.$file));
+        }
+    }
+
+    public function test_authenticated_panel_writes_require_the_session_csrf_token(): void
+    {
+        // Enable the normal web middleware's token check during this HTTP test.
+        $this->app->instance(VerifyCsrfToken::class, new class($this->app, $this->app['encrypter']) extends VerifyCsrfToken
+        {
+            protected function runningUnitTests(): bool
+            {
+                return false;
+            }
+        });
+        $this->actingAs(User::findOrFail(1));
+        $options = $this->own->options();
+        $payload = ['settings' => $options, 'active' => true];
+        $this->withSession(['_token' => 'test-session-token']);
+        $this->putJson(self::URL.'settings', $payload)->assertStatus(419);
+        $this->postJson(self::URL.'scans', ['mode' => 'analyze'])->assertStatus(419);
+        $this->postJson(self::URL.'undo', ['ids' => [1]])->assertStatus(419);
+        $this->postJson(self::URL.'connect-shared')->assertStatus(419);
+        Queue::assertNothingPushed();
+        $this->putJson(self::URL.'settings', $payload, ['X-CSRF-TOKEN' => 'test-session-token'])->assertOk();
+    }
+
+    public function test_owner_reads_and_saves_rules_then_starts_an_analysis_via_panel_routes(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        $this->getJson(self::URL.'settings?setting_id='.$this->other->id)->assertOk()
+            ->assertJsonPath('account', 'panel-1')->assertJsonPath('fields.0.id', 9)->assertJsonPath('write_enabled', true);
+        $options = array_replace($this->own->options(), [
+            'auto_enabled' => true, 'groups' => [['phone', 'cf:9']], 'delay_seconds' => 180,
+        ]);
+        $this->putJson(self::URL.'settings', ['active' => true, 'settings' => $options,
+            'setting_id' => $this->other->id, 'account_id' => 2])->assertOk()->assertJsonPath('settings.delay_seconds', 180);
+        $this->assertSame([['phone', 'cf:9']], $this->own->fresh()->options()['groups']);
+        $this->assertFalse($this->other->fresh()->options()['auto_enabled']);
+        Queue::assertPushed(ConnectWebhooks::class, 1);
+        Queue::assertPushed(ScanContacts::class, 1);
+        $run = $this->postJson(self::URL.'scans', ['mode' => 'analyze'])->assertAccepted()->json('id');
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonPath('scan.id', $run)->assertJsonPath('scan.mode', 'analyze');
+        $options['groups'] = [[]];
+        $this->putJson(self::URL.'settings', ['active' => true, 'settings' => $options])
+            ->assertUnprocessable()->assertJsonValidationErrors('settings');
+    }
+
+    public function test_history_filters_period_and_contact_and_bulk_undo_only_touches_visible_tenant(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        $one = $this->operation($this->own, 24);
+        $two = $this->operation($this->own, 28);
+        $other = $this->operation($this->other, 24);
+        $this->operation($this->own, 25)->update(['created_at' => now()->subDays(5)]);
+        $today = now()->toDateString();
+        $history = $this->getJson(self::URL."history?contact_id=25&from={$today}&to={$today}")
+            ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $one->id)
+            ->assertJsonPath('data.0.can_undo', true)->json('data.0');
+        $this->assertArrayNotHasKey('unmerge_hash', $history);
+        $this->assertArrayNotHasKey('before', $history);
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonPath('counts.merged', 3);
+        $ids = [$one->id, $two->id, $other->id];
+        $this->postJson(self::URL.'undo', ['ids' => $ids])->assertAccepted()->assertJsonPath('queued', 2);
+        $this->postJson(self::URL.'undo', ['ids' => $ids])->assertAccepted()->assertJsonPath('queued', 0);
+        $this->assertSame('merged', $other->fresh()->status);
+    }
+
+    public function test_expired_subscription_blocks_scan_undo_and_settings_changes(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        $one = $this->operation($this->own, 7);
+        DB::table('apps')->where('user_id', 1)->update(['expires_tariff_at' => now()->subDay()->toDateString()]);
+        $this->getJson(self::URL.'settings')->assertOk()->assertJsonPath('write_enabled', false);
+        $this->putJson(self::URL.'settings', ['active' => true, 'settings' => $this->own->options()])->assertForbidden();
+        $this->postJson(self::URL.'undo', ['ids' => [$one->id]])->assertForbidden();
+        $this->postJson(self::URL.'scans', ['mode' => 'analyze'])->assertUnprocessable();
+        $this->assertSame('merged', $one->fresh()->status);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_new_catalog_installation_uses_shared_oauth_and_activates_platform_trial_once(): void
+    {
+        DB::table('users')->insert(['id' => 3]);
+        DB::table('accounts')->insert(['id' => 3, 'user_id' => 3, 'widget' => 'default', 'amo_account_id' => null,
+            'subdomain' => 'panel-3', 'refresh_token' => 'fixture']);
+        $this->actingAs(User::findOrFail(3));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $this->post(route('integrations.connect', ['widget' => 'contact-merge']))->assertRedirect();
+        $setting = Setting::where('user_id', 3)->firstOrFail();
+        $this->assertNull($setting->account_id);
+        Livewire::test(ManageContactMerge::class, ['record' => $setting->id])->assertSee('data-connect-shared', false);
+
+        $client = Mockery::mock(Client::class);
+        $client->shouldReceive('requestV4')->twice()->with('GET', '/api/v4/account')
+            ->andReturn(['id' => 103, 'subdomain' => 'panel-3']);
+        $this->app->bind(Client::class, fn () => $client);
+        $this->postJson(self::URL.'connect-shared')->assertOk()->assertJsonPath('write_enabled', true);
+        $this->assertSame(103, $setting->fresh()->account->amo_account_id);
+        $expiry = $setting->app()->value('expires_tariff_at');
+        $this->assertTrue($setting->fresh()->active);
+        $this->travel(1)->days();
+        $this->postJson(self::URL.'connect-shared')->assertOk()->assertJsonPath('write_enabled', true);
+        $this->assertSame($expiry, $setting->app()->value('expires_tariff_at'));
+        $this->postJson(self::URL.'scans', ['mode' => 'analyze'])->assertAccepted();
+    }
+
+    public function test_shared_connection_verifies_remote_identity_and_binds_only_the_logged_in_owner(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        $this->own->update(['account_id' => null]);
+        $client = Mockery::mock(Client::class);
+        $client->shouldReceive('requestV4')->twice()->with('GET', '/api/v4/account')->andReturn(
+            ['id' => 102, 'subdomain' => 'panel-2'],
+            ['id' => 101, 'subdomain' => 'panel-1'],
+        );
+        $this->app->bind(Client::class, function ($app, $parameters) use ($client) {
+            $this->assertSame(1, (int) $parameters['account']->user_id);
+
+            return $client;
+        });
+        $this->postJson(self::URL.'connect-shared', ['account_id' => 2])->assertConflict();
+        $this->assertNull($this->own->fresh()->account_id);
+        $this->postJson(self::URL.'connect-shared', ['account_id' => 2])->assertOk()
+            ->assertJsonPath('account', 'panel-1')->assertJsonPath('write_enabled', true);
+        $this->assertSame(1, $this->own->fresh()->account_id);
+        $this->assertSame(2, $this->other->fresh()->account_id);
+    }
+
+    public function test_new_shared_oauth_returns_to_setting_binds_verified_account_and_consumes_state(): void
+    {
+        DB::table('users')->insert(['id' => 3]);
+        $this->actingAs(User::findOrFail(3));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $this->post(route('integrations.connect', ['widget' => 'contact-merge']))->assertRedirect();
+        $setting = Setting::where('user_id', 3)->firstOrFail();
+        $this->assertSame(App::STATE_CREATED, $setting->app->status);
+        (require database_path('migrations/2026_04_05_120000_create_api_requests_table.php'))->up();
+        $callback = $this->beginSharedAuthorization('panel-3');
+        Http::fake([
+            'https://panel-3.amocrm.ru/oauth2/access_token' => Http::response([
+                'access_token' => 'access-fixture', 'refresh_token' => 'refresh-fixture', 'expires_in' => 86400,
+            ]),
+            'https://panel-3.amocrm.ru/api/v4/account' => Http::response(['id' => 103, 'subdomain' => 'panel-3']),
+        ]);
+        $this->get($callback)->assertRedirect(ContactMergeResource::getUrl('edit', [
+            'record' => $setting->id, 'amocrm_auth' => 'success',
+        ], panel: 'app'));
+        $account = $setting->fresh()->account;
+        $this->assertNotNull($account);
+        $this->assertSame(103, $account->amo_account_id);
+        $this->assertSame(App::STATE_ACTIVE, $setting->fresh()->app->status);
+        $this->assertSame('default', $account->widget);
+        $this->assertSame('shared-client', $account->client_id);
+        $this->assertSame('shared-secret', $account->client_secret);
+        $this->assertTrue($account->active);
+        Http::assertSent(fn ($r) => $r->url() === 'https://panel-3.amocrm.ru/oauth2/access_token'
+            && $r['redirect_uri'] === 'https://panel.example/api/amocrm/redirect'
+            && $r['client_id'] === 'shared-client' && $r['code'] === 'fixture-code');
+        $this->get($callback)->assertGone();
+        $this->assertDatabaseCount('api_requests', 0);
+        Http::assertSentCount(2);
+    }
+
+    public function test_inactive_shared_slot_can_reconnect_only_to_its_previous_amo_account(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        DB::table('accounts')->where('id', 1)->update(['active' => false, 'refresh_token' => null]);
+        Http::fake([
+            '*/oauth2/access_token' => Http::response(['access_token' => 'fixture', 'refresh_token' => 'fixture']),
+            '*/api/v4/account' => Http::sequence()
+                ->push(['id' => 908, 'subdomain' => 'panel-1'])
+                ->push(['id' => 101, 'subdomain' => 'panel-1']),
+        ]);
+        $expiry = now()->subDay()->toDateString();
+        $this->own->app()->update(['expires_tariff_at' => $expiry]);
+        $this->get($this->beginSharedAuthorization())->assertRedirectContains('amocrm_auth=error');
+        $this->assertFalse($this->own->fresh()->account->active);
+        $this->assertSame(101, $this->own->fresh()->account->amo_account_id);
+        $this->get($this->beginSharedAuthorization())->assertRedirectContains('amocrm_auth=success');
+        $this->assertTrue($this->own->fresh()->account->active);
+        $this->assertSame($expiry, $this->own->fresh()->app->expires_tariff_at);
+        $this->getJson(self::URL.'settings')->assertJsonPath('write_enabled', false);
+        $this->assertSame(1, $this->own->fresh()->account->id);
+    }
+
+    public function test_callback_from_another_browser_cannot_exchange_the_grant(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        DB::table('accounts')->where('id', 1)->update(['active' => false]);
+        $callback = $this->beginSharedAuthorization();
+        $this->withCookie(config('session.cookie'), str_repeat('x', 40))->get($callback)->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    private function beginSharedAuthorization(string $domain = 'panel-1'): string
+    {
+        config(['services.amocrm.client_id' => 'shared-client', 'services.amocrm.client_secret' => 'shared-secret',
+            'services.amocrm.redirect_uri' => 'https://panel.example/api/amocrm/redirect']);
+        $started = $this->postJson(self::URL.'connect-shared')->assertOk();
+        $this->withCookie(config('session.cookie'), $started->getCookie(config('session.cookie'))->getValue());
+        $url = $started->json('authorization_url');
+        $this->assertSame('www.amocrm.ru', parse_url($url, PHP_URL_HOST));
+        parse_str(parse_url($url, PHP_URL_QUERY), $options);
+        $this->assertSame('shared-client', $options['client_id']);
+
+        return '/api/amocrm/redirect?'.http_build_query([
+            'state' => $options['state'], 'referer' => $domain.'.amocrm.ru', 'code' => 'fixture-code',
+        ]);
+    }
+}

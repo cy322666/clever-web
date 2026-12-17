@@ -81,7 +81,7 @@ class MarketCatalogTest extends TestCase
         );
 
         $this->assertEqualsCanonicalizing(
-            ['Контроль ответов', 'Тильда', 'Распределение', 'Импорт Excel', 'Потоки'],
+            ['Автосклейка дублей контактов', 'Контроль ответов', 'Тильда', 'Распределение', 'Импорт Excel', 'Потоки'],
             $titles('universal'),
         );
         $this->assertSame(['Ветменеджер', 'SQNS', 'YClients'], $titles('industry'));
@@ -113,7 +113,7 @@ class MarketCatalogTest extends TestCase
         $xpath = new DOMXPath($dom);
         $cards = $xpath->query('//form[@method="POST"]/button[@class="clever-market-card"]');
 
-        $this->assertCount(8, $cards);
+        $this->assertCount(9, $cards);
         foreach ($cards as $card) {
             $this->assertSame(1, $xpath->query('.//span[@class="clever-market-card__icon" and @aria-hidden="true"]/img[@alt="" and @width="48" and @height="48"]', $card)->length);
             $this->assertSame(1, $xpath->query('.//h3', $card)->length);

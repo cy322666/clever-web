@@ -46,6 +46,16 @@ class AuthController extends Controller
         return $this->installWidgetWithBrowserReturn($request, 'yclients', 'yclients');
     }
 
+    public function installContactMerge(Request $request)
+    {
+        return $this->installWidgetWithBrowserReturn($request, 'contact-merge', 'contact-merge');
+    }
+
+    public function offContactMerge(Request $request)
+    {
+        return $this->disconnectWidget($request, 'contact-merge', 'contact-merge');
+    }
+
     public function installFinder(Request $request)
     {
         return $this->installWidgetWithBrowserReturn($request, 'finder', 'finder');
@@ -225,6 +235,9 @@ class AuthController extends Controller
     private function logWidgetLifecycleCallback(string $callback, string $event, Request $request): void
     {
         $payload = $request->all();
+        if ($callback === 'contact-merge') {
+            $payload = $request->only(['code', 'account_id', 'client_uuid', 'from_widget', 'signature']);
+        }
         if (in_array($callback, ['finder', 'flow'], true) && isset($payload['state'])) {
             $payload['state'] = '[received]';
         }
@@ -253,6 +266,13 @@ class AuthController extends Controller
     // обычная установка
     public function redirect(Request $request, ?string $forcedWidget = null): RedirectResponse
     {
+        if ($forcedWidget === null && \App\Services\ContactMerge\SharedAuthorization::isCallback($request)) {
+            // The shared redirect is an API route. Restore the cabinet session only for this flow.
+            return app(\Illuminate\Pipeline\Pipeline::class)->send($request)->through([
+                \App\Http\Middleware\EncryptCookies::class,
+                \Illuminate\Session\Middleware\StartSession::class,
+            ])->then(fn (Request $callback) => app(\App\Services\ContactMerge\SharedAuthorization::class)->complete($callback));
+        }
         $fallbackRedirect = route('filament.app.pages.dashboard', [], false);
 
         try {

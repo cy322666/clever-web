@@ -23,6 +23,7 @@ class Account extends Model
     public const CONNECTOR_WIDGET = 'widget';
 
     private const DEDICATED_CONNECTOR_WIDGETS = [
+        'contact-merge',
         'import-excel',
         'workflows',
         'sqns',

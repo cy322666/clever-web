@@ -85,6 +85,12 @@ Route::group(['prefix' => 'amocrm'], function () {
     Route::match(['get', 'post'], 'off/yclients', [AuthController::class, 'offYclients'])
         ->middleware('throttle:60,1')
         ->name('amocrm.yclients.off');
+    Route::match(['get', 'post'], 'install/contact-merge', [AuthController::class, 'installContactMerge'])
+        ->withoutMiddleware(\App\Http\Middleware\Api\StoreApiRequest::class)
+        ->middleware('throttle:30,1')->name('amocrm.contact-merge.install');
+    Route::match(['get', 'post'], 'off/contact-merge', [AuthController::class, 'offContactMerge'])
+        ->withoutMiddleware(\App\Http\Middleware\Api\StoreApiRequest::class)
+        ->middleware('throttle:60,1')->name('amocrm.contact-merge.off');
     Route::match(['get', 'post'], 'install/finder', [AuthController::class, 'installFinder'])
         ->middleware('throttle:30,1')
         ->name('amocrm.finder.install');
@@ -151,3 +157,8 @@ Route::group(['prefix' => 'amocrm'], function () {
 Route::match(['get', 'post', 'put', 'patch', 'delete'], 'workflows/webhook/{workflow}/{signature}', [WorkflowWebhookController::class, 'generic'])
     ->middleware('throttle:120,1')
     ->name('workflows.webhook');
+
+Route::post('contact-merge/hook/{setting}/{signature}', \App\Http\Controllers\Api\ContactMergeWebhookController::class)
+    ->whereNumber('setting')->where('signature', '[a-f0-9]{64}')
+    ->withoutMiddleware(\App\Http\Middleware\Api\StoreApiRequest::class)
+    ->middleware('throttle:120,1')->name('contact-merge.hook');

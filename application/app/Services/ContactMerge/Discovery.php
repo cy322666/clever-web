@@ -1,0 +1,361 @@
+<?php
+
+namespace App\Services\ContactMerge;
+
+use App\Jobs\ContactMerge\RefreshContact;
+use App\Jobs\ContactMerge\ScanContacts;
+use App\Models\Integrations\ContactMerge\Setting;
+use App\Services\ContactMerge\Api\AmoContactMergeService;
+use App\Services\ContactMerge\Rules\ContactMergeRules;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use RuntimeException;
+
+class Discovery
+{
+    private const SCANS = 'contact_merge_scans';
+
+    private const CARDS = 'contact_merge_index';
+
+    private const KEYS = 'contact_merge_index_keys';
+
+    private const EVENTS = 'contact_merge_events';
+
+    private const RUNNING = ['indexing', 'matching'];
+
+    private const PAIRS_PER_BATCH = 100;
+
+    public function __construct(private Access $access, private Operations $operations) {}
+
+    public function start(Setting $setting, string $mode): int
+    {
+        if (! in_array($mode, ['analyze', 'merge'], true)) {
+            throw new InvalidArgumentException('Неизвестный режим обработки базы.');
+        }
+
+        return $this->begin($setting, $mode);
+    }
+
+    public function reindex(Setting $setting): int
+    {
+        return $this->begin($setting, 'index');
+    }
+
+    private function begin(Setting $setting, string $mode): int
+    {
+        return DB::transaction(function () use ($setting, $mode): int {
+            $setting = Setting::query()->lockForUpdate()->findOrFail($setting->getKey());
+            if (! $this->access->canRun($setting)) {
+                throw ValidationException::withMessages(['mode' => 'Для запуска требуется активный виджет и подписка.']);
+            }
+            $scope = $this->scope($setting);
+            $runs = DB::table(self::SCANS)->where('setting_id', $setting->id)->whereIn('status', self::RUNNING);
+            (clone $runs)->where('scope', '<>', $scope)->update(['status' => 'stopped', 'updated_at' => now()]);
+            $current = $runs->where('scope', $scope)->latest('id')->first();
+            if ($current) {
+                if ($current->mode === 'index' && $mode !== 'index') {
+                    DB::table(self::SCANS)->where('id', $current->id)->update(['mode' => $mode]);
+                } elseif ($current->mode !== $mode && $mode !== 'index') {
+                    throw ValidationException::withMessages(['mode' => 'Дождитесь завершения текущей обработки базы.']);
+                }
+
+                return (int) $current->id;
+            }
+
+            $id = DB::table(self::SCANS)->insertGetId([
+                'setting_id' => $setting->id, 'scope' => $scope, 'mode' => $mode,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            ScanContacts::dispatch($id)->afterCommit();
+
+            return $id;
+        });
+    }
+
+    public function stats(Setting $setting): array
+    {
+        $scope = $this->scope($setting);
+        $lastRun = $this->scoped(self::SCANS, $setting->id, $scope)->latest('id')
+            ->first(['id', 'mode', 'status', 'processed', 'created_at', 'updated_at']);
+
+        return [
+            'last_run' => $lastRun ? (array) $lastRun : null,
+            'indexed_contacts' => $this->scoped(self::CARDS, $setting->id, $scope)->count(),
+        ];
+    }
+
+    private function scope(Setting $setting): string
+    {
+        $rules = array_intersect_key($setting->options(), ContactMergeRules::defaults());
+
+        return hash('sha256', json_encode([
+            $setting->id, $setting->user_id, $setting->account_id, $setting->account?->amo_account_id,
+            strtolower((string) $setting->account?->subdomain), $rules,
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function scoped(string $table, int $settingId, string $scope): Builder
+    {
+        return DB::table($table)->where('setting_id', $settingId)->where('scope', $scope);
+    }
+
+    private function activeSetting(object $row): ?Setting
+    {
+        $setting = Setting::query()->with('account')->find($row->setting_id);
+
+        return $setting && $this->access->canRun($setting) && hash_equals($row->scope, $this->scope($setting))
+            ? $setting : null;
+    }
+
+    public function scanBatch(int $runId): bool
+    {
+        $run = DB::table(self::SCANS)->where('id', $runId)->whereIn('status', self::RUNNING)->first();
+        if (! $run) {
+            return false;
+        }
+        $setting = $this->activeSetting($run);
+        if (! $setting) {
+            DB::table(self::SCANS)->where('id', $runId)->update(['status' => 'stopped', 'updated_at' => now()]);
+
+            return false;
+        }
+        if ($run->status === 'matching') {
+            return $this->matchBatch($setting, $run);
+        }
+        $page = $this->api($setting)->contacts((int) $run->page, 100);
+        if ($page['next_page'] !== null && (int) $page['next_page'] !== (int) $run->page + 1) {
+            throw new RuntimeException('amoCRM вернула неожиданный номер следующей страницы.');
+        }
+        foreach ($page['contacts'] as $card) {
+            $this->writeCard($setting, $run->scope, $card, $runId);
+        }
+
+        return DB::transaction(function () use ($run, $setting, $page): bool {
+            $locked = DB::table(self::SCANS)->where('id', $run->id)->lockForUpdate()->first();
+            if ($locked->status !== 'indexing') {
+                return false;
+            }
+            $changes = ['processed' => $locked->processed + count($page['contacts']), 'updated_at' => now()];
+            $status = 'indexing';
+            if ($page['next_page'] !== null) {
+                $changes['page'] = $page['next_page'];
+            } else {
+                $this->scoped(self::CARDS, $setting->id, $run->scope)
+                    ->where(fn ($q) => $q->whereNull('seen_run')->orWhere('seen_run', '<>', $run->id))->delete();
+                $status = $locked->mode === 'index' ? 'completed' : 'matching';
+                $changes['status'] = $status;
+            }
+            DB::table(self::SCANS)->where('id', $run->id)->update($changes);
+
+            return $status !== 'completed';
+        });
+    }
+
+    /** Resume even inside large duplicate groups. Each unordered pair is visited only once. */
+    private function matchBatch(Setting $setting, object $run): bool
+    {
+        $cards = $this->scoped(self::CARDS, $setting->id, $run->scope);
+        $budget = self::PAIRS_PER_BATCH;
+        $cursor = (int) $run->cursor;
+        $candidateCursor = (int) $run->candidate_cursor;
+        while ($budget > 0) {
+            $row = (clone $cards)->where('id', $candidateCursor ? '>=' : '>', $cursor)->orderBy('id')->first();
+            if (! $row) {
+                DB::table(self::SCANS)->where('id', $run->id)->where('status', 'matching')
+                    ->update(['status' => 'completed', 'updated_at' => now()]);
+
+                return false;
+            }
+            if ((int) $row->id !== $cursor) {
+                $candidateCursor = 0;
+            }
+            $cursor = (int) $row->id;
+            $limit = $budget;
+            $candidates = $this->candidates($row)->where('id', '<', $row->id)->where('id', '>', $candidateCursor)
+                ->orderBy('id')->limit($limit)->get();
+            $card = $this->readCard($row);
+            foreach ($candidates as $candidate) {
+                $this->offer($setting, $card, $candidate, $run->mode, 'scan', $run->id);
+                $candidateCursor = $candidate->id;
+            }
+            $budget -= max(1, $candidates->count());
+            if ($candidates->count() < $limit) {
+                $candidateCursor = 0;
+            }
+        }
+        DB::table(self::SCANS)->where('id', $run->id)->where('status', 'matching')
+            ->update(['cursor' => $cursor, 'candidate_cursor' => $candidateCursor, 'updated_at' => now()]);
+
+        return true;
+    }
+
+    private function writeCard(Setting $setting, string $scope, array $card, ?int $runId): int
+    {
+        if ((int) ($card['id'] ?? 0) <= 0 || (int) ($card['account_id'] ?? 0) <= 0
+            || (int) $card['account_id'] !== (int) $setting->account->amo_account_id) {
+            throw new RuntimeException('amoCRM вернула контакт другого аккаунта или контакт без идентификатора.');
+        }
+        $keys = (new ContactMergeRules($setting->options()))->indexKeys($card);
+
+        return DB::transaction(function () use ($setting, $scope, $card, $runId, $keys): int {
+            $identity = ['setting_id' => $setting->id, 'scope' => $scope, 'contact_id' => $card['id']];
+            $values = [
+                'remote_updated_at' => (int) ($card['updated_at'] ?? 0),
+                'snapshot' => Crypt::encryptString(json_encode($card, JSON_THROW_ON_ERROR)),
+            ];
+            DB::table(self::CARDS)->insertOrIgnore($identity + $values + ['seen_run' => $runId]);
+            $query = DB::table(self::CARDS)->where($identity);
+            $row = (clone $query)->lockForUpdate()->first();
+            if ($runId) {
+                $query->update(['seen_run' => $runId]);
+            }
+            if ($row->remote_updated_at <= $values['remote_updated_at']) {
+                $query->update($values);
+                DB::table(self::KEYS)->where('index_id', $row->id)->delete();
+                foreach (array_chunk($keys, 200) as $chunk) {
+                    DB::table(self::KEYS)->insert(array_map(fn ($key) => [
+                        'index_id' => $row->id, 'fingerprint' => hash_hmac('sha256', $scope.$key, config('app.key')),
+                    ], $chunk));
+                }
+            }
+
+            return $row->id;
+        }, 3);
+    }
+
+    private function candidates(object $row): Builder
+    {
+        $keys = DB::table(self::KEYS)->where('index_id', $row->id)->select('fingerprint');
+
+        return $this->scoped(self::CARDS, $row->setting_id, $row->scope)
+            ->where('id', '<>', $row->id)->whereIn('id',
+                DB::table(self::KEYS)->whereIn('fingerprint', $keys)->select('index_id'));
+    }
+
+    private function readCard(object $row): array
+    {
+        return json_decode(Crypt::decryptString($row->snapshot), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function offer(Setting $setting, array $card, object $candidate, string $mode, string $source, ?int $runId): void
+    {
+        $other = $this->readCard($candidate);
+        if ((new ContactMergeRules($setting->options()))->matchReasons($card, $other)) {
+            $this->operations->candidate($setting, $card, $other, $mode, $source, $runId);
+        }
+    }
+
+    protected function api(Setting $setting): AmoContactMergeService
+    {
+        return app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account]);
+    }
+
+    public function failRun(int $id): void
+    {
+        DB::table(self::SCANS)->where('id', $id)->whereIn('status', self::RUNNING)
+            ->update(['status' => 'failed', 'updated_at' => now()]);
+    }
+
+    public function failEvent(int $id): void
+    {
+        DB::table(self::EVENTS)->where('id', $id)->whereNull('completed_at')
+            ->update(['failed_at' => now(), 'updated_at' => now()]);
+    }
+
+    /** Recover lost Redis deliveries from the durable checkpoints without retrying terminal failures. */
+    public function recoverLostJobs(): void
+    {
+        $cutoff = now()->subMinutes(10);
+        $scans = DB::table(self::SCANS)->whereIn('status', self::RUNNING)->where('updated_at', '<=', $cutoff);
+        foreach ((clone $scans)->orderBy('updated_at')->limit(100)->pluck('id') as $id) {
+            if ((clone $scans)->where('id', $id)->update(['updated_at' => now()])) {
+                ScanContacts::dispatch($id);
+            }
+        }
+        $events = DB::table(self::EVENTS)->whereNull('completed_at')->whereNull('failed_at')->where('updated_at', '<=', $cutoff);
+        foreach ((clone $events)->orderBy('updated_at')->limit(100)->pluck('id') as $id) {
+            if ((clone $events)->where('id', $id)->update(['updated_at' => now()])) {
+                RefreshContact::dispatch($id);
+            }
+        }
+    }
+
+    public function receive(Setting $setting, array $contacts): int
+    {
+        if (! $this->access->canRun($setting) || empty($setting->options()['auto_enabled'])) {
+            return 0;
+        }
+        $scope = $this->scope($setting);
+        $accepted = 0;
+        foreach (['add', 'update'] as $type) {
+            foreach ($contacts[$type] ?? [] as $contact) {
+                // Some deliveries have no modification timestamp. Keep late updates eligible.
+                $clock = $contact['updated_at'] ?? $contact['last_modified'] ?? intdiv(time(), 60);
+                $key = hash('sha256', json_encode([$type, $clock, $contact], JSON_THROW_ON_ERROR));
+                $identity = ['setting_id' => $setting->id, 'scope' => $scope, 'fingerprint' => $key];
+                $inserted = DB::table(self::EVENTS)->insertOrIgnore($identity + [
+                    'contact_id' => $contact['id'], 'created_at' => now(), 'updated_at' => now(),
+                ]);
+                if ($inserted) {
+                    $id = DB::table(self::EVENTS)->where($identity)->value('id');
+                    RefreshContact::dispatch($id)->afterCommit();
+                }
+                $accepted += (int) $inserted;
+            }
+        }
+
+        return $accepted;
+    }
+
+    /** False asks the job to resume after initial indexing or with the next candidate batch. */
+    public function refresh(int $eventId): bool
+    {
+        $pending = DB::table(self::EVENTS)->where('id', $eventId)->whereNull('completed_at')->whereNull('failed_at');
+        $event = (clone $pending)->first();
+        if (! $event) {
+            return true;
+        }
+        $pending->update(['updated_at' => now()]);
+        $setting = $this->activeSetting($event);
+        if ($setting && ! empty($setting->options()['auto_enabled'])) {
+            $run = $this->scoped(self::SCANS, $setting->id, $event->scope)->latest('id')->first();
+            if (! $run) {
+                $this->reindex($setting);
+
+                return false;
+            }
+            if ($run->status === 'indexing') {
+                return false;
+            }
+            if (! in_array($run->status, ['matching', 'completed'], true)) {
+                throw new RuntimeException('Индекс контактов недоступен.');
+            }
+            $card = $this->api($setting)->contact($event->contact_id);
+            if ($card === null) {
+                $this->scoped(self::CARDS, $setting->id, $event->scope)->where('contact_id', $event->contact_id)->delete();
+            } else {
+                if ((int) ($card['id'] ?? 0) !== (int) $event->contact_id) {
+                    throw new RuntimeException('amoCRM вернула другой контакт.');
+                }
+                $id = $this->writeCard($setting, $event->scope, $card, $run->id);
+                $row = DB::table(self::CARDS)->where('id', $id)->first();
+                $batch = $this->candidates($row)->where('id', '>', $event->cursor)->orderBy('id')
+                    ->limit(self::PAIRS_PER_BATCH)->get();
+                foreach ($batch as $other) {
+                    $this->offer($setting, $card, $other, 'merge', 'webhook', null);
+                }
+                if ($batch->count() === self::PAIRS_PER_BATCH) {
+                    DB::table(self::EVENTS)->where('id', $eventId)->update(['cursor' => $batch->last()->id]);
+
+                    return false;
+                }
+            }
+        }
+        DB::table(self::EVENTS)->where('id', $eventId)->update(['completed_at' => now()]);
+
+        return true;
+    }
+}

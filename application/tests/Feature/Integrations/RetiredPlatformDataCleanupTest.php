@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Integrations;
 
+use App\Filament\Resources\Integrations\ContactMergeResource;
 use App\Support\Integrations\RetiredPlatformDataCleanup;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +48,43 @@ class RetiredPlatformDataCleanupTest extends TestCase
             $this->assertFalse(Schema::hasTable($name));
         }
         $this->assertSame(0, $cleanup->apply()['apps']);
+    }
+
+    public function test_fresh_install_can_run_retirement_before_the_current_contact_merge_migrations(): void
+    {
+        config(['integrations.definitions.contact-merge' => ['resource' => ContactMergeResource::class]]);
+        $retire = require database_path('migrations/2026_11_21_200000_retire_confirmed_legacy_platform_tables.php');
+        $retire->up();
+        $this->assertFalse(Schema::hasTable('contact_merge_settings'));
+        $this->assertSame(['tilda'], DB::table('apps')->pluck('name')->all());
+
+        Schema::create('users', fn (Blueprint $table) => $table->id());
+        Schema::create('accounts', fn (Blueprint $table) => $table->id());
+        (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
+        (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
+        $this->assertTrue(Schema::hasColumn('contact_merge_settings', 'enabled'));
+        $this->assertTrue(Schema::hasTable('contact_merge_scans'));
+    }
+
+    public function test_registered_replacement_preserves_legacy_data_guards_and_does_not_whitelist_other_resources(): void
+    {
+        config(['integrations.definitions.contact-merge' => ['resource' => ContactMergeResource::class]]);
+        DB::table('contact_merge_settings')->update(['active' => true]);
+        $this->assertGuard('still active');
+        config(['integrations.definitions.contact-merge' => ['resource' => 'UnexpectedResource']]);
+        $this->assertGuard('registered in the integration catalog');
+        config(['integrations.definitions.contact-merge' => ['resource' => ContactMergeResource::class],
+            'integrations.definitions.assistant' => []]);
+        $this->assertGuard('registered in the integration catalog');
+    }
+
+    public function test_new_contact_merge_schema_blocks_cleanup_even_without_catalog_registration(): void
+    {
+        Schema::create('contact_merge_operations', fn (Blueprint $table) => $table->id());
+        $this->assertGuard('Current contact merge schema');
+        Schema::drop('contact_merge_operations');
+        Schema::table('contact_merge_settings', fn (Blueprint $table) => $table->boolean('enabled')->default(true));
+        $this->assertGuard('Current contact merge schema');
     }
 
     public function test_a_live_foreign_key_aborts_before_any_data_is_deleted(): void
