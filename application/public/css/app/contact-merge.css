@@ -122,6 +122,7 @@
     align-items: flex-end;
 }
 
+.clever-contact-merge .cm-check { flex-wrap: nowrap; }
 .clever-contact-merge .cm-picker { flex: 1 1 12rem; }
 .clever-contact-merge .cm-picker > .fi-input-wrp { flex: 1 1 9rem; }
 .clever-contact-merge .cm-picker > div:has(> datalist) { flex: 1 1 12rem; min-width: 0; }
@@ -185,8 +186,17 @@
 
 @media (max-width: 40rem) {
     .clever-contact-merge .fi-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .25rem;
         width: 100%;
         justify-self: stretch;
+    }
+
+    .clever-contact-merge .fi-tabs-item {
+        justify-content: flex-start;
+        white-space: normal;
+        padding-inline: .5rem;
     }
 
     .clever-contact-merge .cm-row,
