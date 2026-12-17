@@ -3,12 +3,15 @@
 namespace App\Filament\Resources\Core\UserResource\RelationManagers;
 
 use App\Models\App;
+use App\Models\Billing\SubscriptionInvoiceRequest;
 use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Core\PlatformTechnicalMonitor;
 use App\Services\Integrations\IntegrationProvisioningService;
+use App\Services\Sqns\BranchBilling;
 use Exception;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -17,6 +20,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
 
@@ -41,7 +45,13 @@ class AppsRelationManager extends RelationManager
                 'name',
                 App::definitionNamesForCrmProvider($this->getOwnerRecord()->crm_provider),
             )
-            ->where('status', '!=', App::STATE_CREATED)
+            ->where(function (Builder $query): void {
+                $query->where('status', '!=', App::STATE_CREATED)
+                    ->orWhere(function (Builder $pending): void {
+                        $pending->where('name', 'sqns')
+                            ->whereExists(app(BranchBilling::class)->openInvoices((int) $this->getOwnerRecord()->id)->selectRaw('1')->toBase());
+                    });
+            })
             ->orderByRaw(
                 <<<'SQL'
 CASE
@@ -82,6 +92,7 @@ SQL,
                     ->state(function ($record) {
                         return App::getTitle((string)$record->name, $record->resource_name);
                     })
+                    ->description(fn (App $app): ?string => $app->name === 'sqns' ? 'Филиалов в тарифе: '.$app->sqnsPaidBranches() : null)
                     ->searchable(),
 
                 Tables\Columns\TextColumn::make('expires_tariff_at')
@@ -137,10 +148,25 @@ SQL,
                                 ->minValue(1)
                                 ->maxValue(3650)
                                 ->required(),
+                            TextInput::make('sqns_paid_branches')
+                                ->label('Оплачено филиалов SQNS')
+                                ->visible(fn (App $record): bool => $record->name === 'sqns')
+                                ->default(fn (App $record): int => $record->sqnsPaidBranches())
+                                ->integer()
+                                ->minValue(1)
+                                ->maxValue(BranchBilling::MAX_BRANCHES)
+                                ->required(),
                         ])
                         ->action(function (App $record, array $data): void {
                             $days = max(1, (int)($data['days'] ?? 30));
-                            $updated = $this->extendAndActivate($record, $days);
+                            $updated = DB::transaction(function () use ($record, $data, $days): App {
+                                $app = App::query()->lockForUpdate()->findOrFail($record->id);
+                                if ($app->name === 'sqns') {
+                                    $app->sqns_paid_branches = (int) $data['sqns_paid_branches'];
+                                }
+
+                                return $this->activateUntil($app, $this->renewalStart($app)->addDays($days));
+                            });
 
                             app(PlatformTechnicalMonitor::class)->legacyWidgetExtended($updated, $days, auth()->user());
 
@@ -155,6 +181,32 @@ SQL,
                                 )
                                 ->success()
                                 ->send();
+                        }),
+                    Action::make('confirm_sqns_invoice')
+                        ->label('Подтвердить оплату SQNS')
+                        ->icon('heroicon-o-receipt-percent')
+                        ->authorize(fn (App $record): bool => $record->name === 'sqns' && (bool) auth()->user()?->is_root)
+                        ->visible(fn (App $record): bool => $record->name === 'sqns' && app(BranchBilling::class)->openInvoices((int) $record->user_id)->exists())
+                        ->modalSubmitActionLabel('Подтвердить оплату')
+                        ->schema([
+                            Select::make('invoice_id')
+                                ->label('Заявка на счёт')
+                                ->options(fn (App $record): array => app(BranchBilling::class)->openInvoices((int) $record->user_id)
+                                    ->latest('id')
+                                    ->get()
+                                    ->mapWithKeys(fn (SubscriptionInvoiceRequest $invoice): array => [
+                                        $invoice->id => sprintf(
+                                            '%d филиал(ов), %s, %s руб',
+                                            $invoice->quantity,
+                                            BranchBilling::PERIODS[$invoice->period_months] ?? 'срок не указан',
+                                            number_format((int) $invoice->amount_rub, 0, '.', ' '),
+                                        ),
+                                    ])->all())
+                                ->required(),
+                        ])
+                        ->action(function (App $record, array $data): void {
+                            app(BranchBilling::class)->confirmInvoice($record, (int) $data['invoice_id']);
+                            Notification::make()->title('Оплата SQNS подтверждена')->success()->send();
                         }),
                     Action::make('deactivate')
                         ->label('Отключить')
@@ -186,17 +238,17 @@ SQL,
             ->emptyStateIcon('heroicon-o-exclamation-triangle');
     }
 
-    private function extendAndActivate(App $app, int $days): App
+    private function renewalStart(App $app): Carbon
     {
         $today = now()->startOfDay();
-        $baseDate = $today;
-        $currentExpires = self::parseDate($app->expires_tariff_at)?->startOfDay();
+        $expires = self::parseDate($app->expires_tariff_at)?->startOfDay();
 
-        if ($currentExpires && $currentExpires->gte($today)) {
-            $baseDate = $currentExpires;
-        }
+        return $expires && $expires->gte($today) ? $expires : $today;
+    }
 
-        $app->expires_tariff_at = $baseDate->copy()->addDays($days)->toDateString();
+    private function activateUntil(App $app, Carbon $expiresAt): App
+    {
+        $app->expires_tariff_at = $expiresAt->toDateString();
         $app->status = App::STATE_ACTIVE;
         $app->installed_at = $app->installed_at ?: now();
         $app->save();

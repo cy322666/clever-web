@@ -141,6 +141,18 @@ class BranchFormTest extends TestCase
         $this->assertNull($branches[array_key_last($branches)]['status_id_wait']);
     }
 
+    public function test_invoice_form_shows_the_total_for_two_branches(): void
+    {
+        $invoice = TestAction::make('request_invoice')->schemaComponent('sqns_invoice', 'form');
+        $page = Livewire::test(SqnsSidebarFixture::class)
+            ->mountAction($invoice)
+            ->assertActionMounted($invoice)
+            ->set('mountedActions.0.data.quantity', 2);
+
+        $rendered = implode('', $page->effects['partials'] ?? []).$page->html();
+        $this->assertTrue(str_contains($rendered, '15 980 руб'), 'The invoice form should show twice the price of one branch.');
+    }
+
     public function test_sidebar_keeps_instructions_disabled_and_supports_tariffs_and_visit_sync(): void
     {
         Queue::fake();

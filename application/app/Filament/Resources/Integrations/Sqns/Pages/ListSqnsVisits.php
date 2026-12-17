@@ -67,6 +67,7 @@ class ListSqnsVisits extends ListRecords
                     ->label('Выгружен')
                     ->state(fn (Visit $record): bool => $record->status === Visit::STATUS_SUCCESS)
                     ->boolean()
+                    ->tooltip(fn (Visit $record): ?string => $record->status === Visit::STATUS_AWAITING_PAYMENT ? 'Филиал ожидает оплаты' : null)
                     ->alignCenter(),
                 TextColumn::make('error_message')
                     ->formatStateUsing(fn (?string $state): ?string => filled($state) ? ErrorMessage::forDisplay($state) : null)
@@ -85,6 +86,7 @@ class ListSqnsVisits extends ListRecords
                         Visit::STATUS_SUCCESS => 'Успешно',
                         Visit::STATUS_FAILED => 'Ошибка',
                         Visit::STATUS_PENDING => 'В очереди',
+                        Visit::STATUS_AWAITING_PAYMENT => 'Филиал ожидает оплаты',
                     ]),
             ])
             ->recordActions([

@@ -38,6 +38,11 @@ class App extends Model
         'installed_at',
     ];
 
+    public function sqnsPaidBranches(): int
+    {
+        return max(1, (int) $this->sqns_paid_branches);
+    }
+
     public static function noPublicNames(): array
     {
         return self::definitionNames(false);

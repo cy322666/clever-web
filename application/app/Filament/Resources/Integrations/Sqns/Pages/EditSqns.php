@@ -7,10 +7,13 @@ use App\Filament\Resources\Integrations\Sqns\SqnsResource;
 use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
 use App\Models\Integrations\Sqns\Setting;
+use App\Services\Sqns\BranchBilling;
 use App\Services\Sqns\WebhookLifecycle;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -87,6 +90,18 @@ class EditSqns extends EditRecord
         }
 
         return $data;
+    }
+
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        return DB::transaction(function () use ($record, $data): Model {
+            $billing = app(BranchBilling::class);
+            $paidBranches = $billing->appFor($record, lock: true)?->sqnsPaidBranches() ?? 1;
+            $setting = Setting::query()->lockForUpdate()->findOrFail($record->getKey());
+            $billing->validateSettings($setting, $data['branch_settings'] ?? [], $paidBranches);
+
+            return parent::handleRecordUpdate($record, $data);
+        });
     }
 
     public function connectSqns(): void

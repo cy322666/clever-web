@@ -5,6 +5,7 @@ namespace App\Jobs\Sqns;
 use App\Jobs\Concerns\BuildsHorizonTags;
 use App\Models\Integrations\Sqns\Visit;
 use App\Services\Sqns\AmoSync;
+use App\Services\Sqns\BranchBilling;
 use App\Services\Sqns\WebhookLifecycle;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -57,6 +58,12 @@ class SyncVisitToAmo implements ShouldQueue
                     || ! $lifecycle->isOperational($setting)
                     || ! $currentAccount
                     || (int) $currentAccount->id !== (int) $visit->account_id) {
+                    return;
+                }
+
+                if (! app(BranchBilling::class)->allowsVisit($setting, (int) $visit->organization_id)) {
+                    $visit->forceFill(['status' => Visit::STATUS_AWAITING_PAYMENT, 'error_message' => null])->save();
+
                     return;
                 }
 

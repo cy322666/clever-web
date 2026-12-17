@@ -17,6 +17,8 @@ class Visit extends Model
 
     public const STATUS_FAILED = 'failed';
 
+    public const STATUS_AWAITING_PAYMENT = 'awaiting_payment';
+
     protected $table = 'sqns_visits';
 
     protected $fillable = [
@@ -105,11 +107,16 @@ class Visit extends Model
 
         $organizationName = data_get($payload, 'organization.name');
 
-        if ($organizationId && (! $setting->organization_id || ((int) $setting->organization_id === $organizationId && ! $setting->organization_name))) {
-            $setting->forceFill([
-                'organization_id' => $setting->organization_id ?: $organizationId,
-                'organization_name' => $setting->organization_name ?: $organizationName,
-            ])->save();
+        if ($organizationId && ! $setting->organization_id) {
+            Setting::query()->whereKey($setting->id)
+                ->where(fn (Builder $query) => $query->whereNull('organization_id')->orWhere('organization_id', 0))
+                ->update([
+                    'organization_id' => $organizationId,
+                    'organization_name' => $setting->organization_name ?: $organizationName,
+                ]);
+            $setting->refresh();
+        } elseif ($organizationId && (int) $setting->organization_id === $organizationId && ! $setting->organization_name) {
+            $setting->forceFill(['organization_name' => $organizationName])->save();
         }
 
         $visit->fill(self::withoutEmptyValues([

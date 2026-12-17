@@ -2,11 +2,14 @@
 
 namespace Tests\Feature\Sqns;
 
+use App\Filament\Resources\Integrations\Sqns\Pages\EditSqns;
 use App\Filament\Resources\Integrations\Sqns\SqnsResource;
 use App\Jobs\Sqns\DisconnectWebhook;
 use App\Jobs\Sqns\ProcessWebhook;
 use App\Jobs\Sqns\SyncVisits;
 use App\Jobs\Sqns\SyncVisitToAmo;
+use App\Models\App;
+use App\Models\Billing\SubscriptionInvoiceRequest;
 use App\Models\Core\Account;
 use App\Models\Integrations\Sqns\Setting;
 use App\Models\Integrations\Sqns\Visit;
@@ -15,12 +18,14 @@ use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Sqns\AmoContacts;
 use App\Services\Sqns\AmoLeads;
 use App\Services\Sqns\AmoSync;
+use App\Services\Sqns\BranchBilling;
 use App\Services\Sqns\WebhookLifecycle;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Mockery;
 use RuntimeException;
 use Tests\TestCase;
@@ -98,6 +103,7 @@ class WebhookLifecycleTest extends TestCase
         (require database_path('migrations/2026_09_07_120000_create_sqns_integration_tables.php'))->up();
         (require database_path('migrations/2026_11_24_120000_add_registered_webhook_url_to_sqns_settings.php'))->up();
         (require database_path('migrations/2026_11_30_120000_add_branches_to_sqns_settings.php'))->up();
+        (require database_path('migrations/2026_12_17_120000_add_sqns_branch_billing.php'))->up();
 
         DB::table('users')->insert([
             'id' => 1,
@@ -426,8 +432,97 @@ class WebhookLifecycleTest extends TestCase
         ]);
     }
 
+    public function test_paid_invoice_unlocks_the_second_branch_and_is_applied_only_once(): void
+    {
+        $setting = Setting::query()->findOrFail(1);
+        $app = App::query()->findOrFail(20);
+        $billing = app(BranchBilling::class);
+        $page = new class extends EditSqns
+        {
+            public function saveBranches(Setting $setting, array $branches): void
+            {
+                $this->handleRecordUpdate($setting, ['branch_settings' => $branches]);
+            }
+        };
+
+        $primary = ['organization_id' => 77];
+        $additional = ['organization_id' => 78];
+        $page->saveBranches($setting, [$primary]);
+
+        try {
+            $page->saveBranches($setting, [$primary, $additional]);
+            $this->fail('An additional branch was saved without payment.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('data.branch_settings', $exception->errors());
+        }
+        $this->assertSame([$primary], $setting->fresh()->branch_settings);
+
+        $billing->requestInvoice($setting, 2, 3);
+        $billing->requestInvoice($setting, 2, 3);
+        $invoice = $billing->openInvoices(1)->sole();
+        $this->assertSame(15980, (int) $invoice->amount_rub);
+        $this->assertSame(1, $app->fresh()->sqnsPaidBranches());
+
+        $billing->confirmInvoice($app, $invoice->id);
+        $this->assertSame(SubscriptionInvoiceRequest::STATUS_PAID_MANUAL, $invoice->fresh()->status);
+        $this->assertSame(2, $app->fresh()->sqnsPaidBranches());
+        $page->saveBranches($setting, [$primary, $additional]);
+        $this->assertSame([$primary, $additional], $setting->fresh()->branch_settings);
+        $expiresAt = $app->fresh()->expires_tariff_at;
+
+        try {
+            $billing->confirmInvoice($app, $invoice->id);
+            $this->fail('The same invoice was confirmed twice.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('invoice_id', $exception->errors());
+        }
+        $this->assertSame($expiresAt, $app->fresh()->expires_tariff_at);
+    }
+
+    public function test_unpaid_branch_visits_are_saved_for_discovery_and_are_not_sent_to_amocrm(): void
+    {
+        $setting = Setting::query()->findOrFail(1);
+        $setting->update(['branch_settings' => [['organization_id' => 78]]]);
+        $visit = Visit::saveFromSqns($setting, Account::query()->findOrFail(10), [
+            'id' => 412,
+            'organization' => ['id' => 78, 'name' => 'Дополнительный филиал'],
+        ]);
+
+        $contacts = Mockery::mock(AmoContacts::class);
+        $contacts->shouldNotReceive('resolve');
+        $leads = Mockery::mock(AmoLeads::class);
+        $leads->shouldNotReceive('create', 'update');
+
+        (new SyncVisitToAmo($visit->id))->handle(new AmoSync($contacts, $leads), app(WebhookLifecycle::class));
+
+        $this->assertSame(Visit::STATUS_AWAITING_PAYMENT, $visit->fresh()->status);
+        $this->assertArrayHasKey(78, $setting->organizationOptions());
+
+        App::query()->whereKey(20)->update(['sqns_paid_branches' => 2]);
+        $billing = app(BranchBilling::class);
+        $this->assertTrue($billing->allowsVisit($setting, 78));
+        $this->assertFalse($billing->allowsVisit($setting, 99));
+    }
+
+    public function test_parallel_discovery_keeps_the_first_organization_as_the_primary_branch(): void
+    {
+        $setting = Setting::query()->findOrFail(1);
+        $setting->update(['organization_id' => null]);
+        $staleSetting = $setting->fresh();
+        $account = Account::query()->findOrFail(10);
+
+        Visit::saveFromSqns($setting, $account, ['id' => 500, 'organization' => ['id' => 77]]);
+        Visit::saveFromSqns($staleSetting, $account, ['id' => 501, 'organization' => ['id' => 78]]);
+
+        $this->assertSame(77, (int) $staleSetting->fresh()->organization_id);
+        $this->assertTrue(app(BranchBilling::class)->allowsVisit($staleSetting, 77));
+        $this->assertFalse(app(BranchBilling::class)->allowsVisit($staleSetting, 78));
+    }
+
     public function test_one_connection_routes_visits_with_the_same_id_by_organization(): void
     {
+        App::query()->whereKey(20)->update(['sqns_paid_branches' => 4]);
+
         Schema::create('amocrm_staffs', function (Blueprint $table): void {
             $table->unsignedBigInteger('user_id');
             $table->unsignedBigInteger('staff_id');

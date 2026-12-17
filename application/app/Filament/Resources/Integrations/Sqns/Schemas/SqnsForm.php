@@ -7,11 +7,13 @@ use App\Models\amoCRM\Field;
 use App\Models\amoCRM\Staff;
 use App\Models\amoCRM\Status;
 use App\Models\Integrations\Sqns\Setting;
+use App\Services\Sqns\BranchBilling;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Group;
@@ -120,15 +122,63 @@ class SqnsForm
                                 ->icon('heroicon-o-tag')
                                 ->color('gray')
                                 ->modalHeading('Тарифы SQNS')
+                                ->modalDescription('Цена за один филиал.')
                                 ->modalWidth(Width::Large)
                                 ->extraModalWindowAttributes(['class' => 'sqns-pricing-modal'])
-                                ->modalContent(fn () => view('filament.integrations.sqns.pricing', ['prices' => Setting::$cost]))
+                                ->modalContent(fn () => view('filament.integrations.sqns.pricing', ['prices' => Setting::$cost, 'periods' => BranchBilling::PERIODS]))
                                 ->modalSubmitAction(false)
                                 ->modalCancelAction(false),
                         ])->key('tariffs')->fullWidth(),
+
+                        Actions::make([self::invoiceAction()])->key('sqns_invoice')->fullWidth(),
                     ]),
             ])
             ->columns(3);
+    }
+
+    private static function invoiceAction(): Action
+    {
+        return Action::make('request_invoice')
+            ->label('Запросить счёт')
+            ->icon('heroicon-o-document-text')
+            ->color('gray')
+            ->modalHeading('Счёт за филиалы SQNS')
+            ->modalSubmitActionLabel('Запросить счёт')
+            ->schema([
+                TextInput::make('quantity')
+                    ->label('Количество филиалов')
+                    ->integer()
+                    ->minValue(1)
+                    ->maxValue(BranchBilling::MAX_BRANCHES)
+                    ->default(fn (Setting $record): int => max(
+                        count($record->branchOrganizationIds()),
+                        app(BranchBilling::class)->appFor($record)?->sqnsPaidBranches() ?? 1,
+                    ))
+                    ->live(onBlur: true)
+                    ->required(),
+                Select::make('period_months')
+                    ->label('Срок')
+                    ->options(BranchBilling::PERIODS)
+                    ->default(3)
+                    ->live()
+                    ->required(),
+                TextEntry::make('invoice_total')
+                    ->label('К оплате')
+                    ->state(function (Get $get): ?string {
+                        $quantity = filter_var($get('quantity'), FILTER_VALIDATE_INT);
+                        $months = (int) $get('period_months');
+
+                        if ($quantity < 1 || $quantity > BranchBilling::MAX_BRANCHES || ! isset(BranchBilling::PERIODS[$months])) {
+                            return null;
+                        }
+
+                        return number_format(BranchBilling::amount($quantity, $months), 0, '.', ' ').' руб';
+                    }),
+            ])
+            ->action(function (Setting $record, array $data): void {
+                app(BranchBilling::class)->requestInvoice($record, (int) $data['quantity'], (int) $data['period_months']);
+                Notification::make()->title('Заявка на счёт принята')->success()->send();
+            });
     }
 
     private static function syncVisitsAction(): Action

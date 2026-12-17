@@ -116,6 +116,13 @@ class Setting extends Model
         return collect($this->branch_settings ?? [])->firstWhere('organization_id', $organizationId) ?? [];
     }
 
+    public function branchOrganizationIds(?array $branches = null): array
+    {
+        $configured = array_map('intval', array_column($branches ?? $this->branch_settings ?? [], 'organization_id'));
+
+        return array_values(array_unique([(int) $this->organization_id, ...array_filter($configured)]));
+    }
+
     public static function branchPipelineIds(array $branch): array
     {
         $pipelines = $branch['pipelines'] ?? $branch['pipeline_id'] ?? [];
