@@ -2,6 +2,7 @@
 
 namespace App\Models\Integrations\ContactMerge;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -23,9 +24,17 @@ class Operation extends Model
         return $this->belongsTo(Setting::class);
     }
 
-    public static function forSetting(Setting $setting)
+    public static function forSetting(Setting $setting): Builder
     {
         return static::query()->where('setting_id', $setting->id)->where('account_id', $setting->account_id)
             ->where('amo_account_id', $setting->account?->amo_account_id);
+    }
+
+    public static function historyFor(Setting $setting): Builder
+    {
+        return static::forSetting($setting)
+            ->select(['id', 'primary_id', 'secondary_id', 'status', 'source', 'reasons', 'detail', 'created_at', 'run_id'])
+            ->selectRaw("case when status in ('merged', 'review') and unmerge_hash is not null and undo_submitted_at is null then 1 else 0 end as can_undo")
+            ->withCasts(['can_undo' => 'boolean']);
     }
 }

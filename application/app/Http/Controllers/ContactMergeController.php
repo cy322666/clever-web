@@ -87,7 +87,7 @@ class ContactMergeController extends Controller
     {
         $input = $request->validate(['contact_id' => 'nullable|integer|min:1', 'from' => 'nullable|date_format:Y-m-d',
             'to' => 'nullable|date_format:Y-m-d', 'page' => 'sometimes|integer|min:1']);
-        $query = Operation::forSetting($this->setting($request));
+        $query = Operation::historyFor($this->setting($request));
         if ($id = $input['contact_id'] ?? null) {
             $query->where(fn ($q) => $q->where('primary_id', $id)->orWhere('secondary_id', $id));
         }
@@ -97,11 +97,7 @@ class ContactMergeController extends Controller
         if ($to = $input['to'] ?? null) {
             $query->whereDate('created_at', '<=', $to);
         }
-        $columns = ['id', 'primary_id', 'secondary_id', 'status', 'source', 'reasons', 'detail', 'created_at', 'run_id'];
-        $query->select($columns)->selectRaw("case when status in ('merged', 'review') and unmerge_hash is not null and undo_submitted_at is null then 1 else 0 end as undo_available");
-        $rows = $query->latest('id')->paginate(40)->through(fn (Operation $op) => $op->only($columns) + ['can_undo' => (bool) $op->undo_available]);
-
-        return response()->json($rows);
+        return response()->json($query->latest('id')->paginate(40));
     }
 
     public function statistics(Request $request): JsonResponse

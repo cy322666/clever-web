@@ -51,7 +51,7 @@
     line-height: 1.5;
 }
 
-.clever-contact-merge :is([data-cm-rules], [data-cm-content], .cm-field, .cm-native-form) {
+.clever-contact-merge :is([data-cm-rules], [data-cm-content], .cm-native-form) {
     min-width: 0;
 }
 
@@ -88,44 +88,12 @@
 
 .clever-contact-merge .cm-access .fi-badge { width: fit-content; }
 
-.clever-contact-merge .cm-history-stats {
-    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
-}
-
 .clever-contact-merge :is(.cm-message, [data-cm-auth-feedback]) {
     font-size: .875rem;
     line-height: 1.5;
 }
 
 .clever-contact-merge .cm-error { color: var(--cm-error); }
-
-.clever-contact-merge .cm-field {
-    display: grid;
-    gap: .375rem;
-}
-
-.clever-contact-merge .cm-field-label {
-    font-size: .875rem;
-    font-weight: 500;
-    line-height: 1.5;
-}
-
-.clever-contact-merge .cm-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: .625rem;
-}
-
-.clever-contact-merge div:has(> table) {
-    max-width: 100%;
-    overflow-x: auto;
-}
-
-.clever-contact-merge .fi-ta-cell {
-    padding: .75rem 1rem;
-    font-size: .875rem;
-}
 
 @media (max-width: 70rem) {
     .clever-contact-merge .cm-layout { grid-template-columns: minmax(0, 1fr); }
@@ -145,6 +113,4 @@
         white-space: normal;
         padding-inline: .5rem;
     }
-
-    .clever-contact-merge .cm-filters > .cm-field { flex: 1 1 9rem; }
 }

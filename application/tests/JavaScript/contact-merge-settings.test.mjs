@@ -19,13 +19,11 @@ test('changing sections keeps the native rules form and its unsaved values mount
         classList: {toggle(name, flag) { this[name] = flag; }}
     });
     const buttons = [link('rules'), link('scan')];
-    const history = link('history');
     const nav = {querySelectorAll: () => buttons};
-    for (const tab of ['scan', 'history', 'rules']) {
-        markTab(tab, rules, content, nav, history);
+    for (const tab of ['scan', 'rules']) {
+        markTab(tab, rules, content, nav);
         assert.equal(rules.hidden, tab !== 'rules');
         assert.equal(content.hidden, tab === 'rules');
-        assert.equal(history['aria-current'], tab === 'history' ? 'page' : 'false');
         for (const control of buttons) {
             assert.equal(control.classList['fi-active'], control.dataset.tab === tab);
         }

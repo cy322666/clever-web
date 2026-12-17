@@ -84,7 +84,7 @@
             <ol class="cm-instructions">
                 <li>Подключите аккаунт кнопкой «Подключить amoCRM» в шапке страницы.</li>
                 <li>В разделе «Правила» выберите поля поиска, задайте исключения и укажите, какая карточка будет основной. Сохраните правила.</li>
-                <li>Откройте «Обработка базы» и запустите анализ. Найденные пары появятся в истории. После проверки можно запустить объединение.</li>
+                <li>Откройте «Обработка базы» и запустите анализ. Найденные пары можно посмотреть по кнопке «История» в шапке. После проверки можно запустить объединение.</li>
                 <li>Для новых и изменённых контактов включите автоматическую обработку в правилах. В истории можно отменить склейки, для которых доступен откат amoCRM.</li>
             </ol>
         </x-filament::modal>
@@ -122,11 +122,6 @@
                 <x-slot name="heading"><span data-cm-title></span></x-slot>
                 <div class="cm-fields" data-cm-body></div>
             </x-filament::section>
-        </template>
-        <template data-cm-template="field-wrapper">
-            <x-filament::input.wrapper>
-                <span data-cm-control></span>
-            </x-filament::input.wrapper>
         </template>
         @foreach (['gray', 'primary'] as $color)
             <template data-cm-template="button-{{ $color }}">

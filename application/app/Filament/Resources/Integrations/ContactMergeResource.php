@@ -2,7 +2,9 @@
 
 namespace App\Filament\Resources\Integrations;
 
+use App\Filament\Resources\Integrations\ContactMerge\Pages\ContactMergeHistory;
 use App\Filament\Resources\Integrations\ContactMerge\Pages\ManageContactMerge;
+use App\Filament\Resources\Integrations\ContactMerge\Widgets\ContactMergeHistoryStats;
 use App\Helpers\Traits\SettingResource;
 use App\Helpers\Traits\TenantResource;
 use App\Models\Integrations\ContactMerge\Setting;
@@ -21,6 +23,14 @@ final class ContactMergeResource extends Resource
 
     public static function getPages(): array
     {
-        return ['edit' => ManageContactMerge::route('/{record}/edit')];
+        return [
+            'edit' => ManageContactMerge::route('/{record}/edit'),
+            'history' => ContactMergeHistory::route('/{record}/history'),
+        ];
+    }
+
+    public static function getWidgets(): array
+    {
+        return [ContactMergeHistoryStats::class];
     }
 }

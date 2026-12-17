@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\ContactMerge;
 
+use App\Filament\Resources\Integrations\ContactMerge\Pages\ContactMergeHistory;
 use App\Filament\Resources\Integrations\ContactMerge\Pages\ManageContactMerge;
+use App\Filament\Resources\Integrations\ContactMerge\Widgets\ContactMergeHistoryStats;
 use App\Filament\Resources\Integrations\ContactMergeResource;
 use App\Http\Middleware\VerifyCsrfToken;
 use App\Jobs\ContactMerge\ConnectWebhooks;
@@ -112,7 +114,7 @@ class PanelTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Livewire::test(ManageContactMerge::class, ['record' => $this->own->id])
             ->assertSuccessful()->assertSee('clever-contact-merge-panel', false)->assertSee('contact-merge/panel-api', false)
-            ->assertSee('data-cm-history', false)->assertDontSee('data-tab="history"', false)
+            ->assertSee(ContactMergeResource::getUrl('history', ['record' => $this->own]), false)->assertDontSee('data-tab="history"', false)
             ->assertDontSee('data-tab="stats"', false);
         Livewire::test(ManageContactMerge::class, ['record' => $this->other->id])->assertNotFound();
     }
@@ -288,6 +290,66 @@ class PanelTest extends TestCase
         $this->postJson(self::URL.'undo', ['ids' => $ids])->assertAccepted()->assertJsonPath('queued', 2);
         $this->postJson(self::URL.'undo', ['ids' => $ids])->assertAccepted()->assertJsonPath('queued', 0);
         $this->assertSame('merged', $other->fresh()->status);
+    }
+
+    public function test_native_history_scopes_rows_filters_both_contact_ids_and_queues_eligible_undo(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $main = $this->operation($this->own, 121);
+        $secondary = $this->operation($this->own, 120);
+        $yesterday = $this->operation($this->own, 121);
+        $yesterday->update(['created_at' => now()->subDay()->startOfDay()]);
+        $noRollback = $this->operation($this->own, 801);
+        $noRollback->update(['unmerge_hash' => null, 'status' => 'analyzed']);
+        $other = $this->operation($this->other, 121);
+        $stale = $this->operation($this->own, 701);
+        $stale->update(['amo_account_id' => 987]);
+        $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertSuccessful()->assertSee(ContactMergeResource::getUrl('edit', ['record' => $this->own]), false)
+            ->assertCanSeeTableRecords([$main, $secondary, $yesterday, $noRollback])->assertCountTableRecords(4)
+            ->assertCanNotSeeTableRecords([$other, $stale])->assertDontSee('fixture-hash')
+            ->assertTableActionHidden('undo', $noRollback);
+        $page->filterTable('contact_id', ['value' => 121])
+            ->filterTable('period', ['from' => today()->toDateString(), 'to' => today()->toDateString()])
+            ->assertCanSeeTableRecords([$main, $secondary])->assertCountTableRecords(2);
+        $page->callTableAction('undo', $main)->assertHasNoErrors();
+        $this->assertSame('undo_queued', $main->fresh()->status);
+        $page->callTableBulkAction('undoSelected', [$secondary, $other, $stale])->assertHasNoErrors();
+        $this->assertSame('undo_queued', $secondary->fresh()->status);
+        $this->assertSame('merged', $other->fresh()->status);
+        $this->assertSame('merged', $stale->fresh()->status);
+        $this->assertSame('merged', $yesterday->fresh()->status);
+        Livewire::test(ContactMergeHistory::class, ['record' => $this->other->id])->assertNotFound();
+        DB::table('apps')->where('user_id', 1)->update(['expires_tariff_at' => today()->subDay()->toDateString()]);
+        Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertCanSeeTableRecords([$yesterday])->assertTableActionHidden('undo', $yesterday)
+            ->assertTableBulkActionHidden('undoSelected');
+    }
+
+    public function test_native_history_metrics_only_count_the_current_installation_and_keep_restored_merges(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        foreach (['merged', 'undo_queued', 'undone', 'analyzed', 'failed', 'review'] as $status) {
+            $this->operation($this->own, 121)->update(['status' => $status]);
+        }
+        $this->operation($this->other, 200);
+        $this->operation($this->own, 300)->update(['amo_account_id' => 987]);
+        $this->operation($this->own, 400)->update(['status' => 'review', 'event_id' => 55]);
+
+        $widget = Livewire::test(ContactMergeHistoryStats::class, ['settingId' => $this->own->id])
+            ->assertSuccessful()->assertSee('Отменено 1');
+        $stats = $widget->instance()->getSectionContentComponent()->getDefaultChildComponents();
+        $values = collect($stats)->mapWithKeys(fn ($stat) => [$stat->getLabel() => (int) $stat->getValue()])->all();
+        $this->assertSame([
+            'Контактов в индексе' => 0, 'Найдено при анализе' => 1, 'Подтверждённые склейки' => 4, 'Требуют внимания' => 3,
+        ], $values);
+        Livewire::test(ContactMergeHistoryStats::class, ['settingId' => $this->other->id])->assertNotFound();
+        $this->own->update(['account_id' => null]);
+        $empty = Livewire::test(ContactMergeHistoryStats::class, ['settingId' => $this->own->id])
+            ->assertSuccessful()->instance()->getSectionContentComponent()->getDefaultChildComponents();
+        $this->assertSame([0, 0, 0, 0], array_map(fn ($stat) => (int) $stat->getValue(), $empty));
     }
 
     public function test_expired_subscription_blocks_scan_undo_and_settings_changes(): void

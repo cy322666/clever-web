@@ -168,8 +168,7 @@ final class ManageContactMerge extends EditRecord
                     JS)
                 ->extraAttributes(['data-cm-account-action' => true, 'hidden' => $this->canConnectShared() || ! $setting->account]),
             Action::make('history')->label('История')->icon('heroicon-o-list-bullet')
-                ->livewireClickHandlerEnabled(false)
-                ->extraAttributes(['data-cm-history' => true]),
+                ->url(ContactMergeResource::getUrl('history', ['record' => $setting])),
         ];
     }
 

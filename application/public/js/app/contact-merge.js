@@ -1,11 +1,7 @@
-const labels = {
-    analyzed: 'Найдены дубли', queued: 'В очереди', verifying: 'Проверяем склейку',
-    merged: 'Объединено', undo_queued: 'Ожидает отмены', undo_verifying: 'Проверяем отмену',
-    undone: 'Отменено', skipped: 'Пропущено', failed: 'Ошибка', review: 'Требует проверки',
-    stopped: 'Остановлено', running: 'В работе', completed: 'Завершено', pending: 'Ожидает', cancelled: 'Остановлено',
+const scanStatuses = {
+    failed: 'Ошибка', stopped: 'Остановлено', running: 'В работе', completed: 'Завершено', pending: 'Ожидает', cancelled: 'Остановлено',
     indexing: 'Индексирование', matching: 'Поиск дублей', scanning: 'Чтение базы'
 };
-const sources = {base: 'Обработка базы', scan: 'Обработка базы', webhook: 'Вебхук'};
 const displayDate = value => value ? new Date(value).toLocaleString('ru-RU') : '';
 
 function el(tag, ...children) {
@@ -15,21 +11,6 @@ function el(tag, ...children) {
 }
 function panelControls(root) {
     const clone = name => root.querySelector('template[data-cm-template="' + name + '"]')?.content.firstElementChild?.cloneNode(true);
-
-    function wrap(control) {
-        const wrapper = clone('field-wrapper');
-        if (!wrapper) { return control; }
-        wrapper.querySelector('[data-cm-control]').replaceWith(control);
-        return wrapper;
-    }
-
-    function field(label, control) {
-        const caption = el('span', label);
-        caption.className = 'cm-field-label';
-        const node = el('label', caption, wrap(control));
-        node.className = 'cm-field';
-        return node;
-    }
 
     function section(title, ...children) {
         const node = clone('section');
@@ -48,42 +29,8 @@ function panelControls(root) {
         return node;
     }
 
-    return {field, section, button};
+    return {section, button};
 }
-
-function input(type, value = '') {
-    const control = el('input');
-    control.type = type;
-    control.className = type === 'checkbox' ? 'fi-checkbox-input' : 'fi-input';
-    control.value = value;
-    return control;
-}
-function tableRow(values) {
-    const row = el('tr');
-    row.className = 'fi-ta-row';
-    for (const value of values) {
-        const cell = el('td', value ?? '');
-        cell.className = 'fi-ta-cell';
-        row.append(cell);
-    }
-    return row;
-}
-
-function table(headers) {
-    const row = el('tr');
-    for (const text of headers) {
-        const cell = el('th', text);
-        cell.className = 'fi-ta-header-cell';
-        cell.scope = 'col';
-        row.append(cell);
-    }
-    const body = el('tbody');
-    const table = el('table', el('thead', row), body);
-    table.className = 'fi-ta-table';
-    return {node: el('div', table), body};
-}
-
-const standardFields = {phone: 'Телефон', email: 'Email', name: 'Полное имя', first_name: 'Имя', last_name: 'Фамилия'};
 
 function hookStatus(config) {
     if (config.can_edit === false || !config.account) { return 'Недоступно для этого подключения.'; }
@@ -93,10 +40,9 @@ function hookStatus(config) {
         : 'Ожидает подтверждения регистрации в amoCRM.';
 }
 
-function markTab(tab, rules, content, nav, historyAction) {
+function markTab(tab, rules, content, nav) {
     rules.hidden = tab !== 'rules';
     content.hidden = tab === 'rules';
-    historyAction?.setAttribute('aria-current', tab === 'history' ? 'page' : 'false');
     for (const control of nav.querySelectorAll('[data-tab]')) {
         const active = control.dataset.tab === tab;
         control.setAttribute('aria-current', active ? 'page' : 'false');
@@ -105,8 +51,7 @@ function markTab(tab, rules, content, nav, historyAction) {
 }
 
 function mountPanel(root, request) {
-    const ui = panelControls(root);
-    const {field, section, button} = ui;
+    const {section, button} = panelControls(root);
     const page = root.closest('.fi-page') || root;
     const content = root.querySelector('[data-cm-content]');
     const nav = root.querySelector('[data-cm-tabs]');
@@ -119,8 +64,6 @@ function mountPanel(root, request) {
     let openTab;
     let settings;
     let disposed = false;
-    let filter = {contact_id: '', from: '', to: '', page: 1};
-    let catalog = {...standardFields};
     let statusRequest = 0;
 
     function notice(text, failed = false) {
@@ -130,10 +73,6 @@ function mountPanel(root, request) {
 
     function showSettings(config) {
         settings = Object.assign(settings || {}, config);
-        if (config.fields) {
-            catalog = {...standardFields};
-            for (const info of config.fields) { catalog['cf:' + info.id] = info.name; }
-        }
         const domainLabel = root.querySelector('[data-cm-account]');
         const stateLabel = root.querySelector('[data-cm-status]');
         if (domainLabel) {
@@ -201,84 +140,14 @@ function mountPanel(root, request) {
     function scanStatus(scan) {
         if (!scan) { return el('p', 'Обработка базы ещё не запускалась.'); }
         const title = {merge: 'Объединение', analyze: 'Анализ', index: 'Обновление индекса'}[scan.mode] || scan.mode;
-        const detail = [title, labels[scan.status] || scan.status];
+        const detail = [title, scanStatuses[scan.status] || scan.status];
         if (scan.processed != null) { detail.push('Обработано контактов: ' + scan.processed); }
         if (scan.created_at) { detail.push(displayDate(scan.created_at)); }
         return el('p', detail.filter(Boolean).join(' · '));
     }
-    async function historyStatistics(summary) {
-        try {
-            const stats = await request('statistics');
-            const metrics = el('dl');
-            metrics.className = 'cm-access cm-history-stats';
-            if (stats.indexed_contacts != null) {
-                metrics.append(el('div', el('dt', 'Контактов в индексе'), el('dd', stats.indexed_contacts)));
-            }
-            const counts = Object.entries(stats.counts || {});
-            for (const [status, count] of counts) {
-                metrics.append(el('div', el('dt', labels[status] || status), el('dd', count)));
-            }
-            summary.replaceChildren(metrics);
-            if (!counts.length) { summary.append(el('p', 'Статистика появится после первой обработки.')); }
-        } catch {
-            summary.textContent = 'Не удалось загрузить статистику.';
-        }
-    }
-
-    async function history(target) {
-        const contact = input('number', filter.contact_id); contact.min = 1;
-        const from = input('date', filter.from);
-        const to = input('date', filter.to);
-        const search = button('Найти', null);
-        search.type = 'submit';
-        const form = el('form', field('ID контакта', contact), field('С даты', from), field('По дату', to), search);
-        form.className = 'cm-filters';
-        form.onsubmit = event => {
-            event.preventDefault();
-            filter = {contact_id: contact.value, from: from.value, to: to.value, page: 1};
-            openTab('history');
-        };
-        const query = new URLSearchParams(Object.entries(filter).filter(([, value]) => value !== ''));
-        const page = await request('history?' + query.toString());
-        target.append(form);
-        if (!page.data.length) { target.append(el('p', 'Записей не найдено.')); return; }
-        const grid = table(['Отмена', 'Дата', 'Основной ID', 'Второй ID', 'Источник', 'Причина', 'Результат']);
-        const selected = new Set();
-        const rollback = button('Отменить выбранные склейки', event => {
-            if (!selected.size) { return; }
-            const control = event.currentTarget;
-            const ids = Array.from(selected);
-            ask(control, 'Отменить выбранные склейки (' + ids.length + ')?', () => action(control,
-                () => request('undo', 'POST', {ids}), async result => {
-                    await openTab('history');
-                    notice('Поставлено в очередь на отмену: ' + result.queued + '.');
-                }));
-        });
-        rollback.disabled = true;
-        page.data.forEach(item => {
-            const check = input('checkbox');
-            check.setAttribute('aria-label', 'Выбрать склейку ' + item.id);
-            check.disabled = !item.can_undo || !settings?.write_enabled;
-            check.onchange = () => {
-                if (check.checked) { selected.add(item.id); } else { selected.delete(item.id); }
-                rollback.disabled = !selected.size;
-            };
-            const status = [labels[item.status] || item.status, item.detail].filter(Boolean).join('. ');
-            grid.body.append(tableRow([check, displayDate(item.created_at), item.primary_id, item.secondary_id,
-                sources[item.source] || item.source, (item.reasons || []).map(key => catalog[key] || String(key).replace(/^cf:/, 'Поле №')).join(', '), status]));
-        });
-        const pages = el('div');
-        for (const [label, number] of [['Назад', page.current_page - 1], ['Вперёд', page.current_page + 1]]) {
-            const control = button(label, () => { filter.page = number; openTab('history'); });
-            control.disabled = number < 1 || number > page.last_page;
-            pages.append(control);
-        }
-        target.append(grid.node, pages, rollback);
-    }
-
     openTab = async name => {
         tab = name;
-        markTab(tab, rules, content, nav, page.querySelector('[data-cm-history]'));
+        markTab(tab, rules, content, nav);
         const target = tab === 'rules' ? rules : el('div');
         pane = target;
         if (tab === 'rules') {
@@ -292,17 +161,12 @@ function mountPanel(root, request) {
         try {
             if (!settings) { await refreshSettings(); }
             if (disposed || pane !== target) { return; }
-            if (tab === 'history') {
-                const summary = el('div', 'Загрузка…');
-                target.append(section('Статистика за всё время', summary, button('Обновить', () => openTab('history'))));
-                await Promise.all([historyStatistics(summary), history(target)]);
-            } else if (tab === 'scan') {
-                const stats = await request('statistics');
-                target.append(section('Последний запуск', scanStatus(stats.scan), button('Обновить', () => openTab('scan'))),
-                    section('Обработать все контакты', el('p', 'Анализ запишет найденные пары в историю. При объединении изменятся карточки в amoCRM.'),
-                        runScan('analyze'), runScan('merge')));
-            }
-            if (!disposed && target === pane) { notice(''); }
+            const stats = await request('statistics');
+            if (disposed || pane !== target) { return; }
+            target.append(section('Последний запуск', scanStatus(stats.scan), button('Обновить', () => openTab('scan'))),
+                section('Обработать все контакты', el('p', 'Анализ запишет найденные пары в историю. При объединении изменятся карточки в amoCRM.'),
+                    runScan('analyze'), runScan('merge')));
+            notice('');
         } catch (error) {
             if (!disposed && target === pane) {
                 notice(error.message || 'Ошибка загрузки.', true);
@@ -323,10 +187,6 @@ function mountPanel(root, request) {
     }
     let refreshingAccount = false;
     async function headerClick(event) {
-        if (event.target.closest('[data-cm-history]')) {
-            await openTab('history');
-            return;
-        }
         if (event.target.closest('[data-cm-account-action]')) {
             if (refreshingAccount) { return; }
             refreshingAccount = true;
@@ -380,7 +240,7 @@ function mountPanel(root, request) {
     function watchMorph() {
         stopMorph = window.Livewire?.hook('morphed', ({el}) => {
             if (!disposed && el === component) {
-                markTab(tab, rules, content, nav, page.querySelector('[data-cm-history]'));
+                markTab(tab, rules, content, nav);
                 if (settings) { showSettings(settings); }
             }
         });
