@@ -86,8 +86,8 @@ final class ContactMergeHistory extends ListRecords
     public function table(Table $table): Table
     {
         $compare = Action::make('compareContacts')
-            ->label('Сравнить контакты')->modalHeading('Сравнение контактов')
-            ->modalAutofocus(false)->stickyModalHeader()
+            ->label('Сравнить контакты')->modalHeading('')
+            ->modalAutofocus(false)->modalCloseButton(false)
             ->modalWidth(Width::FiveExtraLarge)->modalSubmitAction(false)->modalCancelActionLabel('Закрыть')
             ->modalContent(function (?Operation $record): Schema {
                 abort_unless($record, 404);

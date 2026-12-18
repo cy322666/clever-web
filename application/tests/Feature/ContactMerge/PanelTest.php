@@ -374,7 +374,9 @@ class PanelTest extends TestCase
             $action = $page->instance()->getTable()->getColumn($column)->getAction();
             $this->assertSame('compareContacts', $action->getName());
             $page->mountTableAction($action->getName(), $op)->assertSuccessful()
-                ->assertMountedActionModalSee(['Сравнение контактов', 'Основной контакт', 'Второй контакт', $name, 'Анна Петрова',
+                ->assertMountedActionModalDontSee('Сравнение контактов')
+                ->assertMountedActionModalDontSeeHtml('fi-modal-header')
+                ->assertMountedActionModalSee(['Основной контакт', 'Второй контакт', 'Закрыть', $name, 'Анна Петрова',
                     '+79990000001', 'anna@example.test', 'Контрольный тег', '921501'])
                 ->assertMountedActionModalDontSeeHtml($name)
                 ->assertMountedActionModalDontSee(['internal-expected-state', 'fixture-hash', 'unmerge_hash', 'dedup_key'])
@@ -398,7 +400,7 @@ class PanelTest extends TestCase
         Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
             ->call('mountTableAction', 'compareContacts', (string) $other->id)->assertSet('mountedActions', [])
             ->assertDontSee('foreign-operation-contact', true, false)
-            ->mountTableAction('compareContacts', $own)->assertMountedActionModalSee('Сравнение контактов')
+            ->mountTableAction('compareContacts', $own)->assertMountedActionModalSee('Наш контакт')
             ->assertMountedActionModalDontSee('foreign-snapshot-contact');
         $this->assertSame('merged', $other->fresh()->status);
         Queue::assertNothingPushed();
