@@ -451,7 +451,9 @@ class PanelTest extends TestCase
         $this->assertDatabaseCount('contact_merge_index', 2);
         Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
             ->assertDontSee(['Indexed primary', 'Indexed secondary'], true, false)
-            ->mountTableAction('compareContacts', $op)->assertMountedActionModalSee(['Indexed primary', 'Indexed secondary']);
+            ->mountTableAction('compareContacts', $op)
+            ->assertMountedActionModalSee(['Indexed primary', 'Indexed secondary'])
+            ->assertMountedActionModalDontSee('Из базы виджета');
         $this->assertSame('skipped', $op->fresh()->status);
     }
 

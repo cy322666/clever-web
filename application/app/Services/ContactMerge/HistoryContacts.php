@@ -37,7 +37,7 @@ final class HistoryContacts
                 $source = 'Перед склейкой';
             } elseif (isset($indexed[$id])) {
                 $card = $indexed[$id];
-                $source = 'Из базы виджета';
+                $source = null;
             } elseif ($card = $this->mergedCard($setting, $id)) {
                 $source = 'Снимок из другой склейки';
             } else {
