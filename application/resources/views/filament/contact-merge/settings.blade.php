@@ -76,20 +76,35 @@
                         <p class="cm-help">Анализ покажет дубли в истории.</p>
                         <fieldset class="cm-scan-actions" data-cm-scan-actions disabled>
                             <x-filament::button size="sm" data-cm-start="analyze">Запустить анализ</x-filament::button>
-                            <x-filament::button size="sm" color="gray" data-cm-merge disabled x-on:click="$dispatch('open-modal', {id: 'contact-merge-confirm'})">
+                            <x-filament::button size="sm" color="gray" data-cm-merge data-cm-open-merge disabled x-on:click="$dispatch('open-modal', {id: 'contact-merge-confirm'})">
                                 Объединить дубли в базе
                             </x-filament::button>
                         </fieldset>
                         <p class="cm-message" role="status" data-cm-scan-message></p>
                     </div>
-                    <x-filament::modal id="contact-merge-confirm" heading="Объединить дубли в базе?" width="md"
-                        description="Виджет объединит контакты в amoCRM по сохранённым правилам в пределах доступного лимита.">
+                    <x-filament::modal id="contact-merge-confirm" heading="Объединить дубли в базе?" width="md">
+                        <form id="contact-merge-quantity" data-cm-merge-form>
+                            <fieldset class="cm-merge-options">
+                                <legend>Сколько дублей объединить?</legend>
+                                <label><x-filament::input.radio name="scope" value="all" required /> Всю базу</label>
+                                <label><x-filament::input.radio name="scope" value="limited" required /> Указать количество</label>
+                            </fieldset>
+                            <div class="cm-merge-limit" data-cm-limit-field hidden>
+                                <label for="contact-merge-limit">Количество склеек</label>
+                                <x-filament::input.wrapper>
+                                    <x-filament::input id="contact-merge-limit" name="limit" type="number" min="1" step="1" inputmode="numeric" disabled />
+                                </x-filament::input.wrapper>
+                                <p class="cm-help">В обработку попадут первые подходящие пары.</p>
+                                <p class="cm-help" data-cm-merge-available hidden></p>
+                            </div>
+                            <p class="cm-message cm-error" data-cm-merge-error role="alert"></p>
+                        </form>
                         <x-slot name="footerActions">
                             <x-filament::button color="gray" x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
                                 Отмена
                             </x-filament::button>
-                            <x-filament::button data-cm-start="merge" data-cm-merge disabled x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
-                                Подтвердить
+                            <x-filament::button type="submit" form-id="contact-merge-quantity" data-cm-merge disabled>
+                                Объединить
                             </x-filament::button>
                         </x-slot>
                     </x-filament::modal>
@@ -109,7 +124,7 @@
             <ol class="cm-instructions">
                 <li>Подключите аккаунт кнопкой «Подключить amoCRM» в шапке страницы.</li>
                 <li>Выберите поля поиска, задайте исключения и укажите, какая карточка будет основной. Сохраните правила.</li>
-                <li>В блоке «Обработка базы» запустите анализ. Проверьте найденные пары по кнопке «История» в шапке, затем запустите объединение.</li>
+                <li>В блоке «Обработка базы» запустите анализ. Проверьте пары в истории, затем нажмите «Объединить дубли в базе». Выберите всю базу или введите количество склеек.</li>
                 <li>Включите автосклейку в правилах. При создании и изменении контакта виджет проверит его дубли. При изменении сделки он проверит все привязанные контакты. Отмена доступна в истории, если её поддерживает amoCRM.</li>
             </ol>
         </x-filament::modal>

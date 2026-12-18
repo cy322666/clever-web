@@ -79,9 +79,18 @@ class ContactMergeController extends Controller
 
     public function scans(Request $request): JsonResponse
     {
-        $mode = $request->validate(['mode' => 'required|in:analyze,merge'])['mode'];
+        $input = $request->validate([
+            'mode' => 'required|in:analyze,merge',
+            'scope' => 'sometimes|required|in:all,limited|prohibited_unless:mode,merge',
+            'limit' => 'bail|required_if:scope,limited|prohibited_if:scope,all|prohibited_unless:mode,merge|integer|min:1',
+        ], [
+            'limit.required_if' => 'Введите количество склеек.',
+            'limit.integer' => 'Введите целое число склеек.',
+            'limit.min' => 'Укажите хотя бы одну склейку.',
+        ]);
+        $limit = isset($input['limit']) ? (int) $input['limit'] : null;
 
-        return response()->json(['id' => $this->discovery->start($this->setting($request), $mode)], 202);
+        return response()->json(['id' => $this->discovery->start($this->setting($request), $input['mode'], $limit)], 202);
     }
 
     public function history(Request $request): JsonResponse

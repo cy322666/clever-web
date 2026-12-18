@@ -25,7 +25,8 @@ function scanStatus(scan) {
     if (!scan) { return 'Запусков пока нет'; }
     const title = {merge: 'Объединение', analyze: 'Анализ', index: 'Обновление индекса'}[scan.mode] || scan.mode;
     const status = [title, scanStatuses[scan.status] || scan.status].filter(Boolean).join(' · ');
-    return scan.processed == null ? status : status + '\nОбработано контактов: ' + scan.processed;
+    const progress = scan.processed == null ? status : status + '\nОбработано контактов: ' + scan.processed;
+    return scan.merge_limit == null ? progress : progress + '\nОтобрано пар: ' + scan.selected_pairs + ' из ' + scan.merge_limit;
 }
 
 function mountPanel(root, request) {
@@ -38,6 +39,11 @@ function mountPanel(root, request) {
     const scanDate = scan.querySelector('[data-cm-scan-date]');
     const scanMessage = scan.querySelector('[data-cm-scan-message]');
     const refresh = scan.querySelector('[data-cm-refresh]');
+    const analyze = scan.querySelector('[data-cm-start="analyze"]');
+    const openMerge = scan.querySelector('[data-cm-open-merge]');
+    const mergeForm = scan.querySelector('[data-cm-merge-form]');
+    const limitInput = mergeForm.elements.namedItem('limit');
+    const mergeError = mergeForm.querySelector('[data-cm-merge-error]');
     let settings;
     let trial;
     let disposed = false;
@@ -51,7 +57,7 @@ function mountPanel(root, request) {
     }
 
     function showQuota() {
-        const blocked = trial === undefined || trial?.remaining === 0 || !settings?.write_enabled;
+        const blocked = startingScan || trial === undefined || trial?.remaining === 0 || !settings?.write_enabled;
         for (const button of scan.querySelectorAll('[data-cm-merge]')) {
             button.disabled = blocked;
             button.classList.toggle('fi-disabled', blocked);
@@ -59,6 +65,10 @@ function mountPanel(root, request) {
         }
         scan.querySelector('[data-cm-allowance]').hidden = trial === undefined || !settings?.can_edit;
         scan.querySelector('[data-cm-quota]').textContent = quotaStatus(trial);
+        const available = mergeForm.querySelector('[data-cm-merge-available]');
+        available.hidden = !trial;
+        available.textContent = trial ? quotaStatus(trial) : '';
+        limitInput.max = trial ? String(trial.remaining) : '';
         const hooks = root.querySelector('[data-cm-hook-status]');
         if (hooks && settings) { hooks.textContent = hookStatus(settings, trial); }
     }
@@ -116,26 +126,51 @@ function mountPanel(root, request) {
         }
     }
 
-    async function startScan(event) {
-        const control = event.target.closest('[data-cm-start]');
-        if (!control || control.disabled || startingScan || !settings?.write_enabled) { return; }
+    function updateMergeScope() {
+        const limited = mergeForm.elements.namedItem('scope').value === 'limited';
+        mergeForm.querySelector('[data-cm-limit-field]').hidden = !limited;
+        limitInput.disabled = !limited;
+        limitInput.required = limited;
+        mergeError.textContent = '';
+    }
+    function resetMergeForm() {
+        mergeForm.reset();
+        updateMergeScope();
+    }
+    function submitMerge(event) {
+        event.preventDefault();
+        if (!mergeForm.reportValidity()) { return; }
+        const scope = mergeForm.elements.namedItem('scope').value;
+        const payload = {mode: 'merge', scope};
+        if (scope === 'limited') { payload.limit = limitInput.value; }
+        startScan(payload);
+    }
+    function startAnalysis() { startScan({mode: 'analyze'}); }
+    async function startScan(payload) {
+        const merging = payload.mode === 'merge';
+        if (startingScan || !settings?.write_enabled || (merging && (trial === undefined || trial?.remaining === 0))) { return; }
         startingScan = true;
         scanActions.disabled = true;
+        showQuota();
+        mergeError.textContent = '';
         scanMessage.textContent = '';
         scanMessage.classList.remove('cm-error');
         try {
-            await request('scans', 'POST', {mode: control.dataset.cmStart});
+            await request('scans', 'POST', payload);
             if (disposed) { return; }
+            if (merging) { window.dispatchEvent(new CustomEvent('close-modal', {detail: {id: 'contact-merge-confirm'}})); }
             await refreshScan();
             if (!disposed) { scanMessage.textContent = 'Обработка поставлена в очередь.'; }
         } catch (error) {
-            if (!disposed && control.dataset.cmStart === 'merge') { await refreshScan(); }
+            if (!disposed && merging) { await refreshScan(); }
             if (disposed) { return; }
             scanMessage.textContent = error.message || 'Не удалось запустить обработку.';
             scanMessage.classList.add('cm-error');
+            if (merging) { mergeError.textContent = scanMessage.textContent; }
         } finally {
             startingScan = false;
             scanActions.disabled = !settings.write_enabled;
+            showQuota();
         }
     }
 
@@ -209,7 +244,10 @@ function mountPanel(root, request) {
     else { document.addEventListener('livewire:init', watchMorph, {once: true}); }
     page.addEventListener('click', headerClick);
     component.addEventListener('contact-merge-rules-saved', refreshStatus);
-    scan.addEventListener('click', startScan);
+    analyze.addEventListener('click', startAnalysis);
+    openMerge.addEventListener('click', resetMergeForm);
+    mergeForm.addEventListener('change', updateMergeScope);
+    mergeForm.addEventListener('submit', submitMerge);
     refresh.addEventListener('click', refreshStatus);
     refreshStatus();
     return () => {
@@ -218,7 +256,10 @@ function mountPanel(root, request) {
         document.removeEventListener('livewire:init', watchMorph);
         component.removeEventListener('contact-merge-rules-saved', refreshStatus);
         page.removeEventListener('click', headerClick);
-        scan.removeEventListener('click', startScan);
+        analyze.removeEventListener('click', startAnalysis);
+        openMerge.removeEventListener('click', resetMergeForm);
+        mergeForm.removeEventListener('change', updateMergeScope);
+        mergeForm.removeEventListener('submit', submitMerge);
         refresh.removeEventListener('click', refreshStatus);
     };
 }

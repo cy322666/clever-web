@@ -46,6 +46,7 @@ class WebhooksTest extends TestCase
         });
         (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
         (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
+        (require database_path('migrations/2026_12_18_120000_add_merge_limit_to_contact_merge_scans.php'))->up();
         DB::table('users')->insert(['id' => 1]);
         DB::table('accounts')->insert(['id' => 9, 'user_id' => 1, 'amo_account_id' => 103, 'subdomain' => 'demo']);
         $this->setting = Setting::create(['user_id' => 1, 'account_id' => 9, 'enabled' => true, 'active' => true,

@@ -15,29 +15,29 @@ class Operations
 {
     public function __construct(private Access $access) {}
 
-    public function candidate(Setting $setting, array $a, array $b, string $mode, string $source, ?int $runId = null): void
+    public function candidate(Setting $setting, array $a, array $b, string $mode, string $source, ?int $runId = null): bool
     {
         $accountId = (int) $setting->account->amo_account_id;
         if (! $accountId || ($a['account_id'] ?? $accountId) != $accountId || ($b['account_id'] ?? $accountId) != $accountId) {
-            return;
+            return false;
         }
         $rules = new ContactMergeRules($setting->options());
         $reasons = $rules->matchReasons($a, $b);
         if (! $reasons || ! in_array($mode, ['analyze', 'merge'], true)) {
-            return;
+            return false;
         }
         $plan = $rules->plan($a, $b);
         $pair = $this->pair($accountId, $a['id'], $b['id']);
         if (DB::table('contact_merge_exclusions')->where($pair)->exists()) {
-            return;
+            return false;
         }
         $dedup = hash('sha256', json_encode([$setting->id, $pair, $mode, $mode === 'analyze' ? $runId : null]));
-        Operation::firstOrCreate(['dedup_key' => $dedup], [
+        return Operation::firstOrCreate(['dedup_key' => $dedup], [
             'setting_id' => $setting->id, 'account_id' => $setting->account_id, 'amo_account_id' => $accountId,
             'primary_id' => $plan['primary_id'], 'secondary_id' => $plan['secondary_id'], 'run_id' => $runId,
             'source' => $source, 'reasons' => $reasons, 'status' => $mode === 'analyze' ? 'analyzed' : 'queued',
             'due_at' => $mode === 'analyze' ? null : now()->addSeconds((int) $setting->options()['delay_seconds']),
-        ]);
+        ])->wasRecentlyCreated;
     }
 
     public function queueUndo(Setting $setting, array $ids): int

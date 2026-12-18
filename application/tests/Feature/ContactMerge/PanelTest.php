@@ -86,6 +86,7 @@ class PanelTest extends TestCase
         });
         (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
         (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
+        (require database_path('migrations/2026_12_18_120000_add_merge_limit_to_contact_merge_scans.php'))->up();
         (require database_path('migrations/2026_12_18_080000_add_archived_at_to_contact_merge_operations.php'))->up();
         $this->own = $this->tenant(1);
         $this->other = $this->tenant(2);
@@ -125,7 +126,8 @@ class PanelTest extends TestCase
             ->assertDontSee('data-cm-tabs', false)->assertDontSee('data-tab=', false)
             ->assertSeeInOrder(['Сохранить правила', '<aside class="cm-sidebar">', 'href="#contact-merge-scan"',
                 'Оплатить виджет', 'id="contact-merge-scan"', 'Обработка базы', 'data-cm-refresh', 'Лимит склеек',
-                'Последний запуск', 'Запустить анализ', 'Объединить дубли в базе', '</aside>'], false);
+                'Последний запуск', 'Запустить анализ', 'Объединить дубли в базе', 'id="contact-merge-quantity"',
+                'Всю базу', 'Указать количество', 'form="contact-merge-quantity"', '</aside>'], false);
         Livewire::test(ManageContactMerge::class, ['record' => $this->other->id])->assertNotFound();
     }
 
@@ -298,6 +300,35 @@ class PanelTest extends TestCase
         $options['groups'] = [[]];
         $this->putJson(self::URL.'settings', ['active' => true, 'settings' => $options])
             ->assertUnprocessable()->assertJsonValidationErrors('settings');
+    }
+
+    public function test_merge_scan_validates_the_quantity_and_never_upgrades_an_active_request_to_a_wider_scope(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        foreach ([null, '', 0, -1, 1.5, 'abc'] as $invalid) {
+            $this->postJson(self::URL.'scans', ['mode' => 'merge', 'scope' => 'limited', 'limit' => $invalid])
+                ->assertUnprocessable()->assertJsonValidationErrors('limit');
+        }
+        $this->postJson(self::URL.'scans', ['mode' => 'merge', 'scope' => 'limited'])->assertUnprocessable();
+        $this->postJson(self::URL.'scans', ['mode' => 'merge', 'scope' => 'all', 'limit' => 4])->assertUnprocessable();
+        $this->postJson(self::URL.'scans', ['mode' => 'analyze', 'limit' => 4])->assertUnprocessable();
+        Queue::assertNothingPushed();
+
+        $limited = ['mode' => 'merge', 'scope' => 'limited', 'limit' => '4'];
+        $id = $this->postJson(self::URL.'scans', $limited)->assertAccepted()->json('id');
+        $this->postJson(self::URL.'scans', $limited)->assertAccepted()->assertJsonPath('id', $id);
+        $this->postJson(self::URL.'scans', ['mode' => 'merge', 'scope' => 'all'])->assertUnprocessable();
+        $this->postJson(self::URL.'scans', ['mode' => 'merge', 'scope' => 'limited', 'limit' => 3])->assertUnprocessable();
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonPath('scan.mode', 'merge')->assertJsonPath('scan.merge_limit', 4)
+            ->assertJsonPath('scan.selected_pairs', 0);
+        Queue::assertPushed(ScanContacts::class, 1);
+
+        DB::table('contact_merge_scans')->where('id', $id)->update(['status' => 'completed']);
+        $all = $this->postJson(self::URL.'scans', ['mode' => 'merge', 'scope' => 'all'])->assertAccepted()->json('id');
+        $this->postJson(self::URL.'scans', ['mode' => 'merge'])->assertAccepted()->assertJsonPath('id', $all);
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonPath('scan.merge_limit', null);
+        $this->postJson(self::URL.'scans', $limited)->assertUnprocessable();
+        Queue::assertPushed(ScanContacts::class, 2);
     }
 
     public function test_history_filters_period_and_contact_and_bulk_undo_only_touches_visible_tenant(): void
@@ -718,6 +749,8 @@ class PanelTest extends TestCase
         }
         $this->getJson(self::URL.'statistics')->assertOk()->assertJsonPath('trial.limit', 100)
             ->assertJsonPath('trial.remaining', 100);
+        $this->postJson(self::URL.'scans', ['mode' => 'merge', 'scope' => 'limited', 'limit' => 101])
+            ->assertUnprocessable()->assertJsonValidationErrors('limit');
         for ($i = 1; $i <= 100; $i++) {
             $this->operation($this->own, 2 * $i)->update(['archived_at' => now()]);
         }

@@ -21,6 +21,8 @@ test('last run shows the scan mode, progress and number of processed contacts', 
         'Анализ · Индексирование\nОбработано контактов: 0');
     assert.equal(scanStatus({mode: 'merge', status: 'completed', processed: 6, created_at: '2026-12-18 07:12:19'}),
         'Объединение · Завершено\nОбработано контактов: 6');
+    assert.equal(scanStatus({mode: 'merge', status: 'completed', processed: 42, merge_limit: 5, selected_pairs: 3}),
+        'Объединение · Завершено\nОбработано контактов: 42\nОтобрано пар: 3 из 5');
 });
 
 test('webhook state only shows a confirmed date for an enabled, accessible automatic configuration', () => {

@@ -30,15 +30,22 @@ class Discovery
 
     private const PAIRS_PER_BATCH = 100;
 
+    // Older workers ignore this mode instead of running a limited merge over the whole database.
+    private const LIMITED_MERGE = 'limited';
+
     public function __construct(private Access $access, private Operations $operations) {}
 
-    public function start(Setting $setting, string $mode): int
+    public function start(Setting $setting, string $mode, ?int $mergeLimit = null): int
     {
         if (! in_array($mode, ['analyze', 'merge'], true)) {
             throw new InvalidArgumentException('Неизвестный режим обработки базы.');
         }
 
-        return $this->begin($setting, $mode);
+        if ($mergeLimit !== null && ($mode !== 'merge' || $mergeLimit < 1)) {
+            throw ValidationException::withMessages(['limit' => 'Количество можно указать только для склейки. Введите целое число от 1.']);
+        }
+
+        return $this->begin($setting, $mode, $mergeLimit);
     }
 
     public function reindex(Setting $setting): int
@@ -46,45 +53,57 @@ class Discovery
         return $this->begin($setting, 'index');
     }
 
-    private function begin(Setting $setting, string $mode): int
+    private function begin(Setting $setting, string $mode, ?int $mergeLimit = null): int
     {
-        return DB::transaction(function () use ($setting, $mode): int {
+        return DB::transaction(function () use ($setting, $mode, $mergeLimit): int {
             $setting = Setting::query()->lockForUpdate()->findOrFail($setting->getKey());
             if (! $this->access->canRun($setting)) {
                 throw ValidationException::withMessages(['mode' => 'Для запуска требуется активный виджет и подписка.']);
             }
-            if ($mode === 'merge' && TrialLimit::remaining($setting) === 0) {
-                throw ValidationException::withMessages(['mode' => TrialLimit::EXHAUSTED]);
-            }
             $scope = $this->scope($setting);
+            $scanMode = $mergeLimit === null ? $mode : self::LIMITED_MERGE;
             $runs = DB::table(self::SCANS)->where('setting_id', $setting->id)->whereIn('status', self::RUNNING);
             (clone $runs)->where('scope', '<>', $scope)->update(['status' => 'stopped', 'updated_at' => now()]);
-            $current = $runs->where('scope', $scope)->latest('id')->first();
-            if ($current) {
-                if ($current->mode === 'index' && $mode !== 'index') {
-                    DB::table(self::SCANS)->where('id', $current->id)->update(['mode' => $mode]);
-                } elseif ($current->mode !== $mode && $mode !== 'index') {
+            $current = $runs->where('scope', $scope)->latest('id')->lockForUpdate()->first();
+            if ($current && ($mode === 'index' || $current->mode !== 'index')) {
+                $currentLimit = $current->merge_limit === null ? null : (int) $current->merge_limit;
+                if ($mode !== 'index' && ($current->mode !== $scanMode || $currentLimit !== $mergeLimit)) {
                     throw ValidationException::withMessages(['mode' => 'Дождитесь завершения текущей обработки базы.']);
                 }
 
                 return (int) $current->id;
             }
 
+            $remaining = $mode === 'merge' ? TrialLimit::remaining($setting) : null;
+            if ($remaining === 0) {
+                throw ValidationException::withMessages(['mode' => TrialLimit::EXHAUSTED]);
+            }
+            if ($mergeLimit !== null && $remaining !== null && $mergeLimit > $remaining) {
+                throw ValidationException::withMessages(['limit' => "По тестовому тарифу доступно склеек: {$remaining}."]);
+            }
+            if ($current) {
+                DB::table(self::SCANS)->where('id', $current->id)->update(['mode' => $scanMode, 'merge_limit' => $mergeLimit]);
+
+                return (int) $current->id;
+            }
             $id = DB::table(self::SCANS)->insertGetId([
-                'setting_id' => $setting->id, 'scope' => $scope, 'mode' => $mode,
+                'setting_id' => $setting->id, 'scope' => $scope, 'mode' => $scanMode, 'merge_limit' => $mergeLimit,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             ScanContacts::dispatch($id)->afterCommit();
 
             return $id;
-        });
+        }, 3);
     }
 
     public function stats(Setting $setting): array
     {
         $scope = $this->scope($setting);
         $lastRun = $this->scoped(self::SCANS, $setting->id, $scope)->latest('id')
-            ->first(['id', 'mode', 'status', 'processed', 'created_at', 'updated_at']);
+            ->first(['id', 'mode', 'status', 'processed', 'merge_limit', 'selected_pairs', 'created_at', 'updated_at']);
+        if ($lastRun?->mode === self::LIMITED_MERGE) {
+            $lastRun->mode = 'merge';
+        }
 
         return [
             'last_run' => $lastRun ? (array) $lastRun : null,
@@ -122,13 +141,18 @@ class Discovery
             return false;
         }
         $setting = $this->activeSetting($run->setting_id, $run->scope);
-        if (! $setting || ($run->mode === 'merge' && TrialLimit::remaining($setting) === 0)) {
-            DB::table(self::SCANS)->where('id', $runId)->update(['status' => 'stopped', 'updated_at' => now()]);
+        if (! $setting || (in_array($run->mode, ['merge', self::LIMITED_MERGE], true) && TrialLimit::remaining($setting) === 0)) {
+            DB::table(self::SCANS)->where('id', $runId)->whereIn('status', self::RUNNING)->update(['status' => 'stopped', 'updated_at' => now()]);
 
             return false;
         }
         if ($run->status === 'matching') {
-            return $this->matchBatch($setting, $run);
+            // Commit the pairs, count and cursor together, even on job redelivery.
+            return DB::transaction(function () use ($setting, $runId): bool {
+                $locked = DB::table(self::SCANS)->where('id', $runId)->where('status', 'matching')->lockForUpdate()->first();
+
+                return $locked && $this->matchBatch($setting, $locked);
+            }, 3);
         }
         $page = $this->api($setting)->contacts((int) $run->page, 100);
         if ($page['next_page'] !== null && (int) $page['next_page'] !== (int) $run->page + 1) {
@@ -166,13 +190,14 @@ class Discovery
         $budget = self::PAIRS_PER_BATCH;
         $cursor = (int) $run->cursor;
         $candidateCursor = (int) $run->candidate_cursor;
-        while ($budget > 0) {
+        $selected = (int) $run->selected_pairs;
+        $mode = $run->mode === self::LIMITED_MERGE ? 'merge' : $run->mode;
+        $complete = $run->mode === self::LIMITED_MERGE && $selected >= (int) $run->merge_limit;
+        while ($budget > 0 && ! $complete) {
             $row = (clone $cards)->where('id', $candidateCursor ? '>=' : '>', $cursor)->orderBy('id')->first();
             if (! $row) {
-                DB::table(self::SCANS)->where('id', $run->id)->where('status', 'matching')
-                    ->update(['status' => 'completed', 'updated_at' => now()]);
-
-                return false;
+                $complete = true;
+                break;
             }
             if ((int) $row->id !== $cursor) {
                 $candidateCursor = 0;
@@ -183,18 +208,25 @@ class Discovery
                 ->orderBy('id')->limit($limit)->get();
             $card = $this->readCard($row);
             foreach ($candidates as $candidate) {
-                $this->offer($setting, $card, $candidate, $run->mode, 'scan', $run->id);
                 $candidateCursor = $candidate->id;
+                if ($this->offer($setting, $card, $candidate, $mode, 'scan', $run->id) && $mode === 'merge') {
+                    $selected++;
+                    if ($run->merge_limit !== null && $selected >= $run->merge_limit) {
+                        $complete = true;
+                        break;
+                    }
+                }
             }
             $budget -= max(1, $candidates->count());
-            if ($candidates->count() < $limit) {
+            if (! $complete && $candidates->count() < $limit) {
                 $candidateCursor = 0;
             }
         }
         DB::table(self::SCANS)->where('id', $run->id)->where('status', 'matching')
-            ->update(['cursor' => $cursor, 'candidate_cursor' => $candidateCursor, 'updated_at' => now()]);
+            ->update(['cursor' => $cursor, 'candidate_cursor' => $candidateCursor, 'selected_pairs' => $selected,
+                'status' => $complete ? 'completed' : 'matching', 'updated_at' => now()]);
 
-        return true;
+        return ! $complete;
     }
 
     private function writeCard(Setting $setting, string $scope, array $card, ?int $runId): int
@@ -258,12 +290,9 @@ class Discovery
         return $cards;
     }
 
-    private function offer(Setting $setting, array $card, object $candidate, string $mode, string $source, ?int $runId): void
+    private function offer(Setting $setting, array $card, object $candidate, string $mode, string $source, ?int $runId): bool
     {
-        $other = $this->readCard($candidate);
-        if ((new ContactMergeRules($setting->options()))->matchReasons($card, $other)) {
-            $this->operations->candidate($setting, $card, $other, $mode, $source, $runId);
-        }
+        return $this->operations->candidate($setting, $card, $this->readCard($candidate), $mode, $source, $runId);
     }
 
     protected function api(Setting $setting): AmoContactMergeService

@@ -5,6 +5,7 @@ namespace Tests\Feature\ContactMerge;
 use App\Jobs\ContactMerge\RefreshContact;
 use App\Jobs\ContactMerge\ScanContacts;
 use App\Models\Billing\WidgetSubscription;
+use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Access;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
@@ -43,6 +44,7 @@ class DiscoveryTest extends TestCase
         });
         (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
         (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
+        (require database_path('migrations/2026_12_18_120000_add_merge_limit_to_contact_merge_scans.php'))->up();
         DB::table('users')->insert(['id' => 1]);
         DB::table('accounts')->insert(['id' => 10, 'user_id' => 1, 'amo_account_id' => 77, 'subdomain' => 'fixture']);
         $this->setting = Setting::create(['user_id' => 1, 'account_id' => 10, 'active' => true, 'enabled' => true,
@@ -81,6 +83,71 @@ class DiscoveryTest extends TestCase
         $this->assertSame('completed', $stats['last_run']['status']);
         $this->assertSame(136, DB::table('contact_merge_operations')->where('status', 'analyzed')->count());
         $this->assertStringNotContainsString('89991234567', DB::table('contact_merge_index')->value('snapshot'));
+    }
+
+    public function test_limited_merge_counts_only_new_pairs_and_resumes_across_pages_and_batches(): void
+    {
+        $this->api->shouldReceive('contacts')->with(1, 100)->twice()->andReturn([
+            'contacts' => array_map($this->card(...), range(1, 8)), 'next_page' => 2,
+        ]);
+        $this->api->shouldReceive('contacts')->with(2, 100)->twice()->andReturn([
+            'contacts' => array_map($this->card(...), range(9, 19)), 'next_page' => null,
+        ]);
+        app(Operations::class)->candidate($this->setting, $this->card(1), $this->card(2), 'merge', 'webhook');
+        DB::table('contact_merge_exclusions')->insert(['amo_account_id' => 77, 'first_id' => 1, 'second_id' => 3]);
+
+        $run = $this->service->reindex($this->setting);
+        $this->assertTrue($this->service->scanBatch($run));
+        $this->assertSame($run, $this->service->start($this->setting, 'merge', 105));
+        $this->assertTrue($this->service->scanBatch($run));
+        $this->assertTrue($this->service->scanBatch($run));
+        $selected = Operation::where('run_id', $run)->count();
+        $this->assertGreaterThan(0, $selected);
+        $this->assertLessThan(105, $selected);
+        $this->assertSame($selected, $this->service->stats($this->setting)['last_run']['selected_pairs']);
+        $this->assertFalse($this->service->scanBatch($run));
+        $this->assertFalse($this->service->scanBatch($run));
+        $this->assertSame(105, Operation::where('run_id', $run)->where('status', 'queued')->count());
+        $this->assertDatabaseHas('contact_merge_scans', ['id' => $run, 'status' => 'completed', 'selected_pairs' => 105, 'processed' => 19]);
+
+        $next = $this->service->start($this->setting, 'merge', 200);
+        $batches = 0;
+        while ($this->service->scanBatch($next)) {
+            $this->assertLessThan(8, ++$batches);
+        }
+        // 19 cards give 171 pairs. One belongs to a webhook, one is excluded and 105 were already selected.
+        $this->assertSame(64, Operation::where('run_id', $next)->count());
+        $this->assertDatabaseHas('contact_merge_scans', ['id' => $next, 'status' => 'completed', 'selected_pairs' => 64]);
+        $this->assertDatabaseMissing('contact_merge_operations', ['primary_id' => 1, 'secondary_id' => 3]);
+    }
+
+    public function test_retry_after_partial_matching_preserves_the_limit_and_a_later_full_scan_selects_the_rest(): void
+    {
+        $this->api->shouldReceive('contacts')->twice()->andReturn([
+            'contacts' => array_map($this->card(...), range(1, 5)), 'next_page' => null,
+        ]);
+        $run = $this->service->start($this->setting, 'merge', 2);
+        $this->assertTrue($this->service->scanBatch($run));
+        $inserts = 0;
+        Operation::created(function () use (&$inserts): void {
+            if (++$inserts === 2) {
+                throw new \RuntimeException('Interrupted batch');
+            }
+        });
+        try {
+            $this->service->scanBatch($run);
+            $this->fail('Expected the interrupted batch to be retried.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Interrupted batch', $exception->getMessage());
+        }
+        $this->assertSame(0, Operation::where('run_id', $run)->count());
+        $this->assertDatabaseHas('contact_merge_scans', ['id' => $run, 'status' => 'matching', 'selected_pairs' => 0, 'cursor' => 0]);
+        $this->assertFalse($this->service->scanBatch($run));
+        $this->assertSame(2, Operation::where('run_id', $run)->count());
+        $all = $this->service->start($this->setting, 'merge');
+        $this->assertTrue($this->service->scanBatch($all));
+        $this->assertFalse($this->service->scanBatch($all));
+        $this->assertSame(8, Operation::where('run_id', $all)->count());
     }
 
     public function test_webhook_waits_for_index_and_deduplicates_before_and_after_processing(): void
