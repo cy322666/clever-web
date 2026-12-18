@@ -114,7 +114,11 @@
             </ol>
         </x-filament::modal>
 
-        <x-filament::modal id="contact-merge-pricing" heading="Тарифы автосклейки" width="lg">
+        <x-filament::modal id="contact-merge-pricing" heading="Тарифы автосклейки" width="lg"
+            :extra-modal-window-attribute-bag="new \Illuminate\View\ComponentAttributeBag(['class' => 'sqns-pricing-modal'])">
+            @if ($plans->isNotEmpty())
+                @include('filament.integrations.pricing-cards', ['plans' => $plans])
+            @endif
             <p class="cm-help">За тестовый период доступно {{ \App\Services\ContactMerge\TrialLimit::LIMIT }} склеек суммарно для обработки базы и автосклейки. На платном тарифе количество склеек не ограничено. Анализ не расходует лимит.</p>
             <dl class="cm-access">
                 <div>
@@ -131,12 +135,6 @@
                         <dd>{{ rescue(fn () => \Illuminate\Support\Carbon::parse($endDate)->format('d.m.Y'), (string) $endDate, false) }}</dd>
                     </div>
                 @endif
-                @foreach ($plans as $plan)
-                    <div>
-                        <dt>{{ $plan->name }}</dt>
-                        <dd>{{ $plan->price_label ?: (isset($plan->price_rub) ? number_format($plan->price_rub, 0, ',', ' ').' руб.' : 'По запросу') }}</dd>
-                    </div>
-                @endforeach
             </dl>
             @if ($plans->isEmpty())
                 <p class="cm-help">Стоимость и условия продления можно уточнить через кнопку «Оплатить виджет».</p>

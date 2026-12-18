@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\ContactMerge;
 
+use App\Console\Commands\Billing\SyncSubscriptionPlans;
 use App\Filament\Resources\Integrations\ContactMerge\Pages\ContactMergeHistory;
 use App\Filament\Resources\Integrations\ContactMerge\Pages\ManageContactMerge;
 use App\Filament\Resources\Integrations\ContactMerge\Widgets\ContactMergeHistoryStats;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Mockery;
+use Symfony\Component\Console\Tester\CommandTester;
 use Tests\TestCase;
 
 class PanelTest extends TestCase
@@ -125,6 +127,24 @@ class PanelTest extends TestCase
                 'Оплатить виджет', 'id="contact-merge-scan"', 'Обработка базы', 'data-cm-refresh', 'Лимит склеек',
                 'Последний запуск', 'Запустить анализ', 'Объединить дубли в базе', '</aside>'], false);
         Livewire::test(ManageContactMerge::class, ['record' => $this->other->id])->assertNotFound();
+    }
+
+    public function test_pricing_modal_shows_only_the_two_published_contact_merge_plans(): void
+    {
+        (require database_path('migrations/2026_06_14_020000_create_manual_subscription_tables.php'))->up();
+        (require database_path('migrations/2026_06_14_030000_add_widget_to_subscription_plans.php'))->up();
+        $sync = new SyncSubscriptionPlans();
+        $sync->setLaravel($this->app);
+        $this->assertSame(0, (new CommandTester($sync))->execute(['--widget' => 'contact-merge']));
+        $this->assertSame([6000, 10000], DB::table('subscription_plans')->where('widget', 'contact-merge')
+            ->where('is_active', true)->orderBy('period_days')->pluck('price_rub')->all());
+
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Livewire::test(ManageContactMerge::class, ['record' => $this->own->id])
+            ->assertSuccessful()
+            ->assertSeeInOrder(['Тарифы автосклейки', '6 месяцев', '6 000 руб.', '12 месяцев', '10 000 руб.', '100 склеек'])
+            ->assertDontSee('Стоимость и условия продления можно уточнить');
     }
 
     public function test_native_form_preserves_saved_rules_when_a_field_or_tag_disappears_and_widget_is_paused(): void

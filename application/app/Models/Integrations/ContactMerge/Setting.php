@@ -21,7 +21,10 @@ class Setting extends Model
 
     public static string $resource = ContactMergeResource::class;
 
-    public static array $cost = [];
+    public static array $cost = [
+        '6_month' => '6 000 руб.',
+        '12_month' => '10 000 руб.',
+    ];
 
     public function account(): BelongsTo
     {

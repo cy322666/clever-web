@@ -16,6 +16,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Colors\Color;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema as DatabaseSchema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final class ManageContactMerge extends EditRecord
@@ -187,6 +188,11 @@ final class ManageContactMerge extends EditRecord
             'plans' => DatabaseSchema::hasTable('subscription_plans')
                 ? SubscriptionPlan::query()->active()->where('widget', 'contact-merge')->orderBy('sort_order')->orderBy('id')
                     ->get(['name', 'price_label', 'price_rub'])
+                    ->map(fn (SubscriptionPlan $plan): array => [
+                        'term' => Str::after($plan->name, static::$title.' · '),
+                        'price' => $plan->price_label ?: ($plan->price_rub === null
+                            ? 'По запросу' : number_format($plan->price_rub, 0, ',', ' ').' руб.'),
+                    ])
                 : collect(),
         ];
     }
