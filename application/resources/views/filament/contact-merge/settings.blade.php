@@ -22,6 +22,7 @@
 
         <div class="cm-layout">
             <div class="cm-main">
+                <p wire:ignore role="status" class="cm-message cm-help" data-cm-hook-notice></p>
                 <form wire:submit="saveRules" class="cm-native-form" data-cm-rules>
                     {{ $this->form }}
 
@@ -100,7 +101,7 @@
             <dl class="cm-access">
                 <div><dt>Аккаунт</dt><dd wire:ignore data-cm-account>{{ $account?->subdomain ?: 'Не подключён' }}</dd></div>
                 <div><dt>Обработка контактов</dt><dd wire:ignore data-cm-status>Загрузка…</dd></div>
-                <div><dt>Автосклейка по вебхукам</dt><dd wire:ignore data-cm-hook-status>Загрузка…</dd></div>
+                <div><dt>Автосклейка</dt><dd wire:ignore data-cm-hook-status>Загрузка…</dd></div>
             </dl>
         </x-filament::modal>
 
@@ -109,7 +110,7 @@
                 <li>Подключите аккаунт кнопкой «Подключить amoCRM» в шапке страницы.</li>
                 <li>Выберите поля поиска, задайте исключения и укажите, какая карточка будет основной. Сохраните правила.</li>
                 <li>В блоке «Обработка базы» запустите анализ. Проверьте найденные пары по кнопке «История» в шапке, затем запустите объединение.</li>
-                <li>Для новых и изменённых контактов включите автоматическую обработку в правилах. В истории можно отменить склейки, для которых доступен откат amoCRM.</li>
+                <li>Включите автосклейку в правилах. При создании и изменении контакта виджет проверит его дубли. При изменении сделки он проверит все привязанные контакты. Отмена доступна в истории, если её поддерживает amoCRM.</li>
             </ol>
         </x-filament::modal>
 

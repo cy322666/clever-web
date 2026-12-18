@@ -3,11 +3,13 @@
 namespace App\Services\ContactMerge;
 
 use App\Jobs\ContactMerge\RefreshContact;
+use App\Jobs\ContactMerge\ResolveLeadContacts;
 use App\Jobs\ContactMerge\ScanContacts;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
 use App\Services\ContactMerge\Rules\ContactMergeRules;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -105,11 +107,11 @@ class Discovery
         return DB::table($table)->where('setting_id', $settingId)->where('scope', $scope);
     }
 
-    private function activeSetting(object $row): ?Setting
+    private function activeSetting(int $settingId, string $scope): ?Setting
     {
-        $setting = Setting::query()->with('account')->find($row->setting_id);
+        $setting = Setting::query()->with('account')->find($settingId);
 
-        return $setting && $this->access->canRun($setting) && hash_equals($row->scope, $this->scope($setting))
+        return $setting && $this->access->canRun($setting) && hash_equals($scope, $this->scope($setting))
             ? $setting : null;
     }
 
@@ -119,7 +121,7 @@ class Discovery
         if (! $run) {
             return false;
         }
-        $setting = $this->activeSetting($run);
+        $setting = $this->activeSetting($run->setting_id, $run->scope);
         if (! $setting || ($run->mode === 'merge' && TrialLimit::remaining($setting) === 0)) {
             DB::table(self::SCANS)->where('id', $runId)->update(['status' => 'stopped', 'updated_at' => now()]);
 
@@ -299,7 +301,7 @@ class Discovery
         }
     }
 
-    public function receive(Setting $setting, array $contacts): int
+    public function receive(Setting $setting, array $contacts, array $leadUpdates = []): int
     {
         if (! $this->access->canRun($setting) || empty($setting->options()['auto_enabled'])) {
             return 0;
@@ -311,19 +313,46 @@ class Discovery
                 // Some deliveries have no modification timestamp. Keep late updates eligible.
                 $clock = $contact['updated_at'] ?? $contact['last_modified'] ?? intdiv(time(), 60);
                 $key = hash('sha256', json_encode([$type, $clock, $contact], JSON_THROW_ON_ERROR));
-                $identity = ['setting_id' => $setting->id, 'scope' => $scope, 'fingerprint' => $key];
-                $inserted = DB::table(self::EVENTS)->insertOrIgnore($identity + [
-                    'contact_id' => $contact['id'], 'created_at' => now(), 'updated_at' => now(),
-                ]);
-                if ($inserted) {
-                    $id = DB::table(self::EVENTS)->where($identity)->value('id');
-                    RefreshContact::dispatch($id)->afterCommit();
-                }
-                $accepted += (int) $inserted;
+                $accepted += $this->queueContact($setting->id, $scope, (int) $contact['id'], $key);
+            }
+        }
+        foreach ($leadUpdates as $lead) {
+            $clock = $lead['updated_at'] ?? $lead['last_modified'] ?? intdiv(time(), 60);
+            $key = hash('sha256', json_encode(['lead.update', $clock, $lead], JSON_THROW_ON_ERROR));
+            $job = new ResolveLeadContacts($setting->id, $scope, (int) $lead['id'], $key);
+            if (! Cache::has($job->uniqueId())) {
+                dispatch($job)->afterCommit();
+                $accepted++;
             }
         }
 
         return $accepted;
+    }
+
+    public function resolveLead(int $settingId, string $scope, int $leadId, string $fingerprint): void
+    {
+        $setting = $this->activeSetting($settingId, $scope);
+        if (! $setting || ! $setting->options()['auto_enabled']) {
+            return;
+        }
+        // Resolve all current links through the installation OAuth, never trust contact IDs from the webhook.
+        foreach ($this->api($setting)->leadContactIds($leadId) as $id) {
+            $this->queueContact($settingId, $scope, $id, hash('sha256', $fingerprint.'|'.$id));
+        }
+    }
+
+    private function queueContact(int $settingId, string $scope, int $contactId, string $key): int
+    {
+        $identity = ['setting_id' => $settingId, 'scope' => $scope, 'fingerprint' => $key];
+        $inserted = DB::table(self::EVENTS)->insertOrIgnore($identity + [
+            'contact_id' => $contactId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        if ($inserted) {
+            $id = DB::table(self::EVENTS)->where($identity)->value('id');
+            RefreshContact::dispatch($id)->afterCommit();
+        }
+
+        return (int) $inserted;
     }
 
     /** False asks the job to resume after initial indexing or with the next candidate batch. */
@@ -335,7 +364,7 @@ class Discovery
             return true;
         }
         $pending->update(['updated_at' => now()]);
-        $setting = $this->activeSetting($event);
+        $setting = $this->activeSetting($event->setting_id, $event->scope);
         if ($setting && ! empty($setting->options()['auto_enabled'])) {
             $run = $this->scoped(self::SCANS, $setting->id, $event->scope)->latest('id')->first();
             if (! $run || $run->status === 'stopped') {

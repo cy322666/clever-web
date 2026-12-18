@@ -28,6 +28,7 @@ test('webhook state only shows a confirmed date for an enabled, accessible autom
     assert.match(hookStatus(config), /Регистрация подтверждена/);
     assert.match(hookStatus(config, {remaining: 0}), /приостановлена/);
     assert.match(hookStatus({...config, connected_at: null}), /Ожидает подтверждения/);
+    assert.equal(hookStatus({...config, connected_at: null, webhook_notice: 'HTTP 402'}), 'HTTP 402');
     assert.equal(hookStatus({...config, settings: {auto_enabled: false}}), 'Автоматическая склейка выключена.');
     assert.equal(hookStatus({...config, active: false}), 'Обработка выключена.');
     assert.equal(hookStatus({...config, can_edit: false}), 'Недоступно для этого подключения.');

@@ -5,12 +5,13 @@ namespace App\Services\ContactMerge;
 use App\Jobs\ContactMerge\ConnectWebhooks;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\amoCRM\Client;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
 class Webhooks
 {
-    private const EVENTS = ['add_contact', 'update_contact'];
+    private const EVENTS = ['add_contact', 'update_contact', 'update_lead'];
 
     public function signature(Setting $setting): string
     {
@@ -64,7 +65,20 @@ class Webhooks
                 if ($setting->account_id != $accountId || $setting->account?->amo_account_id !== $amoId || ! $this->wanted($setting)) {
                     return;
                 }
-                $client->requestV4('POST', '/api/v4/webhooks', ['destination' => $url, 'settings' => self::EVENTS]);
+                try {
+                    $client->requestV4('POST', '/api/v4/webhooks', ['destination' => $url, 'settings' => self::EVENTS]);
+                } catch (Throwable $exception) {
+                    if ((int) $exception->getCode() !== 402) {
+                        throw $exception;
+                    }
+                    $setting->refresh();
+                    if ($setting->account_id == $accountId && $setting->account?->amo_account_id === $amoId
+                        && ! $setting->connected_at && $this->wanted($setting)) {
+                        ChangePolling::start($setting);
+                    }
+
+                    return;
+                }
                 if (! $this->confirmed($client, $url, $amoId)) {
                     throw new RuntimeException('amoCRM не подтвердила подписку.');
                 }
@@ -72,10 +86,12 @@ class Webhooks
         } catch (Throwable $exception) {
             $this->mark($setting, $accountId, null);
             // The response body or request URL can contain the signed destination.
-            throw new RuntimeException('Не удалось подтвердить вебхук контактов в amoCRM.', (int) $exception->getCode());
+            Log::warning('contact-merge.webhook', ['setting_id' => $setting->id, 'code' => (int) $exception->getCode()]);
+            throw new RuntimeException('Не удалось подтвердить вебхук в amoCRM.', (int) $exception->getCode());
         }
 
         $this->mark($setting, $accountId, now());
+        ChangePolling::stop($setting);
     }
 
     private function confirmed(Client $client, string $url, int $amoId): bool

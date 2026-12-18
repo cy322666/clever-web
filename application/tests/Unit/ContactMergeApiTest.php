@@ -71,6 +71,42 @@ class ContactMergeApiTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_lead_links_include_non_primary_contacts_and_reject_other_accounts(): void
+    {
+        Http::fakeSequence()
+            ->push(['id' => 10, 'account_id' => 3456, '_embedded' => ['contacts' => [
+                ['id' => 6, 'is_main' => true], ['id' => 7, 'is_main' => false], ['id' => 6],
+            ]]])
+            ->push([], 404)
+            ->push(['id' => 12, 'account_id' => 3456, '_embedded' => ['contacts' => []]])
+            ->push(['id' => 13, 'account_id' => 4444, '_embedded' => ['contacts' => [['id' => 7]]]]);
+        $this->assertSame([6, 7], $this->api->leadContactIds(10));
+        Http::assertSent(fn (Request $request) => $request->method() === 'GET'
+            && $request->url() === 'https://demo.amocrm.ru/api/v4/leads/10?with=contacts');
+        $this->assertSame([], $this->api->leadContactIds(11));
+        $this->assertSame([], $this->api->leadContactIds(12));
+        $this->expectException(RuntimeException::class);
+        $this->api->leadContactIds(13);
+    }
+
+    public function test_change_windows_follow_pages_and_refuse_unfiltered_results(): void
+    {
+        Http::fakeSequence()
+            ->push(['_embedded' => ['contacts' => [['id' => 1, 'account_id' => 3456, 'updated_at' => 100]]],
+                '_links' => ['next' => ['href' => 'https://demo.amocrm.ru/api/v4/contacts?page=2']]])
+            ->push(['_embedded' => ['contacts' => [['id' => 2, 'account_id' => 3456, 'updated_at' => 129]]]])
+            ->push(['_embedded' => ['leads' => [['id' => 3, 'account_id' => 3456, 'updated_at' => 90]]]]);
+        $this->assertSame([['id' => 1, 'updated_at' => 100], ['id' => 2, 'updated_at' => 129]],
+            iterator_to_array($this->api->changes('contacts', 100, 130)));
+        Http::assertSent(function (Request $request) {
+            parse_str(parse_url($request->url(), PHP_URL_QUERY), $query);
+
+            return ($query['page'] ?? null) === '2' && $query['filter']['updated_at'] === ['from' => '100', 'to' => '130'];
+        });
+        $this->expectException(RuntimeException::class);
+        iterator_to_array($this->api->changes('leads', 100, 130));
+    }
+
     public function test_lead_maps_are_checked_per_card_and_only_distinct_ids_are_submitted(): void
     {
         $a = ['id' => 101, 'name' => 'Test', '_embedded' => ['leads' => [['id' => 7], ['id' => 8]]]];

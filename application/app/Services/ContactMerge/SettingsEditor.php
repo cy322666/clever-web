@@ -31,6 +31,7 @@ final class SettingsEditor
             'write_enabled' => $allowed && $setting->enabled,
             'account' => $account && (int) $account->user_id === (int) $setting->user_id ? $account->subdomain : null,
             'connected_at' => $setting->connected_at,
+            'webhook_notice' => $allowed ? ChangePolling::notice($setting) : null,
         ] + $this->loadCatalogs($setting, $allowed);
     }
 
@@ -75,6 +76,7 @@ final class SettingsEditor
             $locked->fill(['enabled' => $input['active'] ?? $wasEnabled, 'settings' => $options]);
             if (! $locked->enabled || ! $options['auto_enabled']) {
                 $locked->connected_at = null;
+                DB::afterCommit(fn () => ChangePolling::stop($locked));
             }
             $locked->save();
             if ($locked->enabled && $options['auto_enabled']) {
@@ -86,7 +88,8 @@ final class SettingsEditor
                 }
             }
 
-            return ['settings' => $options, 'active' => $locked->enabled, 'connected_at' => $locked->connected_at];
+            return ['settings' => $options, 'active' => $locked->enabled, 'connected_at' => $locked->connected_at,
+                'webhook_notice' => ChangePolling::notice($locked)];
         });
     }
 
@@ -106,8 +109,7 @@ final class SettingsEditor
         foreach (array_keys($catalogs) as $catalog) {
             try {
                 $key = implode('.', ['cm.editor', $setting->account_id, $setting->account->amo_account_id, $catalog]);
-                $catalogs[$catalog] = Cache::remember($key, 600, fn () =>
-                    app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account])->{$catalog}());
+                $catalogs[$catalog] = Cache::remember($key, 600, fn () => app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account])->{$catalog}());
             } catch (Throwable) {
                 // The other catalog and the saved rules remain available during an amoCRM outage.
             }

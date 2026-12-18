@@ -9,6 +9,7 @@ function hookStatus(config, trial) {
     if (!config.active) { return 'Обработка выключена.'; }
     if (!config.settings.auto_enabled) { return 'Автоматическая склейка выключена.'; }
     if (trial?.remaining === 0) { return 'Склейка приостановлена до перехода на платный тариф.'; }
+    if (config.webhook_notice) { return config.webhook_notice; }
     return config.connected_at ? 'Регистрация подтверждена ' + displayDate(config.connected_at) + '.'
         : 'Ожидает подтверждения регистрации в amoCRM.';
 }
@@ -64,6 +65,7 @@ function mountPanel(root, request) {
 
     function showSettings(config) {
         settings = config;
+        root.querySelector('[data-cm-hook-notice]').textContent = config.webhook_notice || '';
         scanActions.disabled = startingScan || !settings.write_enabled;
         const domainLabel = root.querySelector('[data-cm-account]');
         const stateLabel = root.querySelector('[data-cm-status]');
