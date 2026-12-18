@@ -330,6 +330,23 @@ class PanelTest extends TestCase
             ->assertTableBulkActionHidden('undoSelected');
     }
 
+    public function test_history_shows_status_and_result_in_separate_columns(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $merged = $this->operation($this->own, 701);
+        $skipped = $this->operation($this->own, 711);
+        $skipped->update(['status' => 'skipped', 'detail' => 'Карточки или правила изменились.', 'unmerge_hash' => null]);
+
+        Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertSeeInOrder(['Причина', 'Статус', 'Результат'])
+            ->assertTableColumnFormattedStateSet('status', 'Пропущено', $skipped)
+            ->assertTableColumnDoesNotHaveDescription('status', $skipped->detail, $skipped)
+            ->assertTableColumnStateSet('detail', $skipped->detail, $skipped)
+            ->assertTableColumnFormattedStateSet('status', 'Объединено', $merged)
+            ->assertTableColumnStateSet('detail', null, $merged);
+    }
+
     public function test_both_history_contact_ids_open_the_same_read_only_comparison(): void
     {
         $this->actingAs(User::findOrFail(1));

@@ -107,7 +107,7 @@ final class ContactMergeHistory extends ListRecords
                 }),
                 TextColumn::make('reasons')->label('Причина')->placeholder('Нет данных')->wrap()
                     ->formatStateUsing(fn (string $state): string => $this->fieldLabel($state)),
-                TextColumn::make('status')->label('Результат')->badge()
+                TextColumn::make('status')->label('Статус')->badge()
                     ->formatStateUsing(fn (string $state): string => match ($state) {
                         'analyzed' => 'Найдены дубли', 'queued' => 'В очереди', 'verifying' => 'Проверяем склейку',
                         'merged' => 'Объединено', 'undo_queued' => 'Ожидает отмены', 'undo_verifying' => 'Проверяем отмену',
@@ -116,7 +116,8 @@ final class ContactMergeHistory extends ListRecords
                     })->color(fn (string $state): string => match ($state) {
                         'failed' => 'danger', 'review' => 'warning', 'merged' => 'success',
                         'queued', 'verifying', 'undo_queued', 'undo_verifying' => 'info', default => 'gray',
-                    })->description(fn (Operation $record): ?string => $record->detail)->wrap(),
+                    }),
+                TextColumn::make('detail')->label('Результат')->wrap(),
             ])
             ->defaultSort('id', 'desc')->recordUrl(null)->recordAction('compareContacts')
             ->poll(fn (): ?string => ($this->mountedActions[0]['name'] ?? null) === 'compareContacts' ? null : '30s')
