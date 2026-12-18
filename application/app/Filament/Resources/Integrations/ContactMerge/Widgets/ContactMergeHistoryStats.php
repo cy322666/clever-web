@@ -16,8 +16,6 @@ final class ContactMergeHistoryStats extends StatsOverviewWidget
 
     protected static bool $isLazy = false;
 
-    protected ?string $heading = 'Статистика за всё время';
-
     protected ?string $pollingInterval = '30s';
 
     protected function getStats(): array
