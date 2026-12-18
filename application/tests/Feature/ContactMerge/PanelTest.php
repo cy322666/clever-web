@@ -311,8 +311,11 @@ class PanelTest extends TestCase
         $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
             ->assertSuccessful()->assertSee(ContactMergeResource::getUrl('edit', ['record' => $this->own]), false)
             ->assertCanSeeTableRecords([$main, $secondary, $yesterday, $noRollback])->assertCountTableRecords(4)
+            ->assertTableColumnFormattedStateSet('created_at', $main->created_at->format('d.m H:i'), $main)
             ->assertCanNotSeeTableRecords([$other, $stale])->assertDontSee('fixture-hash')
             ->assertTableActionHidden('undo', $noRollback);
+        $date = $page->instance()->getTable()->getColumn('created_at');
+        $this->assertSame($main->created_at->format('d.m.Y H:i'), $date->getTooltip($main->created_at));
         $page->filterTable('contact_id', ['value' => 121])
             ->filterTable('period', ['from' => today()->toDateString(), 'to' => today()->toDateString()])
             ->assertCanSeeTableRecords([$main, $secondary])->assertCountTableRecords(2);

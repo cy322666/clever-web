@@ -99,7 +99,7 @@ final class ContactMergeHistory extends ListRecords
         return $table
             ->query(fn (): Builder => Operation::historyFor($this->setting()))
             ->columns([
-                TextColumn::make('created_at')->label('Дата')->dateTime('d.m.Y H:i')->sortable(),
+                TextColumn::make('created_at')->label('Дата')->dateTime('d.m H:i')->dateTimeTooltip('d.m.Y H:i')->sortable(),
                 TextColumn::make('primary_id')->label('Основной ID')->color('primary')->tooltip('Сравнить контакты')->action($compare),
                 TextColumn::make('secondary_id')->label('Второй ID')->color('primary')->tooltip('Сравнить контакты')->action($compare),
                 TextColumn::make('source')->label('Источник')->formatStateUsing(fn (string $state): string => match ($state) {
