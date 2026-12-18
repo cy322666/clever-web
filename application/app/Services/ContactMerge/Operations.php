@@ -5,6 +5,7 @@ namespace App\Services\ContactMerge;
 use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
+use App\Services\ContactMerge\Api\UnsupportedMergeField;
 use App\Services\ContactMerge\Rules\ContactMergeRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -96,7 +97,7 @@ class Operations
                 if ($op->status === 'undo_queued') {
                     $this->stopUndo($op, $message);
                 } else {
-                    $this->finish($op, 'failed', $message);
+                    $this->finish($op, 'failed', $e instanceof UnsupportedMergeField ? $e->getMessage() : $message);
                 }
             }
         }

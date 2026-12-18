@@ -5,6 +5,9 @@ namespace Tests\Unit;
 use App\Models\Core\Account;
 use App\Services\amoCRM\Client;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
+use App\Services\ContactMerge\Api\UnsupportedMergeField;
+use App\Services\ContactMerge\CardSnapshot;
+use App\Services\ContactMerge\Rules\ContactMergeRules;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -66,6 +69,78 @@ class ContactMergeApiTest extends TestCase
                 && $r->hasHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8');
         });
         Http::assertSentCount(2);
+    }
+
+    public function test_lead_maps_are_checked_per_card_and_only_distinct_ids_are_submitted(): void
+    {
+        $a = ['id' => 101, 'name' => 'Test', '_embedded' => ['leads' => [['id' => 7], ['id' => 8]]]];
+        $b = ['id' => 202, 'name' => 'Test', '_embedded' => ['leads' => [['id' => 8], ['id' => 9]]]];
+        $plan = (new ContactMergeRules(['groups' => [['name']]]))->plan($b, $a);
+        $lead = ['name' => 'Private', 'price' => '100', 'status' => [], 'pipeline' => []];
+        $compare = [
+            'NAME' => [101 => ['values' => [['value' => 'Test']]]],
+            'LEADS' => [
+                202 => ['values' => [['value' => [9 => $lead, 8 => $lead]]]],
+                101 => ['values' => [['value' => [7 => $lead, 8 => $lead], 'selected' => true]]],
+            ],
+        ];
+        Http::fake([
+            '*/info/' => Http::response(['status' => 'success', 'response' => ['elements' => [101, 202], 'compare_values' => $compare]]),
+            '*/save' => Http::response(['response' => ['multiactions' => ['set' => ['errors' => [], 'data' => [['job_id' => 'test']]]]]], 202),
+        ]);
+        $result = $this->api->resultElement($this->api->compare(101, 202), $plan);
+        $this->assertSame(CardSnapshot::expected($plan['contact'], $b)['leads'], $result['LEADS']);
+        $this->api->save(101, 202, $result);
+        Http::assertSent(function (Request $request) {
+            if (! str_ends_with($request->url(), '/contacts/save')) {
+                return false;
+            }
+            parse_str($request->body(), $body);
+            $this->assertSame(['ID' => '101', 'NAME' => 'Test', 'LEADS' => ['7', '8', '9']], $body['result_element']);
+
+            return true;
+        });
+        Http::assertSentCount(2);
+    }
+
+    public function test_leads_on_secondary_only_are_kept(): void
+    {
+        $plan = (new ContactMergeRules(['groups' => [['name']]]))->plan(
+            ['id' => 101, 'name' => 'Test'],
+            ['id' => 202, 'name' => 'Test', '_embedded' => ['leads' => [['id' => 7]]]],
+        );
+        $result = $this->api->resultElement([
+            'NAME' => [101 => ['values' => [['value' => 'Test']]]],
+            'LEADS' => [202 => ['values' => [['value' => [7 => ['name' => 'Private']]]]]],
+        ], $plan);
+        $this->assertSame([7], $result['LEADS']);
+    }
+
+    #[DataProvider('invalidLeadMaps')]
+    public function test_missing_changed_or_malformed_leads_block_preparation(array $comparison): void
+    {
+        $plan = (new ContactMergeRules(['groups' => [['name']]]))->plan(
+            ['id' => 101, 'name' => 'Test', '_embedded' => ['leads' => [['id' => 7]]]],
+            ['id' => 202, 'name' => 'Test', '_embedded' => ['leads' => [['id' => 8]]]],
+        );
+        $this->expectException(UnsupportedMergeField::class);
+        $this->api->resultElement($comparison + ['NAME' => [101 => ['values' => [['value' => 'Test']]]]], $plan);
+    }
+
+    public static function invalidLeadMaps(): array
+    {
+        $source = fn ($value) => ['values' => [['value' => $value]]];
+        $a = $source([7 => []]);
+        $b = $source([8 => []]);
+
+        return [
+            'field missing' => [[]],
+            'one contact missing' => [['LEADS' => [101 => $a]]],
+            'swapped contacts' => [['LEADS' => [101 => $b, 202 => $a]]],
+            'unexpected link' => [['LEADS' => [101 => $a, 202 => $source([8 => [], 9 => []])]]],
+            'scalar' => [['LEADS' => [101 => $source(7), 202 => $b]]],
+            'invalid details' => [['LEADS' => [101 => $source([7 => false]), 202 => $b]]],
+        ];
     }
 
     public function test_unknown_format_blocks_save_instead_of_discarding_nonempty_field(): void

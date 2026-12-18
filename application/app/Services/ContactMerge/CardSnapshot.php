@@ -36,7 +36,7 @@ final class CardSnapshot
 
     public static function expected(array $planned, array $other): array
     {
-        // amoCRM transfers links independently of the compare-values form.
+        // Verify the union of both snapshots independently of the submitted form.
         foreach (['companies', 'leads'] as $type) {
             $planned['_embedded'][$type] = collect(array_merge($planned['_embedded'][$type] ?? [],
                 $other['_embedded'][$type] ?? []))->unique('id')->values()->all();

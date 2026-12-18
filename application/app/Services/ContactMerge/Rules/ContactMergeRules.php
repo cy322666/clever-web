@@ -78,6 +78,10 @@ final class ContactMergeRules
         return [
             'primary_id' => (int) $primary['id'],
             'secondary_id' => (int) $secondary['id'],
+            'leads_by_contact' => [
+                $primary['id'] => $primary['_embedded']['leads'] ?? [],
+                $secondary['id'] => $secondary['_embedded']['leads'] ?? [],
+            ],
             'contact' => ContactMergePlan::combine($primary, $secondary, $this->settings),
             'reasons' => $reasons,
         ];

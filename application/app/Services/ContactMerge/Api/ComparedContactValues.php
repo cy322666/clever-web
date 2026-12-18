@@ -28,6 +28,10 @@ final class ComparedContactValues
             if (array_diff(array_keys($sources), [$primary, $other])) {
                 throw new DomainException('Данные сравнения относятся к другой паре.');
             }
+            if ($key === 'LEADS') {
+                // Checked below even if amoCRM omitted this field or one of its sources.
+                continue;
+            }
             $offered = $this->values($sources);
             if ($offered === []) {
                 continue;
@@ -53,6 +57,15 @@ final class ComparedContactValues
             } elseif (! preg_match('/^cfv_[1-9][0-9]*$/D', $key)) {
                 throw $this->unsupported($key);
             }
+        }
+
+        $leads = [];
+        foreach ([$primary, $other] as $id) {
+            $links = $plan['leads_by_contact'][$id] ?? [];
+            $leads += $this->verifiedLeads($comparison['LEADS'][$id] ?? [], $links);
+        }
+        if ($leads) {
+            $result['LEADS'] = array_keys($leads);
         }
 
         foreach ($contact['custom_fields_values'] ?? [] as $field) {
@@ -88,6 +101,37 @@ final class ComparedContactValues
         }
 
         return $result;
+    }
+
+    /** The comparison maps lead IDs to display data. Only send IDs confirmed by the same v4 contact. */
+    private function verifiedLeads(array $source, array $links): array
+    {
+        $expected = [];
+        foreach ($links as $link) {
+            $id = $link['id'] ?? null;
+            if (! is_int($id) || $id < 1) {
+                throw $this->unsupported('LEADS');
+            }
+            $expected[$id] = true;
+        }
+
+        $verified = [];
+        foreach ($this->values([$source]) as $map) {
+            if (! is_array($map)) {
+                throw $this->unsupported('LEADS');
+            }
+            foreach ($map as $id => $details) {
+                if (! isset($expected[$id]) || ! is_array($details)) {
+                    throw $this->unsupported('LEADS');
+                }
+                $verified[$id] = true;
+            }
+        }
+        if (count($verified) !== count($expected)) {
+            throw $this->unsupported('LEADS');
+        }
+
+        return $verified;
     }
 
     private function values(array $sources): array
@@ -152,8 +196,8 @@ final class ComparedContactValues
         throw $this->unsupported($key);
     }
 
-    private function unsupported(string $key): DomainException
+    private function unsupported(string $key): UnsupportedMergeField
     {
-        return new DomainException('Не удалось подтвердить формат или выбранное значение поля '.$key.' через сравнение amoCRM.');
+        return new UnsupportedMergeField($key);
     }
 }
