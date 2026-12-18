@@ -10,6 +10,7 @@ use App\Http\Middleware\VerifyCsrfToken;
 use App\Jobs\ContactMerge\ConnectWebhooks;
 use App\Jobs\ContactMerge\ScanContacts;
 use App\Models\App;
+use App\Models\Billing\WidgetSubscription;
 use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Models\User;
@@ -17,6 +18,7 @@ use App\Services\amoCRM\Client;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
 use App\Services\ContactMerge\Discovery;
 use App\Services\ContactMerge\HistoryContacts;
+use App\Services\ContactMerge\TrialLimit;
 use Filament\Facades\Filament;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Database\Schema\Blueprint;
@@ -663,6 +665,37 @@ class PanelTest extends TestCase
         $empty = Livewire::test(ContactMergeHistoryStats::class, ['settingId' => $this->own->id])
             ->assertSuccessful()->instance()->getSectionContentComponent()->getDefaultChildComponents();
         $this->assertSame([0, 0, 0, 0], array_map(fn ($stat) => (int) $stat->getValue(), $empty));
+    }
+
+    public function test_trial_is_scoped_to_this_subscription_and_only_disables_merging(): void
+    {
+        (require database_path('migrations/2026_06_14_020000_create_manual_subscription_tables.php'))->up();
+        $this->actingAs(User::findOrFail(1));
+        $trial = ['widget' => 'contact-merge', 'status' => WidgetSubscription::STATUS_TRIAL,
+            'starts_at' => today()->subDay(), 'ends_at' => today()->addDays(6)];
+        WidgetSubscription::create(['user_id' => 1] + $trial);
+        WidgetSubscription::create(['user_id' => 1, 'widget' => 'sqns', 'status' => WidgetSubscription::STATUS_ACTIVE]);
+        WidgetSubscription::create(['user_id' => 2] + $trial);
+        $this->operation($this->other, 300);
+        $this->operation($this->own, 310)->update(['submitted_at' => now()->subDays(3)]);
+        foreach (['analyzed', 'failed', 'skipped', 'queued'] as $i => $status) {
+            $this->operation($this->own, 320 + $i)->update(['status' => $status]);
+        }
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonPath('trial.limit', 100)
+            ->assertJsonPath('trial.remaining', 100);
+        for ($i = 1; $i <= 100; $i++) {
+            $this->operation($this->own, 2 * $i)->update(['archived_at' => now()]);
+        }
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonPath('trial.remaining', 0);
+        $this->getJson(self::URL.'settings')->assertOk()->assertJsonPath('write_enabled', true);
+        $this->postJson(self::URL.'scans', ['mode' => 'merge', 'trial' => null])->assertUnprocessable()
+            ->assertJsonPath('errors.mode.0', TrialLimit::EXHAUSTED);
+        Queue::assertNotPushed(ScanContacts::class);
+        $this->postJson(self::URL.'scans', ['mode' => 'analyze'])->assertAccepted();
+        $this->assertSame(99, TrialLimit::remaining($this->other));
+
+        WidgetSubscription::create(['user_id' => 1, 'widget' => 'contact-merge', 'status' => WidgetSubscription::STATUS_ACTIVE]);
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonStructure(['trial'])->assertJsonPath('trial', null);
     }
 
     public function test_expired_subscription_blocks_scan_undo_and_settings_changes(): void

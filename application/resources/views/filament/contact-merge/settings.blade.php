@@ -42,6 +42,10 @@
                     </x-slot>
                     <div class="cm-scan-body">
                         <dl class="cm-access">
+                            <div hidden data-cm-allowance>
+                                <dt>Лимит склеек</dt>
+                                <dd data-cm-quota aria-live="polite"></dd>
+                            </div>
                             <div>
                                 <dt>Последний запуск</dt>
                                 <dd data-cm-scan-status aria-live="polite">Загрузка…</dd>
@@ -50,19 +54,19 @@
                         <p class="cm-help">Анализ запишет найденные пары в историю. Объединение изменит карточки в amoCRM по сохранённым правилам.</p>
                         <fieldset class="cm-scan-actions" data-cm-scan-actions disabled>
                             <x-filament::button data-cm-start="analyze">Запустить анализ</x-filament::button>
-                            <x-filament::button color="gray" x-on:click="$dispatch('open-modal', {id: 'contact-merge-confirm'})">
+                            <x-filament::button color="gray" data-cm-merge disabled x-on:click="$dispatch('open-modal', {id: 'contact-merge-confirm'})">
                                 Объединить дубли в базе
                             </x-filament::button>
                         </fieldset>
                         <p class="cm-message" role="status" data-cm-scan-message></p>
                     </div>
                     <x-filament::modal id="contact-merge-confirm" heading="Объединить дубли в базе?" width="md"
-                        description="Склейка затронет все совпавшие контакты в amoCRM по сохранённым правилам.">
+                        description="Виджет объединит контакты в amoCRM по сохранённым правилам в пределах доступного лимита.">
                         <x-slot name="footerActions">
                             <x-filament::button color="gray" x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
                                 Отмена
                             </x-filament::button>
-                            <x-filament::button data-cm-start="merge" x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
+                            <x-filament::button data-cm-start="merge" data-cm-merge disabled x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
                                 Подтвердить
                             </x-filament::button>
                         </x-slot>
@@ -110,6 +114,7 @@
         </x-filament::modal>
 
         <x-filament::modal id="contact-merge-pricing" heading="Тарифы автосклейки" width="lg">
+            <p class="cm-help">За тестовый период доступно {{ \App\Services\ContactMerge\TrialLimit::LIMIT }} склеек суммарно для обработки базы и автосклейки. На платном тарифе количество склеек не ограничено. Анализ не расходует лимит.</p>
             <dl class="cm-access">
                 <div>
                     <dt>Подписка</dt>

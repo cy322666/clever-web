@@ -69,6 +69,11 @@ class Operations
             return;
         }
         try {
+            if ($op->status === 'queued' && TrialLimit::remaining($setting) === 0) {
+                $this->finish($op, 'skipped', TrialLimit::EXHAUSTED);
+
+                return;
+            }
             $api = app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account]);
             if ($verifying) {
                 $this->verify($api, $op);
@@ -121,18 +126,40 @@ class Operations
         $other = $plan['secondary_id'];
         $comparison = $api->compare($main, $other);
         $result = $api->resultElement($comparison, $plan);
-        $options = $setting->options();
-        $setting->refresh();
-        if (! $this->available($op, $setting) || $setting->options() !== $options) {
-            $this->finish($op, 'skipped', 'Во время сравнения настройки изменились.');
-
+        $snapshot = [
+            $a['id'] => $a, $b['id'] => $b, 'expected' => CardSnapshot::expected($plan['contact'], $a['id'] == $other ? $a : $b),
+        ];
+        if (! $this->reserveMerge($op, $setting->options(), $plan, $snapshot)) {
             return;
         }
-        $op->update(['primary_id' => $main, 'secondary_id' => $other, 'before' => [
-            $a['id'] => $a, $b['id'] => $b, 'expected' => CardSnapshot::expected($plan['contact'], $a['id'] == $other ? $a : $b),
-        ], 'reasons' => $plan['reasons'], 'status' => 'verifying', 'submitted_at' => now(), 'due_at' => now()->addSeconds(20)]);
         $receipt = $api->save($main, $other, $result);
         $op->update(['job_id' => $receipt['job_id']]);
+    }
+
+    private function reserveMerge(Operation $op, array $options, array $plan, array $snapshot): bool
+    {
+        // All workers for this installation must see the previous reservation before
+        // checking the last slot. Never hold the lock during a request to amoCRM.
+        return DB::transaction(function () use ($op, $options, $plan, $snapshot) {
+            $setting = Setting::whereKey($op->setting_id)->lockForUpdate()->firstOrFail();
+            if (! Operation::whereKey($op->id)->where('status', 'queued')->exists()) {
+                return false;
+            }
+            if (! $this->available($op, $setting) || $setting->options() !== $options) {
+                $this->finish($op, 'skipped', 'Во время сравнения настройки изменились.');
+
+                return false;
+            }
+            if (TrialLimit::remaining($setting) === 0) {
+                $this->finish($op, 'skipped', TrialLimit::EXHAUSTED);
+
+                return false;
+            }
+
+            return $op->update(['primary_id' => $plan['primary_id'], 'secondary_id' => $plan['secondary_id'],
+                'before' => $snapshot, 'reasons' => $plan['reasons'], 'status' => 'verifying',
+                'submitted_at' => now(), 'due_at' => now()->addSeconds(20)]);
+        });
     }
 
     private function available(Operation $op, Setting $setting): bool

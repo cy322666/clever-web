@@ -4,6 +4,7 @@ namespace Tests\Feature\ContactMerge;
 
 use App\Jobs\ContactMerge\RefreshContact;
 use App\Jobs\ContactMerge\ScanContacts;
+use App\Models\Billing\WidgetSubscription;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Access;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
@@ -100,6 +101,40 @@ class DiscoveryTest extends TestCase
         $this->assertSame(0, $this->service->receive($this->setting, $event));
         $this->assertDatabaseHas('contact_merge_operations', ['source' => 'webhook', 'status' => 'queued',
             'primary_id' => 8, 'secondary_id' => 12]);
+    }
+
+    public function test_exhausted_trial_stops_a_running_merge_but_keeps_webhook_index_ready_for_upgrade(): void
+    {
+        Schema::create('apps', fn (Blueprint $t) => $t->id());
+        (require database_path('migrations/2026_06_14_020000_create_manual_subscription_tables.php'))->up();
+        $subscription = WidgetSubscription::create(['user_id' => 1, 'widget' => 'contact-merge',
+            'status' => WidgetSubscription::STATUS_TRIAL, 'starts_at' => today()]);
+        $run = $this->service->start($this->setting, 'merge');
+        DB::table('contact_merge_operations')->insert(array_map(fn ($i) => [
+            'setting_id' => $this->setting->id, 'account_id' => 10, 'amo_account_id' => 77,
+            'primary_id' => 1000 + $i, 'secondary_id' => 2000 + $i, 'source' => 'scan', 'reasons' => '["phone"]',
+            'status' => 'merged', 'submitted_at' => now(),
+        ], range(1, 100)));
+        $this->assertFalse($this->service->scanBatch($run));
+        $this->assertSame('stopped', $this->service->stats($this->setting)['last_run']['status']);
+
+        $this->service->receive($this->setting, ['add' => [['id' => 12]]]);
+        $event = DB::table('contact_merge_events')->value('id');
+        $this->assertFalse($this->service->refresh($event));
+        $this->api->shouldReceive('contacts')->once()->andReturn(['contacts' => [$this->card(8)], 'next_page' => null]);
+        $this->assertFalse($this->service->scanBatch(DB::table('contact_merge_scans')->max('id')));
+        $this->api->shouldReceive('contact')->with(12)->once()->andReturn($this->card(12));
+        $this->assertTrue($this->service->refresh($event));
+        $this->assertDatabaseCount('contact_merge_index', 2);
+        $this->assertDatabaseMissing('contact_merge_operations', ['status' => 'queued']);
+
+        $subscription->update(['status' => WidgetSubscription::STATUS_ACTIVE]);
+        $this->service->receive($this->setting, ['update' => [['id' => 13]]]);
+        $this->api->shouldReceive('contact')->with(13)->once()->andReturn($this->card(13));
+        $this->assertTrue($this->service->refresh(DB::table('contact_merge_events')->max('id')));
+        $this->assertDatabaseHas('contact_merge_operations', ['source' => 'webhook', 'status' => 'queued',
+            'primary_id' => 12, 'secondary_id' => 13]);
+        $this->assertGreaterThan($run, $this->service->start($this->setting, 'merge'));
     }
 
     public function test_scheduler_recovers_lost_deliveries_once_and_leaves_terminal_records_alone(): void

@@ -51,6 +51,9 @@ class Discovery
             if (! $this->access->canRun($setting)) {
                 throw ValidationException::withMessages(['mode' => 'Для запуска требуется активный виджет и подписка.']);
             }
+            if ($mode === 'merge' && TrialLimit::remaining($setting) === 0) {
+                throw ValidationException::withMessages(['mode' => TrialLimit::EXHAUSTED]);
+            }
             $scope = $this->scope($setting);
             $runs = DB::table(self::SCANS)->where('setting_id', $setting->id)->whereIn('status', self::RUNNING);
             (clone $runs)->where('scope', '<>', $scope)->update(['status' => 'stopped', 'updated_at' => now()]);
@@ -117,7 +120,7 @@ class Discovery
             return false;
         }
         $setting = $this->activeSetting($run);
-        if (! $setting) {
+        if (! $setting || ($run->mode === 'merge' && TrialLimit::remaining($setting) === 0)) {
             DB::table(self::SCANS)->where('id', $runId)->update(['status' => 'stopped', 'updated_at' => now()]);
 
             return false;
@@ -335,7 +338,7 @@ class Discovery
         $setting = $this->activeSetting($event);
         if ($setting && ! empty($setting->options()['auto_enabled'])) {
             $run = $this->scoped(self::SCANS, $setting->id, $event->scope)->latest('id')->first();
-            if (! $run) {
+            if (! $run || $run->status === 'stopped') {
                 $this->reindex($setting);
 
                 return false;
@@ -354,16 +357,19 @@ class Discovery
                     throw new RuntimeException('amoCRM вернула другой контакт.');
                 }
                 $id = $this->writeCard($setting, $event->scope, $card, $run->id);
-                $row = DB::table(self::CARDS)->where('id', $id)->first();
-                $batch = $this->candidates($row)->where('id', '>', $event->cursor)->orderBy('id')
-                    ->limit(self::PAIRS_PER_BATCH)->get();
-                foreach ($batch as $other) {
-                    $this->offer($setting, $card, $other, 'merge', 'webhook', null);
-                }
-                if ($batch->count() === self::PAIRS_PER_BATCH) {
-                    DB::table(self::EVENTS)->where('id', $eventId)->update(['cursor' => $batch->last()->id]);
+                // Keep the index current during the trial, even when merging is paused.
+                if (TrialLimit::remaining($setting) !== 0) {
+                    $row = DB::table(self::CARDS)->where('id', $id)->first();
+                    $batch = $this->candidates($row)->where('id', '>', $event->cursor)->orderBy('id')
+                        ->limit(self::PAIRS_PER_BATCH)->get();
+                    foreach ($batch as $other) {
+                        $this->offer($setting, $card, $other, 'merge', 'webhook', null);
+                    }
+                    if ($batch->count() === self::PAIRS_PER_BATCH) {
+                        DB::table(self::EVENTS)->where('id', $eventId)->update(['cursor' => $batch->last()->id]);
 
-                    return false;
+                        return false;
+                    }
                 }
             }
         }

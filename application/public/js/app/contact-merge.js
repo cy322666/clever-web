@@ -4,12 +4,20 @@ const scanStatuses = {
 };
 const displayDate = value => value ? new Date(value).toLocaleString('ru-RU') : '';
 
-function hookStatus(config) {
+function hookStatus(config, trial) {
     if (config.can_edit === false || !config.account) { return 'Недоступно для этого подключения.'; }
     if (!config.active) { return 'Обработка выключена.'; }
     if (!config.settings.auto_enabled) { return 'Автоматическая склейка выключена.'; }
+    if (trial?.remaining === 0) { return 'Склейка приостановлена до перехода на платный тариф.'; }
     return config.connected_at ? 'Регистрация подтверждена ' + displayDate(config.connected_at) + '.'
         : 'Ожидает подтверждения регистрации в amoCRM.';
+}
+
+function quotaStatus(trial) {
+    if (!trial) { return 'Без ограничений'; }
+    return trial.remaining === 0
+        ? `Все ${trial.limit} склеек за тестовый период использованы. Анализ доступен.`
+        : `Осталось ${trial.remaining} из ${trial.limit} за тестовый период`;
 }
 
 function scanStatus(scan) {
@@ -31,6 +39,7 @@ function mountPanel(root, request) {
     const scanMessage = scan.querySelector('[data-cm-scan-message]');
     const refresh = scan.querySelector('[data-cm-refresh]');
     let settings;
+    let trial;
     let disposed = false;
     let startingScan = false;
     let statusRequest = 0;
@@ -39,6 +48,19 @@ function mountPanel(root, request) {
     function notice(text, failed = false) {
         message.textContent = text;
         message.classList.toggle('cm-error', failed);
+    }
+
+    function showQuota() {
+        const blocked = trial === undefined || trial?.remaining === 0 || !settings?.write_enabled;
+        for (const button of scan.querySelectorAll('[data-cm-merge]')) {
+            button.disabled = blocked;
+            button.classList.toggle('fi-disabled', blocked);
+            button.setAttribute('aria-disabled', String(blocked));
+        }
+        scan.querySelector('[data-cm-allowance]').hidden = trial === undefined || !settings?.can_edit;
+        scan.querySelector('[data-cm-quota]').textContent = quotaStatus(trial);
+        const hooks = root.querySelector('[data-cm-hook-status]');
+        if (hooks && settings) { hooks.textContent = hookStatus(settings, trial); }
     }
 
     function showSettings(config) {
@@ -62,8 +84,7 @@ function mountPanel(root, request) {
             toggle.hidden = (toggle.dataset.cmToggle === 'on') === config.active;
             toggle.disabled = !(config.can_edit ?? (root.dataset.canConfigure === '1'));
         }
-        const hooks = root.querySelector('[data-cm-hook-status]');
-        if (hooks) { hooks.textContent = hookStatus(settings); }
+        showQuota();
     }
     async function refreshSettings() {
         const sequence = ++statusRequest;
@@ -78,6 +99,8 @@ function mountPanel(root, request) {
             const stats = await request('statistics');
             if (!disposed && sequence === scanRequest) {
                 scanDetails.textContent = scanStatus(stats.scan);
+                trial = stats.trial ?? null;
+                showQuota();
             }
         } catch (error) {
             if (!disposed && sequence === scanRequest) {
@@ -90,7 +113,7 @@ function mountPanel(root, request) {
 
     async function startScan(event) {
         const control = event.target.closest('[data-cm-start]');
-        if (!control || startingScan || !settings?.write_enabled) { return; }
+        if (!control || control.disabled || startingScan || !settings?.write_enabled) { return; }
         startingScan = true;
         scanActions.disabled = true;
         scanMessage.textContent = '';
@@ -101,6 +124,7 @@ function mountPanel(root, request) {
             await refreshScan();
             if (!disposed) { scanMessage.textContent = 'Обработка поставлена в очередь.'; }
         } catch (error) {
+            if (!disposed && control.dataset.cmStart === 'merge') { await refreshScan(); }
             if (disposed) { return; }
             scanMessage.textContent = error.message || 'Не удалось запустить обработку.';
             scanMessage.classList.add('cm-error');

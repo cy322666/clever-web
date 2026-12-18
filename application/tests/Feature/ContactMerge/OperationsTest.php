@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\ContactMerge;
 
+use App\Models\Billing\WidgetSubscription;
 use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Access;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
 use App\Services\ContactMerge\Api\UnsupportedMergeField;
 use App\Services\ContactMerge\Operations;
+use App\Services\ContactMerge\TrialLimit;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -98,6 +100,85 @@ class OperationsTest extends TestCase
         } else {
             $save->andReturn(['job_id' => 'receipt']);
         }
+    }
+
+    private function trialWith99Merges(): WidgetSubscription
+    {
+        Schema::create('apps', fn (Blueprint $t) => $t->id());
+        (require database_path('migrations/2026_06_14_020000_create_manual_subscription_tables.php'))->up();
+        $subscription = WidgetSubscription::create(['user_id' => 1, 'widget' => 'contact-merge',
+            'status' => WidgetSubscription::STATUS_TRIAL, 'starts_at' => today()->subDays(2), 'ends_at' => today()->addDays(5)]);
+        DB::table('contact_merge_operations')->insert(array_map(fn ($i) => [
+            'setting_id' => $this->setting->id, 'account_id' => 2, 'amo_account_id' => 42,
+            'primary_id' => 1000 + $i, 'secondary_id' => 2000 + $i, 'source' => 'webhook', 'reasons' => '["email"]',
+            'status' => 'merged', 'submitted_at' => now()->subDay(), 'archived_at' => now(),
+        ], range(1, 99)));
+
+        return $subscription;
+    }
+
+    public function test_last_trial_slot_survives_timeout_verification_undo_and_archiving(): void
+    {
+        $op = $this->offer();
+        $this->trialWith99Merges();
+        $this->assertSame(1, TrialLimit::remaining($this->setting));
+        $this->compareAndSave(true);
+        $this->process($op);
+        $this->assertSame('verifying', $op->fresh()->status);
+        $this->assertSame(0, TrialLimit::remaining($this->setting));
+
+        $this->setting->update(['settings' => ['auto_enabled' => true]]);
+        $this->service->candidate($this->setting, array_replace($this->a, ['id' => 303]),
+            array_replace($this->b, ['id' => 404]), 'merge', 'webhook');
+        $extra = Operation::latest('id')->firstOrFail();
+        $this->process($extra);
+        $this->assertSame('skipped', $extra->fresh()->status);
+        $this->assertSame(TrialLimit::EXHAUSTED, $extra->fresh()->detail);
+        $this->assertNull($extra->fresh()->dedup_key);
+        $this->assertNull($extra->fresh()->submitted_at);
+
+        $this->remoteState = 'merged';
+        $hash = str_repeat('b', 40);
+        $this->api->shouldReceive('mergeEvent')->twice()->andReturn(['event_id' => 'evt', 'unmerge_hash' => $hash]);
+        $this->process($op);
+        $this->assertSame('merged', $op->fresh()->status);
+        $this->assertSame(1, $this->service->queueUndo($this->setting, [$op->id]));
+        $this->assertSame(0, TrialLimit::remaining($this->setting));
+        $this->api->shouldReceive('unmerge')->once()->andReturn(['job_id' => 'undo']);
+        $this->process($op);
+        $this->assertSame(0, TrialLimit::remaining($this->setting));
+        $this->remoteState = 'original';
+        $this->process($op);
+        $this->assertSame('undone', $op->fresh()->status);
+        $this->assertSame(0, TrialLimit::remaining($this->setting));
+    }
+
+    public function test_competing_submission_during_comparison_blocks_save_until_upgrade(): void
+    {
+        $op = $this->offer();
+        $subscription = $this->trialWith99Merges();
+        $this->api->shouldReceive('compare')->once()->andReturnUsing(function () {
+            Operation::create(['setting_id' => $this->setting->id, 'account_id' => 2, 'amo_account_id' => 42,
+                'primary_id' => 303, 'secondary_id' => 404, 'source' => 'webhook', 'reasons' => ['email'],
+                'status' => 'verifying', 'submitted_at' => now()]);
+
+            return [];
+        });
+        $this->api->shouldReceive('resultElement')->once()->andReturn([]);
+        $this->process($op);
+        $this->assertSame(TrialLimit::EXHAUSTED, $op->fresh()->detail);
+        $this->assertNull($op->fresh()->submitted_at);
+        $this->assertDatabaseCount('contact_merge_claims', 0);
+        Operation::where('status', 'verifying')->update(['status' => 'review']);
+        $this->assertSame(0, TrialLimit::remaining($this->setting));
+
+        $subscription->update(['status' => WidgetSubscription::STATUS_ACTIVE]);
+        $this->assertNull(TrialLimit::remaining($this->setting));
+        $this->offer();
+        $paid = Operation::latest('id')->firstOrFail();
+        $this->compareAndSave();
+        $this->process($paid);
+        $this->assertSame('receipt', $paid->fresh()->job_id);
     }
 
     public function test_ambiguous_post_is_verified_without_resubmission_and_undo_excludes_pair(): void

@@ -12,6 +12,7 @@ use App\Services\ContactMerge\Discovery;
 use App\Services\ContactMerge\Operations;
 use App\Services\ContactMerge\SettingsEditor;
 use App\Services\ContactMerge\SharedAuthorization;
+use App\Services\ContactMerge\TrialLimit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -106,8 +107,12 @@ class ContactMergeController extends Controller
         $setting = $this->setting($request);
         $counts = Operation::historyRows($setting)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
         $stats = $this->discovery->stats($setting);
+        $remaining = TrialLimit::remaining($setting);
 
-        return response()->json(['counts' => $counts, 'scan' => $stats['last_run'], 'indexed_contacts' => $stats['indexed_contacts']]);
+        return response()->json([
+            'counts' => $counts, 'scan' => $stats['last_run'], 'indexed_contacts' => $stats['indexed_contacts'],
+            'trial' => $remaining === null ? null : ['limit' => TrialLimit::LIMIT, 'remaining' => $remaining],
+        ]);
     }
 
     public function undo(Request $request, Operations $operations): JsonResponse
