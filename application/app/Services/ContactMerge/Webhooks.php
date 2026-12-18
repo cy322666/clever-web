@@ -11,7 +11,7 @@ use Throwable;
 
 class Webhooks
 {
-    private const EVENTS = ['add_contact', 'update_contact', 'update_lead'];
+    private const EVENTS = ['add_contact', 'update_contact'];
 
     public function signature(Setting $setting): string
     {
@@ -98,8 +98,10 @@ class Webhooks
     {
         $hooks = $client->requestV4('GET', '/api/v4/webhooks', [], ['filter' => ['destination' => $url]]);
         foreach ($hooks['_embedded']['webhooks'] ?? [] as $hook) {
+            $events = $hook['settings'] ?? null;
             if (($hook['destination'] ?? null) === $url && empty($hook['disabled'])
-                && (int) ($hook['account_id'] ?? $amoId) === $amoId && ! array_diff(self::EVENTS, $hook['settings'] ?? [])) {
+                && (int) ($hook['account_id'] ?? $amoId) === $amoId && is_array($events)
+                && count($events) === count(self::EVENTS) && ! array_diff(self::EVENTS, $events)) {
                 return true;
             }
         }

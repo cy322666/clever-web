@@ -37,7 +37,7 @@ final class ContactMergeForm
                     ->schema([
                         Toggle::make('auto_enabled')
                             ->label('Автосклейка контактов')
-                            ->helperText('При создании или изменении контакта и при изменении связанной сделки.'),
+                            ->helperText('Проверять дубли при создании или изменении контакта.'),
                         TextInput::make('delay_seconds')->label('Задержка перед склейкой, сек.')
                             ->integer()->minValue(0)->maxValue(2592000)->default(0)->required(),
                     ]),

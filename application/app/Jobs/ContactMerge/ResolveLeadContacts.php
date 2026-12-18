@@ -2,11 +2,9 @@
 
 namespace App\Jobs\ContactMerge;
 
-use App\Services\ContactMerge\Discovery;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Cache;
 
 final class ResolveLeadContacts implements ShouldBeUnique, ShouldQueue
 {
@@ -32,11 +30,8 @@ final class ResolveLeadContacts implements ShouldBeUnique, ShouldQueue
         return 'cm-lead:'.$this->scope.':'.$this->fingerprint;
     }
 
-    public function handle(Discovery $discovery): void
+    public function handle(): void
     {
-        if (! Cache::has($this->uniqueId())) {
-            $discovery->resolveLead($this->settingId, $this->scope, $this->leadId, $this->fingerprint);
-            Cache::put($this->uniqueId(), true, now()->addDay());
-        }
+        // Acknowledge jobs queued before lead webhooks were retired.
     }
 }

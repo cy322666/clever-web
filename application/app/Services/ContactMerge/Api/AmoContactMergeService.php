@@ -54,47 +54,21 @@ class AmoContactMergeService
         return $row;
     }
 
-    public function leadContactIds(int $id): array
-    {
-        $this->requireId($id);
-        $response = $this->request('GET', "/api/v4/leads/{$id}", ['query' => ['with' => 'contacts']]);
-        if (in_array($response->status(), [204, 404], true)) {
-            return [];
-        }
-        $lead = $this->json($response);
-        if ((string) ($lead['id'] ?? '') !== (string) $id
-            || (string) ($lead['account_id'] ?? '') !== (string) $this->account->amo_account_id) {
-            throw new RuntimeException('amoCRM вернула другую сделку или аккаунт.');
-        }
-        $contacts = $lead['_embedded']['contacts'] ?? [];
-        if (! is_array($contacts)) {
-            throw new RuntimeException('Неизвестный формат связей сделки.');
-        }
-        $ids = [];
-        foreach ($contacts as $contact) {
-            $contactId = filter_var($contact['id'] ?? null, FILTER_VALIDATE_INT);
-            $this->requireId((int) $contactId);
-            $ids[$contactId] = $contactId;
-        }
-
-        return array_values($ids);
-    }
-
     /** Only forward identifiers and modification times. Reject unfiltered or cross-account results. */
-    public function changes(string $entity, int $from, int $to): iterable
+    public function contactChanges(int $from, int $to): iterable
     {
-        if (! in_array($entity, ['contacts', 'leads'], true) || $from < 1 || $from > $to) {
+        if ($from < 1 || $from > $to) {
             throw new InvalidArgumentException('Некорректные параметры проверки изменений.');
         }
         $query = ['filter' => ['updated_at' => ['from' => $from, 'to' => $to]], 'limit' => 100, 'order' => ['id' => 'asc']];
-        foreach ($this->rows('/api/v4/'.$entity, $entity, $query) as $row) {
+        foreach ($this->rows('/api/v4/contacts', 'contacts', $query) as $row) {
             $id = filter_var($row['id'] ?? null, FILTER_VALIDATE_INT);
             $time = filter_var($row['updated_at'] ?? null, FILTER_VALIDATE_INT);
             if ($id < 1 || $time < $from || $time > $to
                 || (string) ($row['account_id'] ?? '') !== (string) $this->account->amo_account_id) {
                 throw new RuntimeException('amoCRM вернула данные другого аккаунта или периода.');
             }
-            if (! empty($row['is_deleted']) || ($entity === 'leads' && (int) ($row['created_at'] ?? 0) === $time)) {
+            if (! empty($row['is_deleted'])) {
                 continue;
             }
             yield ['id' => $id, 'updated_at' => $time];

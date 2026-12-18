@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class WebhooksTest extends TestCase
@@ -60,43 +61,81 @@ class WebhooksTest extends TestCase
         $this->destination = 'https://fixture.test'.route('contact-merge.hook', [$this->setting->id, $this->hooks->signature($this->setting)], false);
     }
 
-    public function test_incomplete_remote_subscription_is_repaired_and_confirmed_on_the_exact_destination(): void
+    public static function outdatedEvents(): array
     {
-        $settings = ['add_contact', 'update_contact', 'update_lead'];
-        $hook = ['destination' => $this->destination, 'account_id' => 103, 'settings' => $settings];
-        $this->client->shouldReceive('requestV4')->twice()->with('GET', '/api/v4/webhooks', [], ['filter' => ['destination' => $this->destination]])
-            ->andReturn(['_embedded' => ['webhooks' => [['settings' => ['add_contact', 'update_contact']] + $hook]]],
-                ['_embedded' => ['webhooks' => [$hook]]]);
+        return [
+            'missing contact updates' => [['add_contact']],
+            'legacy lead updates' => [['update_lead', 'update_contact', 'add_contact']],
+        ];
+    }
+
+    #[DataProvider('outdatedEvents')]
+    public function test_subscription_is_repaired_on_its_own_destination_and_verified_without_ordering(array $oldEvents): void
+    {
+        $events = ['add_contact', 'update_contact'];
+        $hook = ['destination' => $this->destination, 'account_id' => 103];
+        $old = ['settings' => $oldEvents] + $hook;
+        $current = ['settings' => array_reverse($events)] + $hook;
+        $other = ['destination' => 'https://fixture.test/other'] + $current;
+        $verified = ['_embedded' => ['webhooks' => [$current]]];
+        $this->client->shouldReceive('requestV4')->times(3)->with('GET', '/api/v4/webhooks', [], ['filter' => ['destination' => $this->destination]])
+            ->andReturn(['_embedded' => ['webhooks' => [$other, $old]]], $verified, $verified);
         $this->client->shouldReceive('requestV4')->once()->with('GET', '/api/v4/account')
             ->andReturn(['id' => 103, 'subdomain' => 'demo']);
-        $this->client->shouldReceive('requestV4')->once()->with('POST', '/api/v4/webhooks', ['destination' => $this->destination, 'settings' => $settings])
+        $this->client->shouldReceive('requestV4')->once()->with('POST', '/api/v4/webhooks', ['destination' => $this->destination, 'settings' => $events])
             ->andReturn([]);
         $this->hooks->connect($this->setting);
+        $this->hooks->connect($this->setting->refresh());
         $this->assertNotNull($this->setting->fresh()->connected_at);
     }
 
-    public function test_lead_update_resolves_current_links_off_request_and_runs_normal_duplicate_checks(): void
+    public function test_registration_is_not_confirmed_if_amo_still_returns_lead_events(): void
+    {
+        $hook = ['destination' => $this->destination, 'account_id' => 103, 'settings' => ['add_contact', 'update_contact', 'update_lead']];
+        $this->client->shouldReceive('requestV4')->twice()->with('GET', '/api/v4/webhooks', [], ['filter' => ['destination' => $this->destination]])
+            ->andReturn(['_embedded' => ['webhooks' => [$hook]]]);
+        $this->client->shouldReceive('requestV4')->once()->with('GET', '/api/v4/account')->andReturn(['id' => 103, 'subdomain' => 'demo']);
+        $this->client->shouldReceive('requestV4')->once()->with('POST', '/api/v4/webhooks',
+            ['destination' => $this->destination, 'settings' => ['add_contact', 'update_contact']])->andReturn([]);
+        $this->setting->forceFill(['connected_at' => now()])->save();
+        try {
+            $this->hooks->connect($this->setting);
+            $this->fail('Confirmed a subscription that still includes updates to leads.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Не удалось подтвердить вебхук в amoCRM.', $exception->getMessage());
+        }
+        $this->assertNull($this->setting->fresh()->connected_at);
+    }
+
+    public function test_legacy_lead_deliveries_and_pending_jobs_do_not_trigger_any_contact_work(): void
+    {
+        $path = parse_url($this->destination, PHP_URL_PATH);
+        $payload = ['account' => ['id' => '103', 'subdomain' => 'demo'],
+            'leads' => ['update' => [['id' => '1234', 'contacts' => [['id' => 999]]]]]];
+        $this->postJson($path, ['account' => ['id' => 777]] + $payload)->assertForbidden();
+        $this->post($path, $payload)->assertOk()->assertJsonPath('accepted', 0);
+        $this->post($path, $payload)->assertOk()->assertJsonPath('accepted', 0);
+        $oldJob = unserialize(serialize(new ResolveLeadContacts($this->setting->id, 'old-scope', 1234, 'old-event')));
+        $this->app->call([$oldJob, 'handle']);
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('contact_merge_events', 0);
+        $this->assertDatabaseCount('contact_merge_operations', 0);
+    }
+
+    public function test_mixed_delivery_only_checks_the_explicitly_changed_contact(): void
     {
         $api = Mockery::mock(AmoContactMergeService::class);
         $this->app->bind(AmoContactMergeService::class, fn () => $api);
+        $body = ['account' => ['id' => 103], 'contacts' => ['update' => [['id' => 31, 'last_modified' => 12345]]],
+            'leads' => ['update' => [['id' => 1234, 'contacts' => [['id' => 999]]]]]];
         $path = parse_url($this->destination, PHP_URL_PATH);
-        $payload = ['account' => ['id' => '103', 'subdomain' => 'demo'],
-            'leads' => ['update' => [['id' => '1234', 'last_modified' => '12345', 'contacts' => [['id' => 999]]]]]];
-        $this->postJson($path, ['account' => ['id' => 777]] + $payload)->assertForbidden();
-        $this->postJson($path, ['leads' => ['update' => [['id' => -1]]]] + $payload)->assertUnprocessable();
-        Queue::assertNothingPushed();
-        $this->post($path, $payload)->assertOk()->assertJsonPath('accepted', 1);
-        $this->assertDatabaseCount('contact_merge_events', 0);
-        Queue::assertPushed(ResolveLeadContacts::class, 1);
-        $discovery = app(Discovery::class);
-        $job = Queue::pushed(ResolveLeadContacts::class)->sole();
-        $api->shouldReceive('leadContactIds')->with(1234)->once()->andReturn([31, 32]);
-        $job->handle($discovery);
-        $job->handle($discovery);
-        $this->post($path, $payload)->assertOk()->assertJsonPath('accepted', 0);
-        Queue::assertPushed(RefreshContact::class, 2);
-        $this->assertSame([31, 32], DB::table('contact_merge_events')->orderBy('id')->pluck('contact_id')->all());
+        $this->post($path, $body)->assertOk()->assertJsonPath('accepted', 1);
+        $this->post($path, $body)->assertOk()->assertJsonPath('accepted', 0);
+        Queue::assertPushed(RefreshContact::class, 1);
+        Queue::assertNotPushed(ResolveLeadContacts::class);
+        $this->assertSame([31], DB::table('contact_merge_events')->pluck('contact_id')->all());
 
+        $discovery = app(Discovery::class);
         $card = fn ($id) => ['id' => $id, 'account_id' => 103, 'updated_at' => 1,
             'custom_fields_values' => [['field_id' => 7, 'field_code' => 'EMAIL', 'values' => [['value' => 'same@example.org']]]]];
         $api->shouldReceive('contacts')->once()->andReturn(['contacts' => [$card(7)], 'next_page' => null]);
@@ -107,25 +146,11 @@ class WebhooksTest extends TestCase
             'source' => 'webhook', 'status' => 'queued']);
     }
 
-    public function test_mixed_payload_queues_both_types_and_stale_lead_job_does_not_read_rebound_account(): void
-    {
-        $api = Mockery::mock(AmoContactMergeService::class);
-        $api->shouldNotReceive('leadContactIds');
-        $this->app->bind(AmoContactMergeService::class, fn () => $api);
-        $body = ['account' => ['id' => 103], 'contacts' => ['update' => [['id' => 12]]],
-            'leads' => ['update' => [['id' => 12]]]];
-        $this->post(parse_url($this->destination, PHP_URL_PATH), $body)->assertOk()->assertJsonPath('accepted', 2);
-        Queue::assertPushed(RefreshContact::class, 1);
-        DB::table('accounts')->update(['amo_account_id' => 104]);
-        Queue::pushed(ResolveLeadContacts::class)->sole()->handle(app(Discovery::class));
-        $this->assertDatabaseCount('contact_merge_events', 1);
-    }
-
     public function test_only_registration_402_enables_incremental_checks_until_subscription_is_confirmed(): void
     {
         $this->travelTo(now()->startOfMinute());
         $start = now()->timestamp;
-        $hook = ['destination' => $this->destination, 'account_id' => 103, 'settings' => ['add_contact', 'update_contact', 'update_lead']];
+        $hook = ['destination' => $this->destination, 'account_id' => 103, 'settings' => ['update_contact', 'add_contact']];
         $this->client->shouldReceive('requestV4')->twice()->with('GET', '/api/v4/webhooks', [], ['filter' => ['destination' => $this->destination]])
             ->andReturn([], ['_embedded' => ['webhooks' => [$hook]]]);
         $this->client->shouldReceive('requestV4')->once()->with('GET', '/api/v4/account')
@@ -141,18 +166,15 @@ class WebhooksTest extends TestCase
         $job = Queue::pushed(PollChanges::class)->sole();
         $api = Mockery::mock(AmoContactMergeService::class);
         $this->app->bind(AmoContactMergeService::class, fn () => $api);
-        $api->shouldReceive('changes')->once()->with('contacts', $start + 1, $start + 55)
+        $api->shouldReceive('contactChanges')->once()->with($start + 1, $start + 55)
             ->andReturn([['id' => 12, 'updated_at' => $start + 54]]);
-        $api->shouldReceive('changes')->once()->with('leads', $start + 1, $start + 55)
-            ->andReturn([['id' => 20, 'updated_at' => $start + 30]]);
         $job->handle(app(ChangePolling::class));
-        Queue::assertPushed(ResolveLeadContacts::class, 1);
+        Queue::assertNotPushed(ResolveLeadContacts::class);
         Queue::assertPushed(RefreshContact::class, 1);
         $this->assertStringContainsString('раз в минуту', ChangePolling::notice($this->setting));
         $this->travel(1)->minute();
-        $api->shouldReceive('changes')->once()->with('contacts', $start + 50, $start + 115)
+        $api->shouldReceive('contactChanges')->once()->with($start + 50, $start + 115)
             ->andReturn([['id' => 12, 'updated_at' => $start + 54]]);
-        $api->shouldReceive('changes')->once()->with('leads', $start + 50, $start + 115)->andReturn([]);
         $job->handle(app(ChangePolling::class));
         Queue::assertPushed(RefreshContact::class, 1);
         $this->hooks->connect($this->setting);

@@ -84,20 +84,14 @@ final class ChangePolling
             return;
         }
         $api = app()->makeWith(AmoContactMergeService::class, ['account' => $setting->account]);
-        foreach (['contacts', 'leads'] as $entity) {
-            $changes = LazyCollection::make(fn () => yield from $api->changes($entity, $from, $to));
-            foreach ($changes->chunk(100) as $chunk) {
-                if (self::key($setting->refresh()) !== $key || ! $this->eligible($setting) || Cache::get($key) !== $state) {
-                    return;
-                }
-                if ($entity === 'contacts') {
-                    $this->discovery->receive($setting, ['update' => $chunk->all()]);
-                } else {
-                    $this->discovery->receive($setting, [], $chunk->all());
-                }
+        $changes = LazyCollection::make(fn () => yield from $api->contactChanges($from, $to));
+        foreach ($changes->chunk(100) as $chunk) {
+            if (self::key($setting->refresh()) !== $key || ! $this->eligible($setting) || Cache::get($key) !== $state) {
+                return;
             }
+            $this->discovery->receive($setting, ['update' => $chunk->all()]);
         }
-        // Overlap the last few seconds. The contact inbox and lead job deduplicate replays.
+        // The contact inbox deduplicates deliveries in overlapping windows.
         if (Cache::get($key) === $state) {
             Cache::put($key, ['from' => max($from, $to - 5), 'checked' => now()->timestamp], now()->addHour());
         }
