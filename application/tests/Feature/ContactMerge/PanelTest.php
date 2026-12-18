@@ -454,7 +454,7 @@ class PanelTest extends TestCase
             ->assertTableColumnStateSet('detail', null, $merged);
     }
 
-    public function test_both_history_contact_ids_open_the_same_read_only_comparison(): void
+    public function test_history_contact_id_opens_both_contacts_in_one_read_only_comparison(): void
     {
         $this->actingAs(User::findOrFail(1));
         Filament::setCurrentPanel(Filament::getPanel('app'));
@@ -473,22 +473,23 @@ class PanelTest extends TestCase
         ]]);
         $stored = $op->fresh()->getRawOriginal();
         $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertSeeInOrder(['Дата', 'ID контакта', 'Источник'])
+            ->assertTableColumnStateSet('primary_id', 721, $op)
+            ->assertTableColumnDoesNotExist('secondary_id')
             ->assertDontSee(['Анна Петрова', '+79990000001', 'anna@example.test', 'internal-expected-state'], true, false);
-        foreach (['primary_id', 'secondary_id'] as $column) {
-            $action = $page->instance()->getTable()->getColumn($column)->getAction();
-            $this->assertSame('compareContacts', $action->getName());
-            $page->mountTableAction($action->getName(), $op)->assertSuccessful()
-                ->assertMountedActionModalDontSee('Сравнение контактов')
-                ->assertMountedActionModalDontSeeHtml('fi-modal-header')
-                ->assertMountedActionModalSee('Открыть')
-                ->assertMountedActionModalSeeHtml('href="https://panel-1.amocrm.ru/contacts/detail/721" target="_blank"')
-                ->assertMountedActionModalDontSeeHtml('/contacts/detail/722')
-                ->assertMountedActionModalSee(['Основной контакт', 'Второй контакт', 'Закрыть', $name, 'Анна Петрова',
-                    '+79990000001', 'anna@example.test', 'Контрольный тег', '921501'])
-                ->assertMountedActionModalDontSeeHtml($name)
-                ->assertMountedActionModalDontSee(['internal-expected-state', 'fixture-hash', 'unmerge_hash', 'dedup_key'])
-                ->unmountTableAction();
-        }
+        $action = $page->instance()->getTable()->getColumn('primary_id')->getAction();
+        $this->assertSame('compareContacts', $action->getName());
+        $page->mountTableAction($action->getName(), $op)->assertSuccessful()
+            ->assertMountedActionModalDontSee('Сравнение контактов')
+            ->assertMountedActionModalDontSeeHtml('fi-modal-header')
+            ->assertMountedActionModalSee('Открыть')
+            ->assertMountedActionModalSeeHtml('href="https://panel-1.amocrm.ru/contacts/detail/721" target="_blank"')
+            ->assertMountedActionModalDontSeeHtml('/contacts/detail/722')
+            ->assertMountedActionModalSee(['Основной контакт №721', 'Второй контакт №722', 'Закрыть', $name, 'Анна Петрова',
+                '+79990000001', 'anna@example.test', 'Контрольный тег', '921501'])
+            ->assertMountedActionModalDontSeeHtml($name)
+            ->assertMountedActionModalDontSee(['internal-expected-state', 'fixture-hash', 'unmerge_hash', 'dedup_key'])
+            ->unmountTableAction();
         $this->assertSame($stored, $op->fresh()->getRawOriginal());
         Queue::assertNothingPushed();
     }
