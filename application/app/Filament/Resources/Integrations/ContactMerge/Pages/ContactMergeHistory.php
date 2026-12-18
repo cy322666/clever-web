@@ -50,6 +50,9 @@ final class ContactMergeHistory extends ListRecords
     #[Locked]
     public int $settingId;
 
+    #[Locked]
+    public ?array $clearPreview = null;
+
     private ?Setting $setting = null;
 
     private ?bool $undoAllowed = null;
@@ -93,8 +96,62 @@ final class ContactMergeHistory extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [Action::make('settings')->label('Вернуться в настройки')->icon('heroicon-o-arrow-left')
-            ->url(fn (): string => ContactMergeResource::getUrl('edit', ['record' => $this->settingId]))];
+        return [
+            Action::make('clearHistory')->label('Очистить историю')->icon('heroicon-o-trash')->color('danger')->outlined()
+                ->hidden(fn (): bool => $this->showingArchive())
+                ->disabled(fn (): bool => ! $this->clearableHistory()->exists())
+                ->requiresConfirmation()->modalHeading('Очистить историю?')->modalSubmitActionLabel('Очистить')
+                ->mountUsing(function (): void {
+                    $cutoff = now()->toDateTimeString();
+                    $summary = $this->clearableHistory()->toBase()->select([])
+                        ->selectRaw('count(*) as total, max(id) as last_id')->first();
+                    $this->clearPreview = [
+                        'count' => (int) $summary->total, 'last_id' => (int) $summary->last_id,
+                        'scope' => $this->clearScope(), 'cutoff' => $cutoff,
+                    ];
+                })
+                ->modalDescription(fn (): string => sprintf(
+                    'В архив перейдут завершённые операции%s со всех страниц (%d). Операции в работе и на проверке останутся в истории. Контакты в amoCRM не изменятся.',
+                    $this->getTable()->isFiltered() ? ' по текущим фильтрам' : '', $this->clearPreview['count'] ?? 0,
+                ))
+                ->action(fn () => $this->clearHistory()),
+            Action::make('settings')->label('Вернуться в настройки')->icon('heroicon-o-arrow-left')
+                ->url(fn (): string => ContactMergeResource::getUrl('edit', ['record' => $this->settingId])),
+        ];
+    }
+
+    private function showingArchive(): bool
+    {
+        return (bool) ($this->getTableFilterState('archived')['isActive'] ?? false);
+    }
+
+    private function clearScope(): array
+    {
+        $setting = $this->setting();
+
+        return [$setting->id, $setting->account_id, $setting->account?->amo_account_id, $this->tableFilters];
+    }
+
+    private function clearableHistory(): Builder
+    {
+        return $this->getFilteredTableQuery()->whereNull('due_at')
+            ->whereIn('status', ['analyzed', 'merged', 'undone', 'skipped', 'failed']);
+    }
+
+    private function clearHistory(): void
+    {
+        abort_unless(! $this->showingArchive() && ($this->clearPreview['scope'] ?? null) === $this->clearScope(), 409);
+        // Do not archive new rows or jobs that finished while confirmation was open.
+        $count = $this->clearableHistory()->where('id', '<=', $this->clearPreview['last_id'])
+            ->where(fn (Builder $query) => $query->whereNull('updated_at')->orWhere('updated_at', '<=', $this->clearPreview['cutoff']))
+            ->toBase()->update(['archived_at' => now()]);
+        $this->clearPreview = null;
+        $this->deselectAllTableRecords();
+        $this->resetPage();
+        $this->flushCachedTableRecords();
+        $this->dispatch('contact-merge-history-cleared')->to(ContactMergeHistoryStats::class);
+        Notification::make()->success()->title('Записи перенесены в архив ('.$count.')')
+            ->body('Для просмотра включите фильтр «Только архив».')->send();
     }
 
     public function table(Table $table): Table
@@ -120,7 +177,7 @@ final class ContactMergeHistory extends ListRecords
             });
 
         return $table
-            ->query(fn (): Builder => Operation::historyFor($this->setting()))
+            ->query(fn (): Builder => Operation::historyFor($this->setting(), $this->showingArchive()))
             ->columns([
                 TextColumn::make('created_at')->label('Дата')->dateTime('d.m H:i')->dateTimeTooltip('d.m.Y H:i')->sortable(),
                 TextColumn::make('primary_id')->label('Основной ID')->color('primary')->tooltip('Сравнить контакты')->action($compare),
@@ -139,7 +196,7 @@ final class ContactMergeHistory extends ListRecords
                 TextColumn::make('detail')->label('Результат')->wrap(),
             ])
             ->defaultSort('id', 'desc')->recordUrl(null)->recordAction('compareContacts')
-            ->poll(fn (): ?string => ($this->mountedActions[0]['name'] ?? null) === 'compareContacts' ? null : '30s')
+            ->poll(fn (): ?string => in_array($this->mountedActions[0]['name'] ?? null, ['compareContacts', 'clearHistory'], true) ? null : '30s')
             ->paginated([20, 40, 100])->defaultPaginationPageOption(40)
             ->emptyStateHeading('Записей не найдено')->emptyStateIcon('heroicon-o-list-bullet')
             ->filters([
@@ -171,6 +228,7 @@ final class ContactMergeHistory extends ListRecords
                     'from' => filled($data['from'] ?? null) && is_string($data['from']) ? 'С '.$data['from'] : null,
                     'to' => filled($data['to'] ?? null) && is_string($data['to']) ? 'По '.$data['to'] : null,
                 ])),
+                Filter::make('archived')->label('Только архив')->toggle(),
             ])
             ->recordActions([
                 Action::make('undo')->label('Отменить')->icon('heroicon-o-arrow-uturn-left')->color('warning')

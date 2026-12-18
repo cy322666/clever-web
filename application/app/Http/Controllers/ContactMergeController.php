@@ -97,13 +97,14 @@ class ContactMergeController extends Controller
         if ($to = $input['to'] ?? null) {
             $query->whereDate('created_at', '<=', $to);
         }
+
         return response()->json($query->latest('id')->paginate(40));
     }
 
     public function statistics(Request $request): JsonResponse
     {
         $setting = $this->setting($request);
-        $counts = Operation::forSetting($setting)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+        $counts = Operation::historyRows($setting)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
         $stats = $this->discovery->stats($setting);
 
         return response()->json(['counts' => $counts, 'scan' => $stats['last_run'], 'indexed_contacts' => $stats['indexed_contacts']]);

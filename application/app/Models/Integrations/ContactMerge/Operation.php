@@ -30,9 +30,17 @@ class Operation extends Model
             ->where('amo_account_id', $setting->account?->amo_account_id);
     }
 
-    public static function historyFor(Setting $setting): Builder
+    /** Keep archived operations available to the merge engine, deduplication and rollback. */
+    public static function historyRows(Setting $setting, bool $archived = false): Builder
     {
-        return static::forSetting($setting)
+        $query = static::forSetting($setting);
+
+        return $archived ? $query->whereNotNull('archived_at') : $query->whereNull('archived_at');
+    }
+
+    public static function historyFor(Setting $setting, bool $archived = false): Builder
+    {
+        return static::historyRows($setting, $archived)
             ->select(['id', 'primary_id', 'secondary_id', 'status', 'source', 'reasons', 'detail', 'created_at', 'run_id'])
             ->selectRaw("case when status in ('merged', 'review') and unmerge_hash is not null and undo_submitted_at is null then 1 else 0 end as can_undo")
             ->withCasts(['can_undo' => 'boolean']);

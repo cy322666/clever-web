@@ -18,6 +18,8 @@ final class ContactMergeHistoryStats extends StatsOverviewWidget
 
     protected ?string $pollingInterval = '30s';
 
+    protected $listeners = ['contact-merge-history-cleared' => '$refresh'];
+
     protected function getStats(): array
     {
         $user = auth()->user();
@@ -30,7 +32,7 @@ final class ContactMergeHistoryStats extends StatsOverviewWidget
         $confirmed = 0;
         if ($setting->account?->amo_account_id && (int) $setting->account->user_id === (int) $user->getKey()) {
             $indexed = app(Discovery::class)->stats($setting)['indexed_contacts'];
-            $groups = Operation::forSetting($setting)->toBase()
+            $groups = Operation::historyRows($setting)->toBase()
                 ->selectRaw('status, count(*) as total, count(event_id) as confirmed')
                 ->groupBy('status')->get();
             $counts = $groups->pluck('total', 'status')->all();

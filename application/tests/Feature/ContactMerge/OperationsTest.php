@@ -43,6 +43,7 @@ class OperationsTest extends TestCase
             $t->unsignedBigInteger('amo_account_id');
         });
         (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
+        (require database_path('migrations/2026_12_18_080000_add_archived_at_to_contact_merge_operations.php'))->up();
         DB::table('users')->insert(['id' => 1]);
         DB::table('accounts')->insert(['id' => 2, 'amo_account_id' => 42]);
         $this->setting = Setting::create(['user_id' => 1, 'account_id' => 2, 'active' => true, 'enabled' => true]);

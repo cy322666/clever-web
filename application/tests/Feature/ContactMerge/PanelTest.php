@@ -82,6 +82,7 @@ class PanelTest extends TestCase
         });
         (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
         (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
+        (require database_path('migrations/2026_12_18_080000_add_archived_at_to_contact_merge_operations.php'))->up();
         $this->own = $this->tenant(1);
         $this->other = $this->tenant(2);
 
@@ -358,6 +359,79 @@ class PanelTest extends TestCase
             ->filterTable('status', null)->assertCountTableRecords(2)
             ->resetTableFilters()->assertCountTableRecords(4)->assertCanNotSeeTableRecords([$other]);
         Queue::assertNothingPushed();
+    }
+
+    public function test_clear_history_requires_confirmation_and_archives_only_finished_rows_of_the_current_installation(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $finished = [];
+        foreach (['merged', 'analyzed', 'failed', 'skipped', 'undone'] as $key => $status) {
+            $row = $this->operation($this->own, 300 + $key * 2);
+            $row->update(['status' => $status]);
+            $finished[] = $row;
+        }
+        $merged = $finished[0];
+        $merged->update(['before' => [300 => ['id' => 300, 'account_id' => 101]], 'dedup_key' => 'keep-me']);
+        $raw = $merged->fresh()->getRawOriginal();
+        $pending = [];
+        foreach (['queued', 'verifying', 'undo_queued', 'undo_verifying', 'review'] as $key => $status) {
+            $row = $this->operation($this->own, 400 + $key * 2);
+            $row->update(['status' => $status]);
+            $pending[] = $row;
+        }
+        $other = $this->operation($this->other, 300);
+        $stale = $this->operation($this->own, 300);
+        $stale->update(['amo_account_id' => 987]);
+        $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertActionEnabled('clearHistory')->mountAction('clearHistory')
+            ->assertMountedActionModalSee(['Очистить историю?', 'со всех страниц (5)', 'Контакты в amoCRM не изменятся.'])
+            ->unmountAction()->assertCountTableRecords(10);
+        $this->assertSame(0, Operation::whereNotNull('archived_at')->count());
+        $page->mountAction('clearHistory')->callMountedAction()->assertHasNoErrors()
+            ->assertDispatchedTo(ContactMergeHistoryStats::class, 'contact-merge-history-cleared')
+            ->assertCountTableRecords(5)->assertCanSeeTableRecords($pending)->assertCanNotSeeTableRecords($finished)
+            ->assertActionDisabled('clearHistory');
+        $this->assertSame(5, Operation::whereNotNull('archived_at')->count());
+        $this->assertNull($other->fresh()->archived_at);
+        $this->assertNull($stale->fresh()->archived_at);
+        $this->assertEquals($raw, array_replace($merged->fresh()->getRawOriginal(), ['archived_at' => null]));
+        $this->getJson(self::URL.'history')->assertOk()->assertJsonPath('total', 5);
+        $this->getJson(self::URL.'statistics')->assertOk()->assertJsonMissingPath('counts.merged')
+            ->assertJsonPath('counts.review', 1);
+        $page->filterTable('archived')->assertActionHidden('clearHistory')
+            ->assertCountTableRecords(5)->assertCanSeeTableRecords($finished)
+            ->callTableAction('undo', $merged)->assertHasNoErrors()->assertCountTableRecords(4)
+            ->resetTableFilters()->assertCanSeeTableRecords([$merged])->assertCountTableRecords(6);
+        $this->assertSame('undo_queued', $merged->fresh()->status);
+        $this->assertNull($merged->fresh()->archived_at);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_clear_history_applies_current_filters_beyond_the_first_page_and_leaves_new_rows_alone(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $pending = $this->operation($this->own, 500);
+        $pending->update(['status' => 'verifying', 'due_at' => now()]);
+        for ($i = 0; $i < 41; $i++) {
+            $this->operation($this->own, 500);
+        }
+        $failed = $this->operation($this->own, 500);
+        $failed->update(['status' => 'failed']);
+        $old = $this->operation($this->own, 500);
+        $old->update(['created_at' => today()->subDay()]);
+        $different = $this->operation($this->own, 600);
+        $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->filterTable('contact_id', ['value' => 501])->filterTable('status', 'merged')
+            ->filterTable('period', ['from' => today()->toDateString(), 'to' => today()->toDateString()])
+            ->mountAction('clearHistory')->assertMountedActionModalSee('по текущим фильтрам со всех страниц (41)');
+        $new = $this->operation($this->own, 500);
+        $this->travel(2)->seconds();
+        $pending->update(['status' => 'merged', 'due_at' => null]);
+        $page->callMountedAction()->assertHasNoErrors()->assertCountTableRecords(2)->assertCanSeeTableRecords([$new, $pending])
+            ->resetTableFilters()->assertCountTableRecords(5)->assertCanSeeTableRecords([$failed, $old, $different, $new, $pending]);
+        $this->assertSame(41, Operation::historyRows($this->own, true)->count());
     }
 
     public function test_history_shows_status_and_result_in_separate_columns(): void

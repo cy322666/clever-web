@@ -43,7 +43,8 @@ class Operations
     public function queueUndo(Setting $setting, array $ids): int
     {
         return Operation::forSetting($setting)->whereIn('id', $ids)->whereIn('status', ['merged', 'review'])
-            ->whereNull('undo_submitted_at')->whereNotNull('unmerge_hash')->update(['status' => 'undo_queued', 'due_at' => now(), 'detail' => null]);
+            ->whereNull('undo_submitted_at')->whereNotNull('unmerge_hash')
+            ->update(['status' => 'undo_queued', 'due_at' => now(), 'detail' => null, 'archived_at' => null]);
     }
 
     /** Called under a per-operation worker lock. Persistent claims survive an asynchronous POST and worker restarts. */
