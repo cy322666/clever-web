@@ -43,6 +43,14 @@ final class ContactMergeHistory extends ListRecords
         'review' => 'Требует проверки',
     ];
 
+    private const FILTER_STATUSES = [
+        'analyzed' => self::STATUS_LABELS['analyzed'],
+        'in_progress' => 'В работе',
+        'merged' => self::STATUS_LABELS['merged'],
+        'undone' => self::STATUS_LABELS['undone'],
+        'attention' => 'Требуют внимания',
+    ];
+
     protected static string $resource = ContactMergeResource::class;
 
     protected static ?string $title = 'История склейки контактов';
@@ -212,7 +220,24 @@ final class ContactMergeHistory extends ListRecords
                     })
                     ->indicateUsing(fn (array $data): ?string => filled($data['value'] ?? null) && is_scalar($data['value'])
                         ? 'ID контакта '.$data['value'] : null),
-                SelectFilter::make('status')->label('Статус')->placeholder('Все статусы')->options(self::STATUS_LABELS),
+                SelectFilter::make('status')->label('Статус')->placeholder('Все статусы')->options(self::FILTER_STATUSES)
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+
+                        return match ($value) {
+                            null, '' => $query,
+                            'in_progress' => $query->whereIn('status', ['queued', 'verifying', 'undo_queued', 'undo_verifying']),
+                            'attention' => $query->whereIn('status', ['failed', 'review']),
+                            // Earlier links can contain an individual operation status.
+                            default => $query->whereIn('status', is_string($value) && isset(self::STATUS_LABELS[$value]) ? [$value] : []),
+                        };
+                    })
+                    ->indicateUsing(function (array $data): ?string {
+                        $value = $data['value'] ?? null;
+                        $label = is_string($value) ? (self::FILTER_STATUSES[$value] ?? self::STATUS_LABELS[$value] ?? null) : null;
+
+                        return $label === null ? null : 'Статус «'.$label.'»';
+                    }),
                 Filter::make('period')->label('Период')->schema([
                     DatePicker::make('from')->label('С даты'),
                     DatePicker::make('to')->label('По дату')->afterOrEqual('from'),
