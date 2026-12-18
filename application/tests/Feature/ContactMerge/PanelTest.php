@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\amoCRM\Client;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
 use App\Services\ContactMerge\Discovery;
+use App\Services\ContactMerge\HistoryContacts;
 use Filament\Facades\Filament;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Database\Schema\Blueprint;
@@ -376,6 +377,9 @@ class PanelTest extends TestCase
             $page->mountTableAction($action->getName(), $op)->assertSuccessful()
                 ->assertMountedActionModalDontSee('Сравнение контактов')
                 ->assertMountedActionModalDontSeeHtml('fi-modal-header')
+                ->assertMountedActionModalSee('Открыть')
+                ->assertMountedActionModalSeeHtml('href="https://panel-1.amocrm.ru/contacts/detail/721" target="_blank"')
+                ->assertMountedActionModalDontSeeHtml('/contacts/detail/722')
                 ->assertMountedActionModalSee(['Основной контакт', 'Второй контакт', 'Закрыть', $name, 'Анна Петрова',
                     '+79990000001', 'anna@example.test', 'Контрольный тег', '921501'])
                 ->assertMountedActionModalDontSeeHtml($name)
@@ -455,7 +459,7 @@ class PanelTest extends TestCase
             ->assertDontSee(['Indexed primary', 'Indexed secondary'], true, false)
             ->mountTableAction('compareContacts', $op)
             ->assertMountedActionModalSee(['Indexed primary', 'Indexed secondary'])
-            ->assertMountedActionModalDontSee('Из базы виджета');
+            ->assertMountedActionModalDontSee(['Из базы виджета', 'Открыть']);
         $this->assertSame('skipped', $op->fresh()->status);
     }
 
@@ -477,7 +481,63 @@ class PanelTest extends TestCase
         Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
             ->mountTableAction('compareContacts', $pair)
             ->assertMountedActionModalSee(['Снимок 801', 'Снимок 802', 'Снимок из другой склейки'])
+            ->assertMountedActionModalSeeHtml('href="https://panel-1.amocrm.ru/contacts/detail/800"')
             ->assertMountedActionModalDontSee('Чужие данные');
+    }
+
+    public function test_comparison_links_to_the_common_surviving_contact_only_while_the_merges_are_confirmed(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $this->app->make(AmoContactMergeService::class)->shouldNotReceive('contact');
+        $pair = $this->operation($this->own, 811);
+        $pair->update(['status' => 'skipped', 'unmerge_hash' => null, 'before' => [
+            811 => ['id' => 811, 'account_id' => 101], 812 => ['id' => 812, 'account_id' => 101],
+        ]]);
+        $this->operation($this->own, 810);
+        $right = $this->operation($this->own, 810);
+        $right->update(['secondary_id' => 812]);
+        $this->operation($this->other, 809);
+        $this->operation($this->own, 809)->update(['amo_account_id' => 987]);
+        $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id]);
+        $page->mountTableAction('compareContacts', $pair)
+            ->assertMountedActionModalSeeHtml('href="https://panel-1.amocrm.ru/contacts/detail/810"')
+            ->unmountTableAction();
+
+        $next = $this->operation($this->own, 809);
+        $page->mountTableAction('compareContacts', $pair)
+            ->assertMountedActionModalSeeHtml('href="https://panel-1.amocrm.ru/contacts/detail/809"')
+            ->unmountTableAction();
+        $next->update(['status' => 'undone']);
+        $page->mountTableAction('compareContacts', $pair)
+            ->assertMountedActionModalSeeHtml('href="https://panel-1.amocrm.ru/contacts/detail/810"')
+            ->unmountTableAction();
+        $right->update(['status' => 'undone']);
+        $page->mountTableAction('compareContacts', $pair)
+            ->assertMountedActionModalDontSee('Открыть')
+            ->assertMountedActionModalDontSeeHtml('/contacts/detail/');
+        Queue::assertNothingPushed();
+    }
+
+    public function test_result_link_requires_a_confirmed_unambiguous_merge_and_a_valid_account_host(): void
+    {
+        $history = app(HistoryContacts::class);
+        $pair = $this->operation($this->own, 821);
+        $pair->update(['status' => 'review']);
+        $this->assertNull($history->resultUrl($this->own, $pair));
+        $pair->update(['event_id' => '92']);
+        $this->assertSame('https://panel-1.amocrm.ru/contacts/detail/821', $history->resultUrl($this->own, $pair));
+        $pair->update(['undo_submitted_at' => now()]);
+        $this->assertNull($history->resultUrl($this->own, $pair));
+        $pair->update(['status' => 'merged', 'undo_submitted_at' => null]);
+        $conflict = $this->operation($this->own, 820);
+        $conflict->update(['secondary_id' => 822]);
+        $this->assertNull($history->resultUrl($this->own, $pair));
+        $conflict->update(['primary_id' => 822, 'secondary_id' => 821]);
+        $this->assertNull($history->resultUrl($this->own, $pair));
+        $conflict->update(['status' => 'undone']);
+        $this->own->account->subdomain = 'invalid.example/path';
+        $this->assertNull($history->resultUrl($this->own, $pair));
     }
 
     public function test_native_history_metrics_only_count_the_current_installation_and_keep_restored_merges(): void

@@ -89,6 +89,15 @@ final class ContactMergeHistory extends ListRecords
             ->label('Сравнить контакты')->modalHeading('')
             ->modalAutofocus(false)->modalCloseButton(false)
             ->modalWidth(Width::FiveExtraLarge)->modalSubmitAction(false)->modalCancelActionLabel('Закрыть')
+            ->extraModalFooterActions(function (?Operation $record): array {
+                $url = $record ? app(HistoryContacts::class)->resultUrl($this->setting(), $record) : null;
+
+                return $url ? [
+                    Action::make('openResultContact')->label('Открыть')
+                        ->icon('heroicon-o-arrow-top-right-on-square')->url($url)->openUrlInNewTab()
+                        ->extraAttributes(['rel' => 'noopener noreferrer']),
+                ] : [];
+            })
             ->modalContent(function (?Operation $record): Schema {
                 abort_unless($record, 404);
                 $pair = app(HistoryContacts::class)->pair($this->setting(), $record->id);

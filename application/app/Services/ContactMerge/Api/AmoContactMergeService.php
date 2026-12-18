@@ -22,14 +22,20 @@ class AmoContactMergeService
 
     public function __construct(private Account $account, private AmoCrmHttpTransport $transport)
     {
+        $this->baseUrl = self::baseUrlFor($account)
+            ?? throw new InvalidArgumentException('Для этого подключения требуется поддомен amoCRM.ru.');
+        $this->oauth = app()->makeWith(Client::class, ['account' => $account]);
+    }
+
+    public static function baseUrlFor(Account $account): ?string
+    {
         $subdomain = strtolower(trim((string) $account->subdomain));
         if (! preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/D', $subdomain)
             || ! in_array($account->zone ?: 'ru', ['ru', 'amocrm.ru'], true)) {
-            throw new InvalidArgumentException('Для этого подключения требуется поддомен amoCRM.ru.');
+            return null;
         }
 
-        $this->baseUrl = 'https://'.$subdomain.'.amocrm.ru';
-        $this->oauth = app()->makeWith(Client::class, ['account' => $account]);
+        return 'https://'.$subdomain.'.amocrm.ru';
     }
 
     public function contact(int $id): ?array

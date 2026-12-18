@@ -6,6 +6,7 @@ use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 
 final class HistoryContacts
@@ -52,6 +53,42 @@ final class HistoryContacts
         }
 
         return $contacts;
+    }
+
+    /** Both contacts can end up in a third card through separate merges, even for a skipped pair. */
+    public function resultUrl(Setting $setting, Operation $pair): ?string
+    {
+        $baseUrl = $setting->account ? AmoContactMergeService::baseUrlFor($setting->account) : null;
+        $ids = [(int) $pair->primary_id, (int) $pair->secondary_id];
+        if (! $baseUrl || $ids[0] === $ids[1]) {
+            return null;
+        }
+
+        $seen = [];
+        while (min($ids) > 0) {
+            $key = implode(':', $ids);
+            if (isset($seen[$key])) {
+                return null;
+            }
+            $seen[$key] = true;
+
+            $merges = Operation::forSetting($setting)->whereIn('secondary_id', $ids)
+                ->whereNull('undo_submitted_at')->whereNull('restored')
+                ->where(fn (Builder $query) => $query->whereIn('status', ['merged', 'undo_queued'])
+                    ->orWhere(fn (Builder $review) => $review->where('status', 'review')->whereNotNull('event_id')))
+                ->distinct()->get(['secondary_id', 'primary_id']);
+            if ($merges->isEmpty()) {
+                return count($ids) === 1 ? $baseUrl.'/contacts/detail/'.$ids[0] : null;
+            }
+
+            $parents = $merges->pluck('primary_id', 'secondary_id');
+            if ($parents->count() !== $merges->count()) {
+                return null;
+            }
+            $ids = array_unique(array_map(fn (int $id): int => (int) ($parents[$id] ?? $id), $ids));
+        }
+
+        return null;
     }
 
     /** Reindexing removes a merged secondary card even from earlier analysis and skipped pairs. */
