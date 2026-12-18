@@ -21,6 +21,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -29,6 +30,19 @@ use Livewire\Attributes\Locked;
 
 final class ContactMergeHistory extends ListRecords
 {
+    private const STATUS_LABELS = [
+        'analyzed' => 'Найдены дубли',
+        'queued' => 'В очереди',
+        'verifying' => 'Проверяем склейку',
+        'merged' => 'Объединено',
+        'undo_queued' => 'Ожидает отмены',
+        'undo_verifying' => 'Проверяем отмену',
+        'undone' => 'Отменено',
+        'skipped' => 'Пропущено',
+        'failed' => 'Ошибка',
+        'review' => 'Требует проверки',
+    ];
+
     protected static string $resource = ContactMergeResource::class;
 
     protected static ?string $title = 'История склейки контактов';
@@ -117,12 +131,8 @@ final class ContactMergeHistory extends ListRecords
                 TextColumn::make('reasons')->label('Причина')->placeholder('Нет данных')->wrap()
                     ->formatStateUsing(fn (string $state): string => $this->fieldLabel($state)),
                 TextColumn::make('status')->label('Статус')->badge()
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'analyzed' => 'Найдены дубли', 'queued' => 'В очереди', 'verifying' => 'Проверяем склейку',
-                        'merged' => 'Объединено', 'undo_queued' => 'Ожидает отмены', 'undo_verifying' => 'Проверяем отмену',
-                        'undone' => 'Отменено', 'skipped' => 'Пропущено', 'failed' => 'Ошибка', 'review' => 'Требует проверки',
-                        default => $state,
-                    })->color(fn (string $state): string => match ($state) {
+                    ->formatStateUsing(fn (string $state): string => self::STATUS_LABELS[$state] ?? $state)
+                    ->color(fn (string $state): string => match ($state) {
                         'failed' => 'danger', 'review' => 'warning', 'merged' => 'success',
                         'queued', 'verifying', 'undo_queued', 'undo_verifying' => 'info', default => 'gray',
                     }),
@@ -146,6 +156,7 @@ final class ContactMergeHistory extends ListRecords
                     })
                     ->indicateUsing(fn (array $data): ?string => filled($data['value'] ?? null) && is_scalar($data['value'])
                         ? 'ID контакта '.$data['value'] : null),
+                SelectFilter::make('status')->label('Статус')->placeholder('Все статусы')->options(self::STATUS_LABELS),
                 Filter::make('period')->label('Период')->schema([
                     DatePicker::make('from')->label('С даты'),
                     DatePicker::make('to')->label('По дату')->afterOrEqual('from'),

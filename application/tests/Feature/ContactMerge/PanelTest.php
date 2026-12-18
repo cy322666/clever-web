@@ -334,6 +334,32 @@ class PanelTest extends TestCase
             ->assertTableBulkActionHidden('undoSelected');
     }
 
+    public function test_history_filters_by_status_alongside_contact_id_and_period(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $merged = $this->operation($this->own, 120);
+        $failed = $this->operation($this->own, 121);
+        $failed->update(['status' => 'failed', 'unmerge_hash' => null]);
+        $this->operation($this->own, 121)->update(['created_at' => today()->subDay()]);
+        $this->operation($this->own, 500);
+        $other = $this->operation($this->other, 120);
+        $today = today()->toDateString();
+
+        Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertTableFilterVisible('status')
+            ->filterTable('contact_id', ['value' => 121])
+            ->filterTable('period', ['from' => $today, 'to' => $today])
+            ->filterTable('status', 'merged')
+            ->assertCountTableRecords(1)->assertCanSeeTableRecords([$merged])
+            ->filterTable('status', 'failed')
+            ->assertCountTableRecords(1)->assertCanSeeTableRecords([$failed])
+            ->filterTable('status', 'review')->assertCountTableRecords(0)
+            ->filterTable('status', null)->assertCountTableRecords(2)
+            ->resetTableFilters()->assertCountTableRecords(4)->assertCanNotSeeTableRecords([$other]);
+        Queue::assertNothingPushed();
+    }
+
     public function test_history_shows_status_and_result_in_separate_columns(): void
     {
         $this->actingAs(User::findOrFail(1));
