@@ -240,6 +240,19 @@ class Discovery
         return json_decode(Crypt::decryptString($row->snapshot), true, flags: JSON_THROW_ON_ERROR);
     }
 
+    /** Only read the requested contacts from the current installation and rules. */
+    public function indexedContacts(Setting $setting, array $ids): array
+    {
+        $rows = $this->scoped(self::CARDS, $setting->id, $this->scope($setting))
+            ->whereIn('contact_id', $ids)->get(['contact_id', 'snapshot']);
+        $cards = [];
+        foreach ($rows as $row) {
+            $cards[$row->contact_id] = $this->readCard($row);
+        }
+
+        return $cards;
+    }
+
     private function offer(Setting $setting, array $card, object $candidate, string $mode, string $source, ?int $runId): void
     {
         $other = $this->readCard($candidate);

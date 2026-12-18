@@ -15,6 +15,7 @@ use App\Models\Integrations\ContactMerge\Setting;
 use App\Models\User;
 use App\Services\amoCRM\Client;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
+use App\Services\ContactMerge\Discovery;
 use Filament\Facades\Filament;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Database\Schema\Blueprint;
@@ -327,6 +328,132 @@ class PanelTest extends TestCase
         Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
             ->assertCanSeeTableRecords([$yesterday])->assertTableActionHidden('undo', $yesterday)
             ->assertTableBulkActionHidden('undoSelected');
+    }
+
+    public function test_both_history_contact_ids_open_the_same_read_only_comparison(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $op = $this->operation($this->own, 721);
+        $name = '<b>Анна</b>';
+        $op->update(['before' => [
+            721 => ['id' => 721, 'account_id' => 101, 'name' => $name, 'custom_fields_values' => [
+                ['field_id' => 10, 'field_code' => 'PHONE', 'field_name' => 'Телефон', 'field_type' => 'multitext',
+                    'values' => [['value' => '+79990000001']]],
+            ], '_embedded' => ['tags' => [['id' => 5, 'name' => 'Контрольный тег']], 'leads' => [['id' => 921501]]]],
+            722 => ['id' => 722, 'account_id' => 101, 'name' => 'Анна Петрова', 'custom_fields_values' => [
+                ['field_id' => 11, 'field_code' => 'EMAIL', 'field_name' => 'Email', 'field_type' => 'multitext',
+                    'values' => [['value' => 'anna@example.test']]],
+            ]],
+            'expected' => ['name' => 'internal-expected-state'],
+        ]]);
+        $stored = $op->fresh()->getRawOriginal();
+        $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertDontSee(['Анна Петрова', '+79990000001', 'anna@example.test', 'internal-expected-state'], true, false);
+        foreach (['primary_id', 'secondary_id'] as $column) {
+            $action = $page->instance()->getTable()->getColumn($column)->getAction();
+            $this->assertSame('compareContacts', $action->getName());
+            $page->mountTableAction($action->getName(), $op)->assertSuccessful()
+                ->assertMountedActionModalSee(['Сравнение контактов', 'Основной контакт', 'Второй контакт', $name, 'Анна Петрова',
+                    '+79990000001', 'anna@example.test', 'Контрольный тег', '921501'])
+                ->assertMountedActionModalDontSeeHtml($name)
+                ->assertMountedActionModalDontSee(['internal-expected-state', 'fixture-hash', 'unmerge_hash', 'dedup_key'])
+                ->unmountTableAction();
+        }
+        $this->assertSame($stored, $op->fresh()->getRawOriginal());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_history_comparison_refuses_foreign_operations_and_mismatched_snapshot_owners(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $other = $this->operation($this->other, 731);
+        $other->update(['before' => [731 => ['id' => 731, 'account_id' => 102, 'name' => 'foreign-operation-contact']]]);
+        $own = $this->operation($this->own, 741);
+        $own->update(['before' => [
+            741 => ['id' => 741, 'account_id' => 102, 'name' => 'foreign-snapshot-contact'],
+            742 => ['id' => 742, 'account_id' => 101, 'name' => 'Наш контакт'],
+        ]]);
+        Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->call('mountTableAction', 'compareContacts', (string) $other->id)->assertSet('mountedActions', [])
+            ->assertDontSee('foreign-operation-contact', true, false)
+            ->mountTableAction('compareContacts', $own)->assertMountedActionModalSee('Сравнение контактов')
+            ->assertMountedActionModalDontSee('foreign-snapshot-contact');
+        $this->assertSame('merged', $other->fresh()->status);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_history_comparison_reads_missing_cards_on_open_and_displays_unavailable_contact(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $op = $this->operation($this->own, 761);
+        $op->update(['status' => 'analyzed', 'unmerge_hash' => null]);
+        $api = Mockery::mock(AmoContactMergeService::class);
+        $api->allows('fields')->andReturn([]);
+        $api->allows('tags')->andReturn([]);
+        $this->app->bind(AmoContactMergeService::class, function ($app, array $parameters) use ($api) {
+            $this->assertSame((int) $this->own->account_id, (int) $parameters['account']->id);
+
+            return $api;
+        });
+        $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])->assertSuccessful();
+        $api->shouldNotHaveReceived('contact');
+        $api->shouldReceive('contact')->with(761)->once()->andReturn(['id' => 761, 'account_id' => 101, 'name' => 'Текущий контакт']);
+        $api->shouldReceive('contact')->with(762)->once()->andReturn(null);
+        $page->mountTableAction('compareContacts', $op)->assertMountedActionModalSee(['Текущий контакт', 'Данные недоступны']);
+        $api->shouldHaveReceived('contact')->with(761)->once();
+        $page->unmountTableAction();
+        $api->shouldHaveReceived('contact')->with(761)->once();
+        $this->own->update(['enabled' => false]);
+        $page->mountTableAction('compareContacts', $op)->assertMountedActionModalSee('Данные недоступны')
+            ->assertMountedActionModalDontSee('Текущий контакт');
+        $this->assertSame('analyzed', $op->fresh()->status);
+        $this->assertNull($op->fresh()->before);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_skipped_history_comparison_uses_indexed_cards_without_reading_live_contacts(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $op = $this->operation($this->own, 781);
+        $op->update(['status' => 'skipped', 'unmerge_hash' => null]);
+        $api = $this->app->make(AmoContactMergeService::class);
+        $api->shouldNotReceive('contact');
+        $api->shouldReceive('contacts')->with(1, 100)->once()->andReturn(['next_page' => null, 'contacts' => [
+            ['id' => 781, 'account_id' => 101, 'name' => 'Indexed primary'],
+            ['id' => 782, 'account_id' => 101, 'name' => 'Indexed secondary'],
+        ]]);
+        $discovery = app(Discovery::class);
+        $discovery->scanBatch($discovery->reindex($this->own));
+        $this->assertDatabaseCount('contact_merge_index', 2);
+        Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertDontSee(['Indexed primary', 'Indexed secondary'], true, false)
+            ->mountTableAction('compareContacts', $op)->assertMountedActionModalSee(['Indexed primary', 'Indexed secondary']);
+        $this->assertSame('skipped', $op->fresh()->status);
+    }
+
+    public function test_removed_secondary_in_skipped_pair_uses_only_this_installations_saved_merge(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $pair = $this->operation($this->own, 801);
+        $pair->update(['status' => 'skipped', 'unmerge_hash' => null]);
+        foreach ([801, 802] as $id) {
+            $this->operation($this->own, $id - 1)->update(['before' => [
+                $id => ['id' => $id, 'account_id' => 101, 'name' => 'Снимок '.$id],
+            ]]);
+            $this->operation($this->other, $id - 1)->update(['before' => [
+                $id => ['id' => $id, 'account_id' => 102, 'name' => 'Чужие данные'],
+            ]]);
+        }
+        $this->app->make(AmoContactMergeService::class)->shouldNotReceive('contact');
+        Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->mountTableAction('compareContacts', $pair)
+            ->assertMountedActionModalSee(['Снимок 801', 'Снимок 802', 'Снимок из другой склейки'])
+            ->assertMountedActionModalDontSee('Чужие данные');
     }
 
     public function test_native_history_metrics_only_count_the_current_installation_and_keep_restored_merges(): void

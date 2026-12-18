@@ -2,11 +2,13 @@
 
 namespace App\Filament\Resources\Integrations\ContactMerge\Pages;
 
+use App\Filament\Resources\Integrations\ContactMerge\Schemas\ContactComparison;
 use App\Filament\Resources\Integrations\ContactMerge\Widgets\ContactMergeHistoryStats;
 use App\Filament\Resources\Integrations\ContactMergeResource;
 use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Access;
+use App\Services\ContactMerge\HistoryContacts;
 use App\Services\ContactMerge\Operations;
 use App\Services\ContactMerge\SettingsEditor;
 use Filament\Actions\Action;
@@ -15,6 +17,8 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
@@ -26,16 +30,19 @@ use Livewire\Attributes\Locked;
 final class ContactMergeHistory extends ListRecords
 {
     protected static string $resource = ContactMergeResource::class;
+
     protected static ?string $title = 'История склейки контактов';
 
     #[Locked]
     public int $settingId;
 
     private ?Setting $setting = null;
+
     private ?bool $undoAllowed = null;
+
     private ?array $customFields = null;
 
-    public function mount(int | string | null $record = null): void
+    public function mount(int|string|null $record = null): void
     {
         abort_unless(filter_var($record, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]), 404);
         $this->settingId = (int) $record;
@@ -78,12 +85,23 @@ final class ContactMergeHistory extends ListRecords
 
     public function table(Table $table): Table
     {
+        $compare = Action::make('compareContacts')
+            ->label('Сравнить контакты')->modalHeading('Сравнение контактов')
+            ->modalAutofocus(false)->stickyModalHeader()
+            ->modalWidth(Width::FiveExtraLarge)->modalSubmitAction(false)->modalCancelActionLabel('Закрыть')
+            ->modalContent(function (?Operation $record): Schema {
+                abort_unless($record, 404);
+                $pair = app(HistoryContacts::class)->pair($this->setting(), $record->id);
+
+                return Schema::make($this)->key('compareContacts')->components(ContactComparison::schema($pair, $record->reasons));
+            });
+
         return $table
             ->query(fn (): Builder => Operation::historyFor($this->setting()))
             ->columns([
                 TextColumn::make('created_at')->label('Дата')->dateTime('d.m.Y H:i')->sortable(),
-                TextColumn::make('primary_id')->label('Основной ID'),
-                TextColumn::make('secondary_id')->label('Второй ID'),
+                TextColumn::make('primary_id')->label('Основной ID')->color('primary')->tooltip('Сравнить контакты')->action($compare),
+                TextColumn::make('secondary_id')->label('Второй ID')->color('primary')->tooltip('Сравнить контакты')->action($compare),
                 TextColumn::make('source')->label('Источник')->formatStateUsing(fn (string $state): string => match ($state) {
                     'base', 'scan' => 'Обработка базы', 'webhook' => 'Вебхук', default => $state,
                 }),
@@ -100,7 +118,8 @@ final class ContactMergeHistory extends ListRecords
                         'queued', 'verifying', 'undo_queued', 'undo_verifying' => 'info', default => 'gray',
                     })->description(fn (Operation $record): ?string => $record->detail)->wrap(),
             ])
-            ->defaultSort('id', 'desc')->recordUrl(null)->poll('30s')
+            ->defaultSort('id', 'desc')->recordUrl(null)->recordAction('compareContacts')
+            ->poll(fn (): ?string => ($this->mountedActions[0]['name'] ?? null) === 'compareContacts' ? null : '30s')
             ->paginated([20, 40, 100])->defaultPaginationPageOption(40)
             ->emptyStateHeading('Записей не найдено')->emptyStateIcon('heroicon-o-list-bullet')
             ->filters([
