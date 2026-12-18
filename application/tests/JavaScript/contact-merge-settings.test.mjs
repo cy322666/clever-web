@@ -10,17 +10,17 @@ const {scanStatus, hookStatus, quotaStatus} = runInNewContext(
 );
 
 test('the trial counter shows the remaining allowance and the paid plan has no cap', () => {
-    assert.equal(quotaStatus({limit: 100, remaining: 1}), 'Осталось 1 из 100 за тестовый период');
-    assert.match(quotaStatus({limit: 100, remaining: 0}), /100.*Анализ доступен/);
+    assert.equal(quotaStatus({limit: 100, remaining: 1}), 'Осталось 1 из 100');
+    assert.equal(quotaStatus({limit: 100, remaining: 0}), 'Исчерпан (100 из 100)');
     assert.equal(quotaStatus(null), 'Без ограничений');
 });
 
 test('last run shows the scan mode, progress and number of processed contacts', () => {
-    assert.equal(scanStatus(null), 'Обработка базы ещё не запускалась.');
+    assert.equal(scanStatus(null), 'Запусков пока нет');
     assert.equal(scanStatus({mode: 'analyze', status: 'indexing', processed: 0}),
-        'Анализ · Индексирование · Обработано контактов: 0');
-    assert.equal(scanStatus({mode: 'merge', status: 'completed', processed: 6}),
-        'Объединение · Завершено · Обработано контактов: 6');
+        'Анализ · Индексирование\nОбработано контактов: 0');
+    assert.equal(scanStatus({mode: 'merge', status: 'completed', processed: 6, created_at: '2026-12-18 07:12:19'}),
+        'Объединение · Завершено\nОбработано контактов: 6');
 });
 
 test('webhook state only shows a confirmed date for an enabled, accessible automatic configuration', () => {

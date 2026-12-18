@@ -121,8 +121,9 @@ class PanelTest extends TestCase
             ->assertSuccessful()->assertSee('clever-contact-merge-panel', false)->assertSee('contact-merge/panel-api', false)
             ->assertSee(ContactMergeResource::getUrl('history', ['record' => $this->own]), false)
             ->assertDontSee('data-cm-tabs', false)->assertDontSee('data-tab=', false)
-            ->assertSee('href="#contact-merge-scan"', false)
-            ->assertSeeInOrder(['Сохранить правила', 'Обработка базы', 'Последний запуск', 'Запустить анализ', 'Объединить дубли в базе']);
+            ->assertSeeInOrder(['Сохранить правила', '<aside class="cm-sidebar">', 'href="#contact-merge-scan"',
+                'Оплатить виджет', 'id="contact-merge-scan"', 'Обработка базы', 'data-cm-refresh', 'Лимит склеек',
+                'Последний запуск', 'Запустить анализ', 'Объединить дубли в базе', '</aside>'], false);
         Livewire::test(ManageContactMerge::class, ['record' => $this->other->id])->assertNotFound();
     }
 

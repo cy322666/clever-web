@@ -16,17 +16,15 @@ function hookStatus(config, trial) {
 function quotaStatus(trial) {
     if (!trial) { return 'Без ограничений'; }
     return trial.remaining === 0
-        ? `Все ${trial.limit} склеек за тестовый период использованы. Анализ доступен.`
-        : `Осталось ${trial.remaining} из ${trial.limit} за тестовый период`;
+        ? `Исчерпан (${trial.limit} из ${trial.limit})`
+        : `Осталось ${trial.remaining} из ${trial.limit}`;
 }
 
 function scanStatus(scan) {
-    if (!scan) { return 'Обработка базы ещё не запускалась.'; }
+    if (!scan) { return 'Запусков пока нет'; }
     const title = {merge: 'Объединение', analyze: 'Анализ', index: 'Обновление индекса'}[scan.mode] || scan.mode;
-    const detail = [title, scanStatuses[scan.status] || scan.status];
-    if (scan.processed != null) { detail.push('Обработано контактов: ' + scan.processed); }
-    if (scan.created_at) { detail.push(displayDate(scan.created_at)); }
-    return detail.filter(Boolean).join(' · ');
+    const status = [title, scanStatuses[scan.status] || scan.status].filter(Boolean).join(' · ');
+    return scan.processed == null ? status : status + '\nОбработано контактов: ' + scan.processed;
 }
 
 function mountPanel(root, request) {
@@ -36,6 +34,7 @@ function mountPanel(root, request) {
     const scan = root.querySelector('#contact-merge-scan');
     const scanActions = scan.querySelector('[data-cm-scan-actions]');
     const scanDetails = scan.querySelector('[data-cm-scan-status]');
+    const scanDate = scan.querySelector('[data-cm-scan-date]');
     const scanMessage = scan.querySelector('[data-cm-scan-message]');
     const refresh = scan.querySelector('[data-cm-refresh]');
     let settings;
@@ -99,12 +98,16 @@ function mountPanel(root, request) {
             const stats = await request('statistics');
             if (!disposed && sequence === scanRequest) {
                 scanDetails.textContent = scanStatus(stats.scan);
+                const date = stats.scan?.created_at;
+                scanDate.textContent = date ? new Date(date).toLocaleString('ru-RU', {dateStyle: 'short', timeStyle: 'short'}) : '';
+                scanDate.title = displayDate(date);
                 trial = stats.trial ?? null;
                 showQuota();
             }
         } catch (error) {
             if (!disposed && sequence === scanRequest) {
                 scanDetails.textContent = error.message || 'Не удалось обновить статус обработки.';
+                scanDate.textContent = scanDate.title = '';
             }
         } finally {
             if (sequence === scanRequest) { refresh.disabled = false; }

@@ -33,47 +33,8 @@
                         </div>
                     @endif
                 </form>
-
-                <x-filament::section id="contact-merge-scan" heading="Обработка базы" wire:ignore>
-                    <x-slot name="afterHeader">
-                        <x-filament::button color="gray" size="sm" icon="heroicon-o-arrow-path" data-cm-refresh>
-                            Обновить
-                        </x-filament::button>
-                    </x-slot>
-                    <div class="cm-scan-body">
-                        <dl class="cm-access">
-                            <div hidden data-cm-allowance>
-                                <dt>Лимит склеек</dt>
-                                <dd data-cm-quota aria-live="polite"></dd>
-                            </div>
-                            <div>
-                                <dt>Последний запуск</dt>
-                                <dd data-cm-scan-status aria-live="polite">Загрузка…</dd>
-                            </div>
-                        </dl>
-                        <p class="cm-help">Анализ запишет найденные пары в историю. Объединение изменит карточки в amoCRM по сохранённым правилам.</p>
-                        <fieldset class="cm-scan-actions" data-cm-scan-actions disabled>
-                            <x-filament::button data-cm-start="analyze">Запустить анализ</x-filament::button>
-                            <x-filament::button color="gray" data-cm-merge disabled x-on:click="$dispatch('open-modal', {id: 'contact-merge-confirm'})">
-                                Объединить дубли в базе
-                            </x-filament::button>
-                        </fieldset>
-                        <p class="cm-message" role="status" data-cm-scan-message></p>
-                    </div>
-                    <x-filament::modal id="contact-merge-confirm" heading="Объединить дубли в базе?" width="md"
-                        description="Виджет объединит контакты в amoCRM по сохранённым правилам в пределах доступного лимита.">
-                        <x-slot name="footerActions">
-                            <x-filament::button color="gray" x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
-                                Отмена
-                            </x-filament::button>
-                            <x-filament::button data-cm-start="merge" data-cm-merge disabled x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
-                                Подтвердить
-                            </x-filament::button>
-                        </x-slot>
-                    </x-filament::modal>
-                </x-filament::section>
             </div>
-            <aside>
+            <aside class="cm-sidebar">
                 <x-filament::section compact>
                     <div class="cm-sidebar-actions">
                         <x-filament::button color="gray" icon="heroicon-o-book-open"
@@ -92,6 +53,45 @@
                             Оплатить виджет
                         </x-filament::button>
                     </div>
+                </x-filament::section>
+
+                <x-filament::section compact id="contact-merge-scan" heading="Обработка базы" wire:ignore>
+                    <x-slot name="afterHeader">
+                        <x-filament::icon-button color="gray" icon="heroicon-o-arrow-path" data-cm-refresh
+                            label="Обновить статус" tooltip="Обновить статус" />
+                    </x-slot>
+                    <div class="cm-scan-body">
+                        <dl class="cm-access">
+                            <div hidden data-cm-allowance>
+                                <dt>Лимит склеек</dt>
+                                <dd data-cm-quota aria-live="polite"></dd>
+                            </div>
+                            <div>
+                                <dt>Последний запуск</dt>
+                                <dd data-cm-scan-date></dd>
+                                <dd data-cm-scan-status aria-live="polite">Загрузка…</dd>
+                            </div>
+                        </dl>
+                        <p class="cm-help">Анализ покажет дубли в истории.</p>
+                        <fieldset class="cm-scan-actions" data-cm-scan-actions disabled>
+                            <x-filament::button size="sm" data-cm-start="analyze">Запустить анализ</x-filament::button>
+                            <x-filament::button size="sm" color="gray" data-cm-merge disabled x-on:click="$dispatch('open-modal', {id: 'contact-merge-confirm'})">
+                                Объединить дубли в базе
+                            </x-filament::button>
+                        </fieldset>
+                        <p class="cm-message" role="status" data-cm-scan-message></p>
+                    </div>
+                    <x-filament::modal id="contact-merge-confirm" heading="Объединить дубли в базе?" width="md"
+                        description="Виджет объединит контакты в amoCRM по сохранённым правилам в пределах доступного лимита.">
+                        <x-slot name="footerActions">
+                            <x-filament::button color="gray" x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
+                                Отмена
+                            </x-filament::button>
+                            <x-filament::button data-cm-start="merge" data-cm-merge disabled x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
+                                Подтвердить
+                            </x-filament::button>
+                        </x-slot>
+                    </x-filament::modal>
                 </x-filament::section>
             </aside>
         </div>

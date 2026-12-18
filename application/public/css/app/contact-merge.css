@@ -26,6 +26,7 @@
 }
 
 .clever-contact-merge .cm-main,
+.clever-contact-merge .cm-sidebar,
 .clever-contact-merge .cm-sidebar-actions {
     display: grid;
     min-width: 0;
@@ -33,6 +34,7 @@
     align-content: start;
 }
 
+.clever-contact-merge .cm-sidebar,
 .clever-contact-merge .cm-sidebar-actions { gap: 1rem; }
 
 .clever-contact-merge .cm-instructions {
@@ -57,13 +59,13 @@
 
 .clever-contact-merge .cm-scan-body {
     display: grid;
-    gap: 1rem;
+    gap: .75rem;
 }
 
 .clever-contact-merge .cm-scan-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .75rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .5rem;
     min-width: 0;
 }
 
@@ -86,6 +88,23 @@
 }
 
 .clever-contact-merge .cm-access .fi-badge { width: fit-content; }
+
+.clever-contact-merge .cm-scan-body .cm-access { gap: .625rem; }
+.clever-contact-merge .cm-scan-body .cm-access > div:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .125rem .5rem;
+}
+
+.clever-contact-merge .cm-scan-body .cm-access dd { margin-top: 0; }
+.clever-contact-merge [data-cm-scan-status] {
+    flex-basis: 100%;
+    white-space: pre-line;
+}
+
+.clever-contact-merge [data-cm-scan-date],
+.clever-contact-merge .cm-scan-body .cm-help { font-size: .8125rem; }
 
 .clever-contact-merge :is(.cm-message, [data-cm-auth-feedback]) {
     font-size: .875rem;
