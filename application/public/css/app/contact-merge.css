@@ -14,15 +14,8 @@
 [data-cm-toggle][hidden],
 [data-cm-connect][hidden],
 [data-cm-account-action][hidden],
-.clever-contact-merge [data-cm-rules][hidden],
-.clever-contact-merge [data-cm-content][hidden],
-.clever-contact-merge :is([data-cm-message], [data-cm-auth-feedback]):empty {
+.clever-contact-merge :is(.cm-message, [data-cm-auth-feedback]):empty {
     display: none;
-}
-
-.clever-contact-merge [data-cm-tabs] {
-    justify-self: start;
-    max-width: 100%;
 }
 
 .clever-contact-merge .cm-layout {
@@ -51,21 +44,27 @@
     line-height: 1.5;
 }
 
-.clever-contact-merge :is([data-cm-rules], [data-cm-content], .cm-native-form) {
+.clever-contact-merge .cm-native-form {
     min-width: 0;
-}
-
-.clever-contact-merge :is([data-cm-content] > div, .cm-native-form, .cm-fields) {
     display: grid;
     gap: 1.25rem;
 }
 
-.clever-contact-merge .cm-fields {
+.clever-contact-merge #contact-merge-scan {
+    scroll-margin-top: 5rem;
+    min-width: 0;
+}
+
+.clever-contact-merge .cm-scan-body {
+    display: grid;
     gap: 1rem;
 }
 
-.clever-contact-merge :is(.cm-fields, [data-cm-content] > div) > .fi-btn {
-    justify-self: start;
+.clever-contact-merge .cm-scan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    min-width: 0;
 }
 
 .clever-contact-merge .cm-access {
@@ -73,7 +72,7 @@
     gap: 1rem;
 }
 
-.clever-contact-merge :is(.cm-access dt, .cm-help, .cm-fields p) {
+.clever-contact-merge :is(.cm-access dt, .cm-help) {
     color: var(--cm-muted);
     font-size: .875rem;
     line-height: 1.5;
@@ -97,20 +96,4 @@
 
 @media (max-width: 70rem) {
     .clever-contact-merge .cm-layout { grid-template-columns: minmax(0, 1fr); }
-}
-
-@media (max-width: 40rem) {
-    .clever-contact-merge [data-cm-tabs] {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: .25rem;
-        width: 100%;
-        justify-self: stretch;
-    }
-
-    .clever-contact-merge [data-cm-tabs] .fi-tabs-item {
-        justify-content: flex-start;
-        white-space: normal;
-        padding-inline: .5rem;
-    }
 }

@@ -4,34 +4,6 @@ const scanStatuses = {
 };
 const displayDate = value => value ? new Date(value).toLocaleString('ru-RU') : '';
 
-function el(tag, ...children) {
-    const result = document.createElement(tag);
-    result.append(...children);
-    return result;
-}
-function panelControls(root) {
-    const clone = name => root.querySelector('template[data-cm-template="' + name + '"]')?.content.firstElementChild?.cloneNode(true);
-
-    function section(title, ...children) {
-        const node = clone('section');
-        if (!node) { return el('fieldset', el('legend', title), ...children); }
-        node.querySelector('[data-cm-title]').textContent = title;
-        node.querySelector('[data-cm-body]').append(...children);
-        return node;
-    }
-
-    function button(label, handler, kind = '') {
-        const node = clone(kind === 'cm-primary' ? 'button-primary' : 'button-gray') || el('button');
-        (node.querySelector('[data-cm-label]') || node).textContent = label;
-        node.type = 'button';
-        if (kind) { node.classList.add(kind); }
-        node.onclick = handler;
-        return node;
-    }
-
-    return {section, button};
-}
-
 function hookStatus(config) {
     if (config.can_edit === false || !config.account) { return 'Недоступно для этого подключения.'; }
     if (!config.active) { return 'Обработка выключена.'; }
@@ -40,31 +12,29 @@ function hookStatus(config) {
         : 'Ожидает подтверждения регистрации в amoCRM.';
 }
 
-function markTab(tab, rules, content, nav) {
-    rules.hidden = tab !== 'rules';
-    content.hidden = tab === 'rules';
-    for (const control of nav.querySelectorAll('[data-tab]')) {
-        const active = control.dataset.tab === tab;
-        control.setAttribute('aria-current', active ? 'page' : 'false');
-        control.classList.toggle('fi-active', active);
-    }
+function scanStatus(scan) {
+    if (!scan) { return 'Обработка базы ещё не запускалась.'; }
+    const title = {merge: 'Объединение', analyze: 'Анализ', index: 'Обновление индекса'}[scan.mode] || scan.mode;
+    const detail = [title, scanStatuses[scan.status] || scan.status];
+    if (scan.processed != null) { detail.push('Обработано контактов: ' + scan.processed); }
+    if (scan.created_at) { detail.push(displayDate(scan.created_at)); }
+    return detail.filter(Boolean).join(' · ');
 }
 
 function mountPanel(root, request) {
-    const {section, button} = panelControls(root);
     const page = root.closest('.fi-page') || root;
-    const content = root.querySelector('[data-cm-content]');
-    const nav = root.querySelector('[data-cm-tabs]');
     const message = root.querySelector('[data-cm-message]');
-    const rules = root.querySelector('[data-cm-rules]');
     const feedback = root.querySelector('[data-cm-auth-feedback]');
-    if (!content || !rules || !nav || !message) { return; }
-    let pane;
-    let tab = 'rules';
-    let openTab;
+    const scan = root.querySelector('#contact-merge-scan');
+    const scanActions = scan.querySelector('[data-cm-scan-actions]');
+    const scanDetails = scan.querySelector('[data-cm-scan-status]');
+    const scanMessage = scan.querySelector('[data-cm-scan-message]');
+    const refresh = scan.querySelector('[data-cm-refresh]');
     let settings;
     let disposed = false;
+    let startingScan = false;
     let statusRequest = 0;
+    let scanRequest = 0;
 
     function notice(text, failed = false) {
         message.textContent = text;
@@ -72,7 +42,8 @@ function mountPanel(root, request) {
     }
 
     function showSettings(config) {
-        settings = Object.assign(settings || {}, config);
+        settings = config;
+        scanActions.disabled = startingScan || !settings.write_enabled;
         const domainLabel = root.querySelector('[data-cm-account]');
         const stateLabel = root.querySelector('[data-cm-status]');
         if (domainLabel) {
@@ -99,86 +70,46 @@ function mountPanel(root, request) {
         const fresh = await request('settings');
         if (!disposed && sequence === statusRequest) { showSettings(fresh); }
     }
-    async function action(control, perform, success) {
-        const origin = pane;
-        control.disabled = true; notice('');
+    async function refreshScan() {
+        const sequence = ++scanRequest;
+        refresh.disabled = true;
+        scanMessage.textContent = '';
         try {
-            const result = await perform();
-            if (!disposed && pane === origin) { await success(result); }
-        } catch (error) {
-            if (!disposed && pane === origin) { notice(error.message || 'Не удалось выполнить запрос.', true); }
-        } finally {
-            control.disabled = false;
-        }
-    }
-    function ask(control, text, proceed) {
-        control.disabled = true;
-        const confirm = button('Подтвердить', () => {
-            prompt.remove(); control.disabled = false; proceed();
-        }, 'cm-primary');
-        const cancel = button('Отмена', () => {
-            prompt.remove(); control.disabled = false; control.focus();
-        });
-        const prompt = section(text, confirm, cancel);
-        control.after(prompt);
-        cancel.focus();
-    }
-    function runScan(mode) {
-        const isMerge = mode === 'merge';
-        const launch = button(isMerge ? 'Объединить дубли в базе' : 'Запустить анализ', event => {
-            const control = event.currentTarget;
-            const submit = () => action(control, () => request('scans', 'POST', {mode}), async () => {
-                await openTab('scan');
-                notice('Обработка поставлена в очередь.');
-            });
-            if (isMerge) { ask(control, 'Объединить совпавшие контакты во всей базе по сохранённым правилам?', submit); }
-            else { submit(); }
-        }, isMerge ? '' : 'cm-primary');
-        launch.disabled = !settings?.write_enabled;
-        return launch;
-    }
-    function scanStatus(scan) {
-        if (!scan) { return el('p', 'Обработка базы ещё не запускалась.'); }
-        const title = {merge: 'Объединение', analyze: 'Анализ', index: 'Обновление индекса'}[scan.mode] || scan.mode;
-        const detail = [title, scanStatuses[scan.status] || scan.status];
-        if (scan.processed != null) { detail.push('Обработано контактов: ' + scan.processed); }
-        if (scan.created_at) { detail.push(displayDate(scan.created_at)); }
-        return el('p', detail.filter(Boolean).join(' · '));
-    }
-    openTab = async name => {
-        tab = name;
-        markTab(tab, rules, content, nav);
-        const target = tab === 'rules' ? rules : el('div');
-        pane = target;
-        if (tab === 'rules') {
-            content.replaceChildren();
-            notice('');
-            return;
-        }
-        target.dataset.section = tab;
-        content.replaceChildren(target);
-        notice('Загрузка…');
-        try {
-            if (!settings) { await refreshSettings(); }
-            if (disposed || pane !== target) { return; }
             const stats = await request('statistics');
-            if (disposed || pane !== target) { return; }
-            target.append(section('Последний запуск', scanStatus(stats.scan), button('Обновить', () => openTab('scan'))),
-                section('Обработать все контакты', el('p', 'Анализ запишет найденные пары в историю. При объединении изменятся карточки в amoCRM.'),
-                    runScan('analyze'), runScan('merge')));
-            notice('');
-        } catch (error) {
-            if (!disposed && target === pane) {
-                notice(error.message || 'Ошибка загрузки.', true);
-                target.append(button('Повторить загрузку', () => openTab(tab)));
+            if (!disposed && sequence === scanRequest) {
+                scanDetails.textContent = scanStatus(stats.scan);
             }
+        } catch (error) {
+            if (!disposed && sequence === scanRequest) {
+                scanDetails.textContent = error.message || 'Не удалось обновить статус обработки.';
+            }
+        } finally {
+            if (sequence === scanRequest) { refresh.disabled = false; }
         }
-    };
-    function navigate(event) {
-        const control = event.target.closest('[data-tab]');
-        if (control && nav.contains(control)) { openTab(control.dataset.tab); }
     }
-    nav.addEventListener('click', navigate);
+
+    async function startScan(event) {
+        const control = event.target.closest('[data-cm-start]');
+        if (!control || startingScan || !settings?.write_enabled) { return; }
+        startingScan = true;
+        scanActions.disabled = true;
+        scanMessage.textContent = '';
+        scanMessage.classList.remove('cm-error');
+        try {
+            await request('scans', 'POST', {mode: control.dataset.cmStart});
+            if (disposed) { return; }
+            await refreshScan();
+            if (!disposed) { scanMessage.textContent = 'Обработка поставлена в очередь.'; }
+        } catch (error) {
+            if (disposed) { return; }
+            scanMessage.textContent = error.message || 'Не удалось запустить обработку.';
+            scanMessage.classList.add('cm-error');
+        } finally {
+            startingScan = false;
+            scanActions.disabled = !settings.write_enabled;
+        }
+    }
+
     const authStatus = new URLSearchParams(location.search).get('amocrm_auth');
     if (feedback && (authStatus === 'success' || authStatus === 'error')) {
         feedback.textContent = authStatus === 'success' ? 'Аккаунт amoCRM подключён.' : 'Не удалось подключить amoCRM. Повторите подключение.';
@@ -223,7 +154,7 @@ function mountPanel(root, request) {
                 else {
                     showSettings({...settings, ...result, write_enabled: result.active && settings.can_edit !== false});
                 }
-                if (tab !== 'rules') { await openTab(tab); }
+                refreshScan();
                 notice(result.active ? 'Обработка включена.' : 'Обработка выключена.');
             }
         } catch (error) {
@@ -233,23 +164,24 @@ function mountPanel(root, request) {
         }
     }
     const component = root.closest('[wire\\:id]') || page;
-    const refreshStatus = () => refreshSettings().catch(error => {
-        if (!disposed) { notice(error.message || 'Не удалось обновить статус подключения.', true); }
-    });
+    function refreshStatus() {
+        refreshScan();
+        refreshSettings().catch(error => {
+            if (!disposed) { notice(error.message || 'Не удалось обновить статус подключения.', true); }
+        });
+    }
     let stopMorph;
     function watchMorph() {
         stopMorph = window.Livewire?.hook('morphed', ({el}) => {
-            if (!disposed && el === component) {
-                markTab(tab, rules, content, nav);
-                if (settings) { showSettings(settings); }
-            }
+            if (!disposed && el === component && settings) { showSettings(settings); }
         });
     }
     if (window.Livewire) { watchMorph(); }
     else { document.addEventListener('livewire:init', watchMorph, {once: true}); }
     page.addEventListener('click', headerClick);
     component.addEventListener('contact-merge-rules-saved', refreshStatus);
-    openTab('rules');
+    scan.addEventListener('click', startScan);
+    refresh.addEventListener('click', refreshStatus);
     refreshStatus();
     return () => {
         disposed = true;
@@ -257,7 +189,8 @@ function mountPanel(root, request) {
         document.removeEventListener('livewire:init', watchMorph);
         component.removeEventListener('contact-merge-rules-saved', refreshStatus);
         page.removeEventListener('click', headerClick);
-        nav.removeEventListener('click', navigate);
+        scan.removeEventListener('click', startScan);
+        refresh.removeEventListener('click', refreshStatus);
     };
 }
 

@@ -4,32 +4,17 @@ import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 
 const source = readFileSync(new URL('../../public/js/app/contact-merge.js', import.meta.url), 'utf8');
-const {markTab, hookStatus} = runInNewContext(
-    source + '\n;({markTab, hookStatus})',
+const {scanStatus, hookStatus} = runInNewContext(
+    source + '\n;({scanStatus, hookStatus})',
     {HTMLElement: class {}, customElements: {get: () => true}}
 );
 
-test('changing sections keeps the native rules form and its unsaved values mounted', () => {
-    const input = {value: '120'};
-    const rules = {hidden: false, firstChild: input};
-    const content = {hidden: true};
-    const link = key => ({
-        dataset: {tab: key},
-        setAttribute(name, value) { this[name] = value; },
-        classList: {toggle(name, flag) { this[name] = flag; }}
-    });
-    const buttons = [link('rules'), link('scan')];
-    const nav = {querySelectorAll: () => buttons};
-    for (const tab of ['scan', 'rules']) {
-        markTab(tab, rules, content, nav);
-        assert.equal(rules.hidden, tab !== 'rules');
-        assert.equal(content.hidden, tab === 'rules');
-        for (const control of buttons) {
-            assert.equal(control.classList['fi-active'], control.dataset.tab === tab);
-        }
-    }
-    assert.equal(rules.firstChild, input);
-    assert.equal(input.value, '120');
+test('last run shows the scan mode, progress and number of processed contacts', () => {
+    assert.equal(scanStatus(null), 'Обработка базы ещё не запускалась.');
+    assert.equal(scanStatus({mode: 'analyze', status: 'indexing', processed: 0}),
+        'Анализ · Индексирование · Обработано контактов: 0');
+    assert.equal(scanStatus({mode: 'merge', status: 'completed', processed: 6}),
+        'Объединение · Завершено · Обработано контактов: 6');
 });
 
 test('webhook state only shows a confirmed date for an enabled, accessible automatic configuration', () => {

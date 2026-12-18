@@ -1,8 +1,4 @@
 @php
-    $tabs = [
-        'rules' => ['Правила', 'heroicon-o-adjustments-horizontal'],
-        'scan' => ['Обработка базы', 'heroicon-o-circle-stack'],
-    ];
     $versionedAsset = static fn (string $path): string => asset($path).'?v='.substr(hash_file('sha256', public_path($path)), 0, 12);
     $endDate = $subscription['ends_at'] ?? null;
 @endphp
@@ -26,27 +22,52 @@
 
         <div class="cm-layout">
             <div class="cm-main">
-                <x-filament::tabs label="Разделы автосклейки" data-cm-tabs wire:ignore>
-                    @foreach ($tabs as $key => [$label, $icon])
-                        <x-filament::tabs.item :active="$loop->first" :icon="$icon" :data-tab="$key">
-                            {{ $label }}
-                        </x-filament::tabs.item>
-                    @endforeach
-                </x-filament::tabs>
-                <div data-cm-rules wire:ignore.self>
-                    <form wire:submit="saveRules" class="cm-native-form">
-                        {{ $this->form }}
+                <form wire:submit="saveRules" class="cm-native-form" data-cm-rules>
+                    {{ $this->form }}
 
-                        @if ($canEditRules)
+                    @if ($canEditRules)
+                        <div>
+                            <x-filament::button type="submit" wire:target="saveRules" wire:loading.attr="disabled">
+                                Сохранить правила
+                            </x-filament::button>
+                        </div>
+                    @endif
+                </form>
+
+                <x-filament::section id="contact-merge-scan" heading="Обработка базы" wire:ignore>
+                    <x-slot name="afterHeader">
+                        <x-filament::button color="gray" size="sm" icon="heroicon-o-arrow-path" data-cm-refresh>
+                            Обновить
+                        </x-filament::button>
+                    </x-slot>
+                    <div class="cm-scan-body">
+                        <dl class="cm-access">
                             <div>
-                                <x-filament::button type="submit" wire:target="saveRules" wire:loading.attr="disabled">
-                                    Сохранить правила
-                                </x-filament::button>
+                                <dt>Последний запуск</dt>
+                                <dd data-cm-scan-status aria-live="polite">Загрузка…</dd>
                             </div>
-                        @endif
-                    </form>
-                </div>
-                <div data-cm-content wire:ignore hidden></div>
+                        </dl>
+                        <p class="cm-help">Анализ запишет найденные пары в историю. Объединение изменит карточки в amoCRM по сохранённым правилам.</p>
+                        <fieldset class="cm-scan-actions" data-cm-scan-actions disabled>
+                            <x-filament::button data-cm-start="analyze">Запустить анализ</x-filament::button>
+                            <x-filament::button color="gray" x-on:click="$dispatch('open-modal', {id: 'contact-merge-confirm'})">
+                                Объединить дубли в базе
+                            </x-filament::button>
+                        </fieldset>
+                        <p class="cm-message" role="status" data-cm-scan-message></p>
+                    </div>
+                    <x-filament::modal id="contact-merge-confirm" heading="Объединить дубли в базе?" width="md"
+                        description="Склейка затронет все совпавшие контакты в amoCRM по сохранённым правилам.">
+                        <x-slot name="footerActions">
+                            <x-filament::button color="gray" x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
+                                Отмена
+                            </x-filament::button>
+                            <x-filament::button data-cm-start="merge" x-on:click="$dispatch('close-modal', {id: 'contact-merge-confirm'})">
+                                Подтвердить
+                            </x-filament::button>
+                        </x-slot>
+                    </x-filament::modal>
+                </x-filament::section>
             </div>
             <aside>
                 <x-filament::section compact>
@@ -55,8 +76,7 @@
                             x-on:click="$dispatch('open-modal', {id: 'contact-merge-guide'})">
                             Инструкция
                         </x-filament::button>
-                        <x-filament::button icon="heroicon-o-arrow-path"
-                            x-on:click="$el.closest('clever-contact-merge-panel').querySelector('[data-tab=scan]').click()">
+                        <x-filament::button tag="a" href="#contact-merge-scan" :spa-mode="false" icon="heroicon-o-arrow-path">
                             Обработать базу
                         </x-filament::button>
                         <x-filament::button color="gray" icon="heroicon-o-tag"
@@ -83,8 +103,8 @@
         <x-filament::modal id="contact-merge-guide" heading="Как настроить автосклейку" width="lg">
             <ol class="cm-instructions">
                 <li>Подключите аккаунт кнопкой «Подключить amoCRM» в шапке страницы.</li>
-                <li>В разделе «Правила» выберите поля поиска, задайте исключения и укажите, какая карточка будет основной. Сохраните правила.</li>
-                <li>Откройте «Обработка базы» и запустите анализ. Найденные пары можно посмотреть по кнопке «История» в шапке. После проверки можно запустить объединение.</li>
+                <li>Выберите поля поиска, задайте исключения и укажите, какая карточка будет основной. Сохраните правила.</li>
+                <li>В блоке «Обработка базы» запустите анализ. Проверьте найденные пары по кнопке «История» в шапке, затем запустите объединение.</li>
                 <li>Для новых и изменённых контактов включите автоматическую обработку в правилах. В истории можно отменить склейки, для которых доступен откат amoCRM.</li>
             </ol>
         </x-filament::modal>
@@ -117,16 +137,5 @@
             @endif
         </x-filament::modal>
 
-        <template data-cm-template="section">
-            <x-filament::section>
-                <x-slot name="heading"><span data-cm-title></span></x-slot>
-                <div class="cm-fields" data-cm-body></div>
-            </x-filament::section>
-        </template>
-        @foreach (['gray', 'primary'] as $color)
-            <template data-cm-template="button-{{ $color }}">
-                <x-filament::button :color="$color"><span data-cm-label></span></x-filament::button>
-            </template>
-        @endforeach
     </clever-contact-merge-panel>
 </x-filament-panels::page>
