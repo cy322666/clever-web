@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\App\Auth\WidgetFirstAccess;
 use App\Filament\App\Pages\Dashboard;
 use App\Filament\App\Pages\WorkflowAdmin;
 //use App\Filament\Resources\Billing\InvoiceRequestResource;
@@ -28,6 +29,7 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AppPanelProvider extends PanelProvider
@@ -53,7 +55,9 @@ class AppPanelProvider extends PanelProvider
             ->homeUrl(fn (): string => Dashboard::getUrl())
             ->login(\App\Filament\App\Auth\Login::class)
             ->registration(\App\Filament\App\Auth\Register::class)
-            ->passwordReset()
+            ->passwordReset(resetAction: \App\Filament\App\Auth\ResetPassword::class)
+            ->routes(fn () => Route::get('widgets/{widget}/start', WidgetFirstAccess::class)
+                ->where('widget', '[a-z0-9][a-z0-9-]*')->name('widgets.start'))
             ->brandName(fn (): string => request()->routeIs('filament.app.resources.workflows.*') ? '' : 'Clever')
             ->brandLogo(asset('logo/full_logo.png'))
             ->brandLogoHeight('2rem')

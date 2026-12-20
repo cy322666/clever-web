@@ -4,6 +4,7 @@ namespace App\Http\Controllers\System;
 
 use App\Http\Controllers\Controller;
 use App\Services\Integrations\AmoCrmInstallationStatus;
+use App\Services\Integrations\AmoCrmWidgetEntry;
 use App\Services\Integrations\IntegrationReturnTarget;
 use Illuminate\Http\Request;
 
@@ -20,15 +21,23 @@ class AmoCrmInstallationController extends Controller
             $ownerId = (int) ($status['user_id'] ?? 0);
             $target = app(IntegrationReturnTarget::class)->forUser($ownerId, $widget);
             $browserUser = $request->user();
+            $widgetEntry = AmoCrmWidgetEntry::configured($widget);
             if ($target === null) {
                 $state = 'unavailable';
-            } elseif ($widget !== 'workflows' || (int) $browserUser?->getAuthIdentifier() === $ownerId) {
-                return redirect()->to($target)->withHeaders($headers);
-            } elseif ($browserUser === null) {
+            } elseif (($widgetEntry || $widget === 'workflows') && $browserUser && (int) $browserUser->getAuthIdentifier() !== $ownerId) {
+                $state = 'account_conflict';
+            } elseif ($widgetEntry && (! $browserUser || $browserUser->needsOnboarding())) {
+                AmoCrmWidgetEntry::rememberOwner($widget, $ownerId);
+                $url = ! $browserUser && ($status['created_user'] ?? null) === false
+                    ? AmoCrmWidgetEntry::loginUrl($widget)
+                    : AmoCrmWidgetEntry::url($widget);
+
+                return redirect()->to($url)->withHeaders($headers);
+            } elseif ($widget === 'workflows' && ! $browserUser) {
                 return redirect()->setIntendedUrl(route('amocrm.installation.status', ['token' => $token]))
                     ->route('filament.app.auth.login')->withHeaders($headers);
             } else {
-                $state = 'account_conflict';
+                return redirect()->to($target)->withHeaders($headers);
             }
         }
 

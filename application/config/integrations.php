@@ -32,6 +32,7 @@ return [
             'description' => 'Контроль времени ответа в диалогах amoCRM: рабочее расписание, задачи и запуск сценариев.',
         ],
         'tilda' => [
+            'marketplace_creates_account' => false,
             'category' => 'universal',
             'logo' => 'logo/integrations/20260928/tilda.svg',
             'resource' => TildaResource::class,
@@ -40,6 +41,7 @@ return [
             'crm_providers' => ['amocrm'],
         ],
         'distribution' => [
+            'marketplace_creates_account' => false,
             'category' => 'universal',
             'logo' => 'logo/clever_mini_logo.png',
             'resource' => DistributionResource::class,

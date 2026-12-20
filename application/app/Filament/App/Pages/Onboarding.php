@@ -3,6 +3,8 @@
 namespace App\Filament\App\Pages;
 
 use App\Models\User;
+use App\Services\Integrations\AmoCrmWidgetEntry;
+use App\Services\Integrations\IntegrationReturnTarget;
 use App\Support\Crm\CrmProvider;
 use App\Support\Onboarding\IndustryProfile;
 use Filament\Pages\Page;
@@ -57,7 +59,12 @@ class Onboarding extends Page
 
         app()->setLocale($data['language']);
 
-        $this->redirect(Dashboard::getUrl(), navigate: true);
+        $target = null;
+        $entry = session()->pull('amo_widget_onboarding');
+        if (($entry['owner'] ?? null) === (int) $user->getKey() && AmoCrmWidgetEntry::configured($entry['widget'] ?? null)) {
+            $target = app(IntegrationReturnTarget::class)->forUser((int) $user->getKey(), $entry['widget']);
+        }
+        $this->redirect($target ?? Dashboard::getUrl(), navigate: true);
     }
 
     /** @return array<string, array{ru: string, en: string}> */

@@ -14,6 +14,7 @@ use App\Support\Auth\AccountEmail;
 use App\Services\amoCRM\Client;
 use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Core\PlatformTechnicalMonitor;
+use App\Services\Integrations\AmoCrmWidgetEntry;
 use App\Services\Integrations\AmoCrmWidgetLifecycleTelegramNotifier;
 use App\Services\Integrations\IntegrationProvisioningService;
 use Filament\Notifications\Notification as FilamentNotification;
@@ -599,8 +600,6 @@ class AuthController extends Controller
         }
     }
 
-    // переход через кнопку установить
-    // логиним и отправляем на страницу настроек
     public function widget(Request $request, IntegrationProvisioningService $provisioning): RedirectResponse
     {
         $query = $request->getQueryString(); // "amp;email=...%22&widget=tilda" или уже частично декод
@@ -611,11 +610,13 @@ class AuthController extends Controller
 
         parse_str($query, $params);
 
+        $widget = is_string($params['widget'] ?? null) ? strtolower(trim($params['widget'])) : '';
+        if (AmoCrmWidgetEntry::configured($widget)) {
+            return redirect()->to(AmoCrmWidgetEntry::url($widget));
+        }
+
         $rawEmail = $params['email'] ?? '';
         $email = AccountEmail::normalize(is_string($rawEmail) ? trim($rawEmail, "\"' \t\n\r\0\x0B") : '');
-        $widget = (string) ($params['widget'] ?? '');
-        $widget = Str::of($widget)->lower()->trim()->toString();
-
         if (! AccountEmail::isValid($email) || ! preg_match('/^[a-z0-9\-]+$/', $widget)) {
             abort(422, 'Invalid widget install payload.');
         }

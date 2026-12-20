@@ -281,7 +281,7 @@ class AmoCrmWidgetInstallationService
 
         if ($result['createdUser']) {
             try {
-                $passwordStatus = Password::sendResetLink(['email' => $user->email]);
+                $passwordStatus = AmoCrmWidgetEntry::withPasswordLink($widget, fn () => Password::sendResetLink(['email' => $user->email]));
                 if ($passwordStatus !== Password::RESET_LINK_SENT) {
                     Log::warning('amocrm.widget.install password setup email failed', [
                         'user_id' => $user->id,
