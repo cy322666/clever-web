@@ -89,6 +89,10 @@ body.fi-body {
     background: transparent !important;
 }
 
+.fi-simple-page .fi-ac.fi-width-full > .fi-link > .fi-link-label {
+    align-self: center;
+}
+
 .fi-sidebar {
     background: rgb(255 255 255 / 0.96) !important;
     border-inline-end: 1px solid rgb(221 221 221 / 0.92) !important;
