@@ -19,8 +19,8 @@
         } catch (_) {}
     </script>
     <style>
-        :root { color-scheme: light; font-family: Mulish, sans-serif; --page: #f7f7f7; --text: #262626; --muted: #4f4f4f; --border: #d9d9d9; --accent: #ff4e36; }
-        :root[data-theme="dark"] { color-scheme: dark; --page: #111111; --text: #fafaf9; --muted: #a8a29e; --border: #44403c; }
+        :root { color-scheme: light; font-family: Mulish, sans-serif; --page: #f7f7f7; --text: #262626; --muted: #4f4f4f; --border: #d9d9d9; --accent: #ff4e36; --on-accent: #fff; }
+        :root[data-theme="dark"] { color-scheme: dark; --page: #111111; --text: #fafaf9; --muted: #a8a29e; --border: #44403c; --on-accent: #262626; }
         * { box-sizing: border-box; }
         body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 32px 24px; background: var(--page); color: var(--text); }
         main { width: min(440px, 100%); }
@@ -31,7 +31,7 @@
         .spinner { flex: none; width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
         .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
         a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; font-weight: 600; }
-        a.primary { background: var(--accent); border-color: var(--accent); color: #262626; }
+        a.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
         a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
         @keyframes spin { to { transform: rotate(360deg); } }
         @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

@@ -13,3 +13,7 @@
     --brand-white: #ffffff;
     --font-heading: "Jost", "Mulish", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 }
+
+:root:not(.dark) {
+    --brand-light-on-accent: var(--brand-white);
+}

@@ -82,10 +82,13 @@
     padding-inline: 10px;
     border-radius: 4px;
     background: #ff4e36;
-    color: #ff4e36;
+    color: var(--brand-light-on-accent, #ff4e36);
     font-weight: 650;
 }
-.workflow-compact-picker__footer .workflow-compact-picker__insert:enabled:hover { background: #ff4e36; }
+.workflow-compact-picker__footer .workflow-compact-picker__insert:enabled:hover {
+    background: #ff4e36;
+    color: var(--brand-light-on-accent, var(--field-picker-text));
+}
 .workflow-compact-picker__footer .workflow-compact-picker__insert:disabled {
     background: var(--field-picker-hover);
     color: var(--field-picker-muted);
