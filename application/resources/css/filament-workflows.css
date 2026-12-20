@@ -236,7 +236,7 @@ body.fi-body {
 .fi-btn-color-primary,
 .fi-btn.fi-color-primary {
     background: var(--clever-orange) !important;
-    color: var(--brand-ink) !important;
+    color: var(--brand-white) !important;
     box-shadow: none !important;
 }
 
@@ -7228,7 +7228,7 @@ svg.workflow-control-icon { color: #248548 !important; }
 .workflow-workbench .workflow-workbench__quick-action--primary:not(.workflow-save-button--clean),
 .workflow-canvas-run {
     background: var(--brand-accent) !important;
-    color: var(--brand-ink) !important;
+    color: var(--brand-white) !important;
 }
 .workflow-workbench .workflow-workbench__quick-action--primary:not(.workflow-save-button--clean):hover,
 .workflow-canvas-run:hover {

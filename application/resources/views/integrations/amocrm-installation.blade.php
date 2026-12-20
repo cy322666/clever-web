@@ -31,7 +31,7 @@
         .spinner { flex: none; width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
         .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
         a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; font-weight: 600; }
-        a.primary { background: var(--accent); border-color: var(--accent); color: #262626; }
+        a.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
         a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
         @keyframes spin { to { transform: rotate(360deg); } }
         @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

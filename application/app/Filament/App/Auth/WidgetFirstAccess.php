@@ -86,6 +86,6 @@ class WidgetFirstAccess extends RequestPasswordReset
 
     protected function getRequestFormAction(): Action
     {
-        return parent::getRequestFormAction()->label('Получить ссылку для пароля');
+        return parent::getRequestFormAction()->label('Получить пароль');
     }
 }

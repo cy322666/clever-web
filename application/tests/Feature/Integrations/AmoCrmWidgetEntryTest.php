@@ -52,10 +52,12 @@ class AmoCrmWidgetEntryTest extends TestCase
         $this->get($this->completedInstallation(true))->assertRedirect(AmoCrmWidgetEntry::url('finder'));
         foreach (['finder' => 'Контроль ответов', 'workflows' => 'Потоки', 'contact-merge' => 'Автосклейка дублей контактов'] as $widget => $label) {
             $page = $this->get(AmoCrmWidgetEntry::url($widget))->assertOk()->assertSee($label)->assertSee('Сброс пароля')
-                ->assertSee('Получить ссылку для пароля')->assertDontSee($register);
+                ->assertDontSee($register);
             $dom = new \DOMDocument();
             $dom->loadHTML('<?xml encoding="UTF-8">'.$page->getContent(), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-            $links = (new \DOMXPath($dom))->query('//a[normalize-space(.)="У меня уже есть пароль"]');
+            $xpath = new \DOMXPath($dom);
+            $this->assertCount(1, $xpath->query('//button[@type="submit" and normalize-space(.)="Получить пароль"]'));
+            $links = $xpath->query('//a[normalize-space(.)="У меня уже есть пароль"]');
             $this->assertCount(1, $links);
             $href = $links->item(0)->getAttribute('href');
             $this->assertSame(AmoCrmWidgetEntry::loginUrl($widget), $href);
