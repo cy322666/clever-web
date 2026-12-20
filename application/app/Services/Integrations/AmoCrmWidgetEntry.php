@@ -18,6 +18,11 @@ class AmoCrmWidgetEntry
         return (bool) config("integrations.definitions.{$widget}.marketplace_creates_account", true);
     }
 
+    public static function label(string $widget): string
+    {
+        return config("widget_lifecycle.labels.{$widget}") ?? config("integrations.definitions.{$widget}.title", ucfirst($widget));
+    }
+
     public static function url(string $widget): string
     {
         return route('filament.app.widgets.start', ['widget' => $widget]);

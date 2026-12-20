@@ -8,7 +8,7 @@ use App\Services\Integrations\IntegrationReturnTarget;
 use Filament\Actions\Action;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Facades\Filament;
-use Illuminate\Contracts\Support\Htmlable;
+use Filament\Schemas\Components\Component;
 use Livewire\Attributes\Locked;
 
 class WidgetFirstAccess extends RequestPasswordReset
@@ -63,12 +63,25 @@ class WidgetFirstAccess extends RequestPasswordReset
         return $this->getHeading();
     }
 
-    public function getSubheading(): Htmlable
+    public function getSubheading(): string
     {
-        return view('filament.auth.widget-first-access', [
-            'widgetName' => config("widget_lifecycle.labels.{$this->widget}") ?? config("integrations.definitions.{$this->widget}.title", ucfirst($this->widget)),
-            'loginUrl' => AmoCrmWidgetEntry::loginUrl($this->widget),
-        ]);
+        $label = AmoCrmWidgetEntry::label($this->widget);
+
+        return "После установки виджета «{$label}» у вас уже есть кабинет Clever. Задайте пароль по ссылке из письма «Сброс пароля», которое пришло на почту администратора amoCRM.";
+    }
+
+    protected function getEmailFormComponent(): Component
+    {
+        return parent::getEmailFormComponent()->helperText('Если письма нет, запросите новую ссылку на ту же почту.');
+    }
+
+    protected function getFormActions(): array
+    {
+        return [
+            $this->getRequestFormAction(),
+            Action::make('existingPassword')->link()->label('У меня уже есть пароль')
+                ->url(AmoCrmWidgetEntry::loginUrl($this->widget)),
+        ];
     }
 
     protected function getRequestFormAction(): Action

@@ -42,6 +42,15 @@ class Login extends \Filament\Auth\Pages\Login
         return $response;
     }
 
+    public function getHeading(): string|Htmlable|null
+    {
+        if ($this->widget && blank($this->userUndertakingMultiFactorAuthentication)) {
+            return 'Вход в «'.AmoCrmWidgetEntry::label($this->widget).'»';
+        }
+
+        return parent::getHeading();
+    }
+
     public function getSubheading(): string|Htmlable|null
     {
         if (! $this->widget || filled($this->userUndertakingMultiFactorAuthentication)) {

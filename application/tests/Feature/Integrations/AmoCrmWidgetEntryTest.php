@@ -51,9 +51,16 @@ class AmoCrmWidgetEntryTest extends TestCase
         $register = route('filament.app.auth.register');
         $this->get($this->completedInstallation(true))->assertRedirect(AmoCrmWidgetEntry::url('finder'));
         foreach (['finder' => 'Контроль ответов', 'workflows' => 'Потоки', 'contact-merge' => 'Автосклейка дублей контактов'] as $widget => $label) {
-            $this->get(AmoCrmWidgetEntry::url($widget))->assertOk()->assertSee($label)->assertSee('Сброс пароля')
-                ->assertSee('Получить ссылку для пароля')->assertSee('У меня уже есть пароль')->assertDontSee($register);
-            $this->get(AmoCrmWidgetEntry::loginUrl($widget))->assertOk()->assertSee('Первый вход? Задать пароль')->assertDontSee($register);
+            $page = $this->get(AmoCrmWidgetEntry::url($widget))->assertOk()->assertSee($label)->assertSee('Сброс пароля')
+                ->assertSee('Получить ссылку для пароля')->assertDontSee($register);
+            $dom = new \DOMDocument();
+            $dom->loadHTML('<?xml encoding="UTF-8">'.$page->getContent(), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+            $links = (new \DOMXPath($dom))->query('//a[normalize-space(.)="У меня уже есть пароль"]');
+            $this->assertCount(1, $links);
+            $href = $links->item(0)->getAttribute('href');
+            $this->assertSame(AmoCrmWidgetEntry::loginUrl($widget), $href);
+            $this->get($href)->assertOk()->assertSee('Вход в «'.$label.'»')
+                ->assertSee('Первый вход? Задать пароль')->assertDontSee($register);
         }
         $this->get($login)->assertOk()->assertSee($register)->assertDontSee('Первый вход?');
         foreach (['vetmanager', 'unknown', 'finder.test'] as $unsupported) {
