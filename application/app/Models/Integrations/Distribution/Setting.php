@@ -4,7 +4,8 @@ namespace App\Models\Integrations\Distribution;
 
 use App\Filament\Resources\Integrations\DistributionResource;
 use App\Helpers\Traits\SettingRelation;
-use App\Models\amoCRM\Staff;
+use App\Models\Core\Account;
+use App\Services\Integrations\AmoCrmDigitalPipelineToken;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -21,17 +22,40 @@ class Setting extends Model
     public static string $description = "Распределение сделок по графику или по очереди...";
 
     public static array $instruction = [
-        'Создать одну настройку ниже и Сохранить',
-        'Скопировать url из поля Вебхук',
-        'Вставить ее на стороне amoCRM в нужно этапе воронки',
-        'Выбрать тип распределения и другие настройки',
-        'Настроить график если нужно',
-        'Сохранить настройки, либо добавить еще одну настройку',
+        'Создайте очередь, выберите сотрудников и тип распределения. При необходимости настройте график.',
+        'Сохраните настройки и включите распределение.',
+        'На нужном этапе воронки amoCRM добавьте действие «Распределение Clever», выберите очередь и сохраните воронку.',
+        'В карточке сделки каждый менеджер может изменить свой статус участия в распределении.',
     ];
 
     public const STRATEGY_SCHEDULE = 'schedule';
     public const STRATEGY_ROTATION = 'rotation';
     public const STRATEGY_RANDOM = 'random';
+
+    /** @return array<string, array{index: int, template: array}> */
+    public function pipelineQueues(): array
+    {
+        $queues = [];
+        $templates = json_decode($this->settings ?? '', true);
+        if (!is_array($templates)) {
+            return [];
+        }
+        foreach ($templates as $index => $template) {
+            $key = $template['queue_uuid'] ?? null;
+            if (is_string($key) && $key !== '' && in_array($template['strategy'] ?? null, [
+                self::STRATEGY_ROTATION, self::STRATEGY_RANDOM, self::STRATEGY_SCHEDULE,
+            ], true)) {
+                $queues[$key] = ['index' => (int) $index, 'template' => $template];
+            }
+        }
+
+        return $queues;
+    }
+
+    public function pipelineToken(Account $account, string $key): string
+    {
+        return AmoCrmDigitalPipelineToken::forTarget($account, 'distribution.digital-pipeline.v1', $this->id.':'.$key);
+    }
 
     public static array $cost = [
         '1_month' => '2 990 ₽',

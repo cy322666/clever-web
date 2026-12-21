@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DistributionController;
+use App\Http\Controllers\Api\DistributionDigitalPipelineController;
+use App\Http\Controllers\Api\DistributionWidgetController;
 use App\Http\Controllers\Api\IndustryClinicsSalonsLifecycleController;
 use App\Http\Controllers\Api\SqnsController;
 use App\Http\Controllers\Api\TildaController;
@@ -149,8 +151,12 @@ Route::group(['prefix' => 'amocrm'], function () {
         ->name('amocrm.distribution.index');
 
     //Распределение: событие создания/смены этапа
-    Route::post('distribution/digital-pipeline', [DistributionController::class, 'digitalPipeline'])
-        ->middleware([BlockLegacyAmoCrmRequests::class, 'throttle:120,1'])
+    Route::get('distribution/queues', [DistributionWidgetController::class, 'queues'])
+        ->middleware('throttle:60,1')->name('amocrm.distribution.queues');
+    Route::match(['get', 'put'], 'distribution/availability', [DistributionWidgetController::class, 'availability'])
+        ->middleware('throttle:120,1')->name('amocrm.distribution.availability');
+    Route::post('distribution/digital-pipeline', DistributionDigitalPipelineController::class)
+        ->middleware('throttle:120,1')
         ->name('amocrm.distribution.digital-pipeline');
 });
 

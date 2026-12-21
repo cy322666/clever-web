@@ -80,6 +80,7 @@ return [
             'distribution' => [
                 'client_id' => env('AMO_DISTRIBUTION_CLIENT_ID'),
                 'client_secret' => env('AMO_DISTRIBUTION_CLIENT_SECRET'),
+                'redirect_uri' => env('AMO_DISTRIBUTION_REDIRECT_URI') ?: (env('AMO_REDIRECT_URI') ?: env('APP_URL')),
             ],
             'workflows' => [
                 'client_id' => env('AMO_WORKFLOWS_CLIENT_ID'),

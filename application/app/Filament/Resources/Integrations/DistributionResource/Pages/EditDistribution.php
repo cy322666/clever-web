@@ -10,7 +10,6 @@ use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 
 class EditDistribution extends EditRecord
@@ -60,10 +59,6 @@ class EditDistribution extends EditRecord
                     $queueUuid = (string)Str::uuid();
                 }
                 $setting['queue_uuid'] = $queueUuid;
-                $setting['link'] = route('distribution.hook', [
-                    'user' => Auth::user()->uuid,
-                    'template' => $queueUuid,
-                ]);
             }
             unset($setting);
 

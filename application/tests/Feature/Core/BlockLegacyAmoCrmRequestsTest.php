@@ -22,7 +22,6 @@ class BlockLegacyAmoCrmRequestsTest extends TestCase
     {
         return array_map(fn (string $name): array => [$name], [
             'amocrm.distribution.index',
-            'amocrm.distribution.digital-pipeline',
             'distribution.hook',
         ]);
     }
@@ -31,6 +30,7 @@ class BlockLegacyAmoCrmRequestsTest extends TestCase
     {
         $this->withoutMiddleware(\App\Http\Middleware\Api\StoreApiRequest::class);
         $this->getJson(route('amocrm.workflows.manual-buttons.index'))->assertForbidden();
+        $this->postJson(route('amocrm.distribution.digital-pipeline'), ['lead_id' => 1, 'queue_uuid' => 'old'])->assertForbidden();
     }
 
     public function test_signed_webhooks_remain_available(): void

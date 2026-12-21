@@ -33,7 +33,8 @@ class DistributionDigitalPipelineTest extends TestCase
         $this->assertSame('Шаблон распределения', $translations['dp']['queue_uuid']);
         $this->assertStringContainsString('callbacks = {', $script);
         $this->assertStringContainsString('dpSettings: function ()', $script);
-        $this->assertStringContainsString('response.templates || response.queues', $script);
+        $this->assertTrue($manifest['dp']['settings']['queue_token']['required']);
+        $this->assertStringContainsString("authorizedRequest('GET', 'queues'", $script);
     }
 
     public function test_official_amo_crm_digital_pipeline_payload_resolves_lead_and_template(): void

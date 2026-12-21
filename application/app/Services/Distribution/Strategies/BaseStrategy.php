@@ -81,39 +81,24 @@ class BaseStrategy
         return $this;
     }
 
-    public function sliceSchedule()
+    public function sliceSchedule(): static
     {
-        $this->activeStaff = array_values($this->staffs ?? []);
-
-        //по графику?
-        if ($this->transaction->schedule) {
-
-            Log::debug(__METHOD__.' ДО отбора по рабочему графику  : ', [$this->staffs]);
-
-            $now = Carbon::now()->timezone($this->resolveTimezone());
-            $this->activeStaff = [];
-
-            //отбираем только тех, кто работает по графику сейчас
-            foreach ($this->staffs as $staffId) {
-                $staff = Staff::query()
-                    ->where('user_id', $this->user->id)
-                    ->where('staff_id', $staffId)
-                    ->first();
-                if (!$staff) {
-                    continue;
-                }
-
-                if (ScheduleEvaluator::isWorkingNow(
-                    $this->scheduleSettingsForStaff($staff),
-                    $now,
-                    $this->resolveTimezone()
-                )) {
-                    Log::info(__METHOD__ . ' staff_id => ' . $staff->id . ' is work');
-                    $this->activeStaff[] = $staff->staff_id;
-                }
+        $ids = array_values(array_unique(array_map('intval', $this->staffs ?? [])));
+        $useSchedule = $this->transaction->schedule || $this->transaction->type === Setting::STRATEGY_SCHEDULE;
+        $staffs = Staff::query()->where('user_id', $this->user->id)->whereIn('staff_id', $ids)
+            ->get()->keyBy('staff_id');
+        $timezone = $this->resolveTimezone();
+        $now = Carbon::now($timezone);
+        $this->activeStaff = [];
+        foreach ($ids as $id) {
+            $staff = $staffs->get($id);
+            if ($id <= 0 || ($staff && (!$staff->active || !$staff->distribution_available))) {
+                continue;
             }
-
-            Log::debug(__METHOD__.' ПОСЛЕ отбора по рабочему графику остались : ', $this->activeStaff);
+            if ($useSchedule && (!$staff || !ScheduleEvaluator::isWorkingNow($this->scheduleSettingsForStaff($staff), $now, $timezone))) {
+                continue;
+            }
+            $this->activeStaff[] = $id;
         }
 
         return $this;
@@ -172,18 +157,16 @@ class BaseStrategy
     //проверяет открытые сделки
     public function checkActiveGetStaff(Client $amoApi, Transaction $transaction) : bool|int
     {
-        $contactId = $transaction->contact_id;
+        if (($this->template['check_active'] ?? 'no') !== 'yes') {
+            return false;
+        }
 
+        $contactId = $transaction->contact_id;
         if (!$contactId) {
             $lead = $amoApi->service->leads()->find($transaction->lead_id);
             $contactId = $lead->contact->id ?? null;
         }
-
         if (!$contactId) {
-            return false;
-        }
-
-        if (($this->template['check_active'] ?? 'no') !== 'yes') {
             return false;
         }
 
@@ -198,11 +181,11 @@ class BaseStrategy
         }
 
         foreach ($leads as $lead) {
-            if ($lead->id === $transaction->lead_id) {
+            if ((int) $lead->id === (int) $transaction->lead_id) {
                 continue;
             }
 
-            if (in_array($lead->responsible_user_id, $this->staffs, true)) {
+            if (in_array((int) $lead->responsible_user_id, $this->activeStaff, true)) {
                 return (int)$lead->responsible_user_id;
             }
         }
@@ -272,6 +255,7 @@ class BaseStrategy
                     return [$queue, (int)$index, $queueUuid];
                 }
             }
+            return [[], null, null];
         }
 
         $templateIndex = is_numeric($this->transaction->template)

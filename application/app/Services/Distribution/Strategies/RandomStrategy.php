@@ -11,9 +11,7 @@ class RandomStrategy extends BaseStrategy
 
     public function getStaffId(): ?int
     {
-        $staffs = count($this->activeStaff) > 0
-            ? array_values($this->activeStaff)
-            : array_values($this->staffs ?? []);
+        $staffs = $this->activeStaff;
 
         if (count($staffs) === 0) {
             return null;
