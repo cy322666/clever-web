@@ -2,7 +2,7 @@ define(['jquery'], function ($) {
     var DEFAULT_API_BASE = 'https://app.clevercrm.pro/api/amocrm';
     var DEFAULT_APP_BASE = 'https://app.clevercrm.pro';
     var BLOCK_ID = 'clever-distribution-widget';
-    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.4';
+    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.5';
     var MENU_ITEM = 'clever_distribution';
 
     var Widget = function () {
@@ -12,6 +12,7 @@ define(['jquery'], function ($) {
         var dpRetries = 0;
         var dpTimer = null;
         var dpObserver = null;
+        var menuObserver = null;
         var menuClickHandler = null;
         var $menuItem = $();
         var dpQueueSelector = 'input[name="queue_uuid"], input[name$="[queue_uuid]"]';
@@ -19,6 +20,7 @@ define(['jquery'], function ($) {
         var statusValue = null;
         var statusBusy = false;
         var statusError = '';
+        var statusRequested = false;
 
         function configuredApiBase() {
             var value = '';
@@ -105,8 +107,10 @@ define(['jquery'], function ($) {
                 '.clever-distribution-settings__button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 13px;border:1px solid #f17822;border-radius:6px;background:#f17822;color:#fff;font-size:13px;font-weight:500;line-height:1.25;text-decoration:none;cursor:pointer}' +
                 '.clever-distribution-settings__button:hover{background:#d96516;color:#fff;text-decoration:none}' +
                 '.clever-distribution-menu-toggle{position:relative!important}' +
-                '.clever-distribution-menu-toggle::after{content:"";position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:#8793a1;box-shadow:0 0 0 2px rgba(255,255,255,.75)}' +
-                '.clever-distribution-menu-toggle--active::after{background:#20a464}' +
+                '.clever-distribution-menu-toggle::after{content:"?";position:absolute;top:5px;right:5px;min-width:20px;padding:2px 4px;border-radius:8px;background:#8793a1;color:#fff;font:700 8px/1 sans-serif;text-align:center;box-sizing:border-box;box-shadow:0 0 0 2px rgba(255,255,255,.7)}' +
+                '.clever-distribution-menu-toggle--active::after{content:"ВКЛ";background:#20a464}' +
+                '.clever-distribution-menu-toggle--inactive::after{content:"ВЫКЛ";background:#687584}' +
+                '.clever-distribution-menu-toggle--error::after{content:"!";background:#b33a32}' +
                 '.clever-distribution-menu-toggle--busy::after{animation:clever-distribution-pulse .8s ease-in-out infinite alternate}' +
                 '.clever-distribution-toast{position:fixed;right:20px;top:20px;z-index:100000;max-width:320px;padding:11px 15px;border-radius:7px;background:#26313c;color:#fff;font-size:14px;line-height:1.35;box-shadow:0 8px 24px rgba(0,0,0,.22)}' +
                 '.clever-distribution-toast--error{background:#b33a32}' +
@@ -223,6 +227,8 @@ define(['jquery'], function ($) {
         function paintMenuStatus() {
             var copy = self.i18n('availability');
             $menuItem.toggleClass('clever-distribution-menu-toggle--active', statusValue === true)
+                .toggleClass('clever-distribution-menu-toggle--inactive', statusValue === false)
+                .toggleClass('clever-distribution-menu-toggle--error', Boolean(statusError))
                 .toggleClass('clever-distribution-menu-toggle--busy', statusBusy)
                 .attr('aria-busy', statusBusy ? 'true' : 'false');
             if (statusValue === null) {
@@ -243,7 +249,10 @@ define(['jquery'], function ($) {
         }
 
         function toggleAvailability($item, complete) {
-            if (statusBusy) return;
+            if (statusBusy) {
+                window.setTimeout(function () { toggleAvailability($item, complete); }, 150);
+                return;
+            }
             if ($item && $item.length) {
                 $menuItem = $item.addClass('clever-distribution-menu-toggle');
             }
@@ -277,22 +286,91 @@ define(['jquery'], function ($) {
             }, failed);
         }
 
-        function menuItemFromEvent(event) {
-            var $candidate = $(event.target).closest('a, button, [role="button"], [role="link"]');
-            if (!$candidate.length) return $();
-            var marker = [
+        function menuMarker($candidate) {
+            return [
                 $candidate.attr('id'),
                 $candidate.attr('class'),
                 $candidate.attr('href'),
                 $candidate.attr('data-code'),
                 $candidate.attr('data-item-code'),
-                $candidate.attr('data-entity')
+                $candidate.attr('data-entity'),
+                $candidate.attr('data-id')
             ].join(' ');
-            if (marker.indexOf(MENU_ITEM) !== -1) return $candidate;
+        }
 
-            var title = $.trim($candidate.text()).replace(/\s+/g, ' ');
+        function isDistributionMenuItem($candidate) {
+            if (!$candidate.length) return false;
+            if (menuMarker($candidate).indexOf(MENU_ITEM) !== -1) return true;
             var rect = $candidate[0].getBoundingClientRect();
-            return title === self.i18n('availability').menu_title && rect.left < 320 ? $candidate : $();
+            var title = $.trim($candidate.text()).replace(/\s+/g, ' ');
+            return title === self.i18n('availability').menu_title &&
+                rect.left < 320 && rect.width < 320 && rect.height < 180;
+        }
+
+        function findMenuItem() {
+            var selectors = [
+                '[data-code="' + MENU_ITEM + '"]',
+                '[data-item-code="' + MENU_ITEM + '"]',
+                '[data-entity="' + MENU_ITEM + '"]',
+                '[data-id="' + MENU_ITEM + '"]',
+                '[href*="' + MENU_ITEM + '"]'
+            ];
+            var $coded = $(selectors.join(',')).first();
+            if ($coded.length) return $coded;
+
+            var result = $();
+            $('a, button, li, [role="button"], [role="link"], [class*="menu__item"], [class*="menu-item"]').each(function () {
+                if (isDistributionMenuItem($(this))) {
+                    result = $(this);
+                    return false;
+                }
+            });
+            return result;
+        }
+
+        function menuItemFromEvent(event) {
+            var path = event.composedPath ? event.composedPath() : $(event.target).parents().addBack().get();
+            var result = $();
+            path.some(function (node) {
+                if (!node || node.nodeType !== 1) return false;
+                var $candidate = $(node);
+                if (!isDistributionMenuItem($candidate)) return false;
+                result = $candidate;
+                return menuMarker($candidate).indexOf(MENU_ITEM) !== -1;
+            });
+            return result;
+        }
+
+        function loadMenuStatus() {
+            if (statusRequested || statusBusy) return;
+            statusRequested = true;
+            statusBusy = true;
+            statusError = '';
+            paintMenuStatus();
+            authorizedRequest('GET', 'availability', null, function (response) {
+                statusBusy = false;
+                if (typeof response.available !== 'boolean') {
+                    statusError = self.i18n('availability').invalid;
+                } else {
+                    statusValue = response.available;
+                }
+                paintMenuStatus();
+            }, function (message) {
+                statusBusy = false;
+                statusError = message;
+                paintMenuStatus();
+            });
+        }
+
+        function attachMenuItem() {
+            var $found = findMenuItem();
+            if (!$found.length) return;
+            if ($menuItem.length && $menuItem[0] !== $found[0]) {
+                $menuItem.removeClass('clever-distribution-menu-toggle clever-distribution-menu-toggle--active clever-distribution-menu-toggle--inactive clever-distribution-menu-toggle--error clever-distribution-menu-toggle--busy');
+            }
+            $menuItem = $found.addClass('clever-distribution-menu-toggle');
+            paintMenuStatus();
+            loadMenuStatus();
         }
 
         function bindMenuToggle() {
@@ -306,6 +384,11 @@ define(['jquery'], function ($) {
                 toggleAvailability($item);
             };
             document.addEventListener('click', menuClickHandler, true);
+            attachMenuItem();
+            if (!menuObserver && document.body && typeof window.MutationObserver === 'function') {
+                menuObserver = new window.MutationObserver(attachMenuItem);
+                menuObserver.observe(document.body, {childList: true, subtree: true});
+            }
         }
 
         function bindActions() {
@@ -473,14 +556,17 @@ define(['jquery'], function ($) {
                 statusBusy = false;
                 statusValue = null;
                 statusError = '';
+                statusRequested = false;
                 window.clearTimeout(dpTimer);
                 if (dpObserver) dpObserver.disconnect();
                 dpObserver = null;
+                if (menuObserver) menuObserver.disconnect();
+                menuObserver = null;
                 $('.clever-distribution-native-hidden').removeClass('clever-distribution-native-hidden');
                 $('#' + BLOCK_ID + ', #clever-distribution-settings, .clever-distribution-dp, .clever-distribution-toast').remove();
                 if (menuClickHandler) document.removeEventListener('click', menuClickHandler, true);
                 menuClickHandler = null;
-                $menuItem.removeClass('clever-distribution-menu-toggle clever-distribution-menu-toggle--active clever-distribution-menu-toggle--busy')
+                $menuItem.removeClass('clever-distribution-menu-toggle clever-distribution-menu-toggle--active clever-distribution-menu-toggle--inactive clever-distribution-menu-toggle--error clever-distribution-menu-toggle--busy')
                     .removeAttr('aria-busy aria-pressed title');
                 $menuItem = $();
                 $(document).off('.cleverDistribution');

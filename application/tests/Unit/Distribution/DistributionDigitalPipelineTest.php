@@ -26,6 +26,8 @@ class DistributionDigitalPipelineTest extends TestCase
             $this->assertStringContainsString("document.addEventListener('click', menuClickHandler, true)", $script);
             $this->assertStringContainsString('event.preventDefault()', $script);
             $this->assertStringContainsString("authorizedRequest('PUT', 'availability'", $script);
+            $this->assertStringContainsString('clever-distribution-menu-toggle--inactive', $script);
+            $this->assertStringContainsString('function loadMenuStatus()', $script);
             $this->assertStringNotContainsString('renderAvailabilityPage', $script);
             foreach (['manifest.json', 'script.js', 'i18n/ru.json', $menu['icon']] as $file) {
                 $this->assertSame(file_get_contents($directory.'/'.$file), $archive->getFromName($file), $file);
