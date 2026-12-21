@@ -2,9 +2,8 @@ define(['jquery'], function ($) {
     var DEFAULT_API_BASE = 'https://app.clevercrm.pro/api/amocrm';
     var DEFAULT_APP_BASE = 'https://app.clevercrm.pro';
     var BLOCK_ID = 'clever-distribution-widget';
-    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.2';
+    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.4';
     var MENU_ITEM = 'clever_distribution';
-    var PAGE_ID = 'clever-distribution-availability';
 
     var Widget = function () {
         var self = this;
@@ -13,7 +12,8 @@ define(['jquery'], function ($) {
         var dpRetries = 0;
         var dpTimer = null;
         var dpObserver = null;
-        var menuObserver = null;
+        var menuClickHandler = null;
+        var $menuItem = $();
         var dpQueueSelector = 'input[name="queue_uuid"], input[name$="[queue_uuid]"]';
         var dpTokenSelector = 'input[name="queue_token"], input[name$="[queue_token]"]';
         var statusValue = null;
@@ -104,18 +104,13 @@ define(['jquery'], function ($) {
                 '.clever-distribution-settings__text{margin:0 0 12px;color:#64707d;font-size:13px;line-height:1.45}' +
                 '.clever-distribution-settings__button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 13px;border:1px solid #f17822;border-radius:6px;background:#f17822;color:#fff;font-size:13px;font-weight:500;line-height:1.25;text-decoration:none;cursor:pointer}' +
                 '.clever-distribution-settings__button:hover{background:#d96516;color:#fff;text-decoration:none}' +
-                '#' + PAGE_ID + '{padding:24px;max-width:600px;color:var(--palette-text-primary,inherit)}' +
-                '#' + PAGE_ID + ' h1{margin:0 0 20px;font-size:24px;font-weight:600;line-height:1.25}' +
-                '#' + PAGE_ID + ' p{margin:8px 0;font-size:14px;line-height:1.5}' +
-                '#' + PAGE_ID + ' [hidden]{display:none!important}' +
-                '#' + PAGE_ID + ' [role=switch]{display:inline-flex;align-items:center;gap:10px;min-height:40px;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}' +
-                '#' + PAGE_ID + ' [role=switch]:disabled{opacity:.7;cursor:wait}' +
-                '#' + PAGE_ID + ' button:focus-visible{outline:2px solid currentColor;outline-offset:3px}' +
-                '#' + PAGE_ID + ' .availability-track{box-sizing:border-box;width:38px;height:22px;padding:3px;border:1px solid transparent;border-radius:12px;background:#737e8b}' +
-                '#' + PAGE_ID + ' .availability-track::before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:white}' +
-                '#' + PAGE_ID + ' [aria-checked=true] .availability-track{background:#25754e}' +
-                '#' + PAGE_ID + ' [aria-checked=true] .availability-track::before{transform:translateX(16px)}' +
-                '#' + PAGE_ID + ' .availability-retry{padding:4px 10px;border:1px solid currentColor;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}' +
+                '.clever-distribution-menu-toggle{position:relative!important}' +
+                '.clever-distribution-menu-toggle::after{content:"";position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:#8793a1;box-shadow:0 0 0 2px rgba(255,255,255,.75)}' +
+                '.clever-distribution-menu-toggle--active::after{background:#20a464}' +
+                '.clever-distribution-menu-toggle--busy::after{animation:clever-distribution-pulse .8s ease-in-out infinite alternate}' +
+                '.clever-distribution-toast{position:fixed;right:20px;top:20px;z-index:100000;max-width:320px;padding:11px 15px;border-radius:7px;background:#26313c;color:#fff;font-size:14px;line-height:1.35;box-shadow:0 8px 24px rgba(0,0,0,.22)}' +
+                '.clever-distribution-toast--error{background:#b33a32}' +
+                '@keyframes clever-distribution-pulse{to{opacity:.35}}' +
                 '.clever-distribution-dp{margin-top:8px}' +
                 '.clever-distribution-native-hidden{display:none!important}' +
                 '.clever-distribution-dp__select{width:100%;height:40px;border:1px solid #d7dadd;background:#fff;color:#313942;padding:0 10px;font-size:14px;outline:none}' +
@@ -214,79 +209,103 @@ define(['jquery'], function ($) {
             }
         }
 
-        function renderAvailabilityPage(host) {
-            injectStyles();
-            if (!host.querySelector('#' + PAGE_ID)) {
-                var copy = self.i18n('availability');
-                var $page = $('<section id="' + PAGE_ID + '" aria-labelledby="' + PAGE_ID + '-title">' +
-                    '<h1 id="' + PAGE_ID + '-title"></h1>' +
-                    '<button type="button" role="switch" aria-checked="false" disabled hidden>' +
-                    '<span class="availability-track" aria-hidden="true"></span><span class="availability-label"></span></button>' +
-                    '<p class="availability-scope"></p><p role="status"></p>' +
-                    '<button type="button" class="availability-retry" hidden></button></section>');
-                $page.find('h1').text(copy.menu_title);
-                $page.find('.availability-label').text(copy.toggle);
-                $page.find('.availability-scope').text(copy.scope);
-                $page.find('[role=switch]').on('click', function () {
-                    if (!statusBusy && statusValue !== null) loadAvailability(!statusValue);
-                });
-                $page.find('.availability-retry').text(copy.retry).on('click', function () { loadAvailability(); });
-                $(host).append($page);
-            }
-            loadAvailability();
-        }
-
         function openMenuPage(params) {
-            if (menuObserver) menuObserver.disconnect();
             if (!params || params.item_code !== MENU_ITEM ||
                 (params.location !== 'widget_page' && params.location !== 'widget-page')) return true;
 
             destroyed = false;
-            var hostId = 'work-area-' + self.get_settings().widget_code;
-            function mount() {
-                var host = document.getElementById(hostId);
-                if (!host) return false;
-                if (menuObserver) menuObserver.disconnect();
-                renderAvailabilityPage(host);
-                return true;
-            }
-            if (!mount() && document.body && window.MutationObserver) {
-                menuObserver = new window.MutationObserver(mount);
-                menuObserver.observe(document.body, {childList: true, subtree: true});
-            }
+            toggleAvailability($(), function () {
+                if (window.history.length > 1) window.history.back();
+            });
             return true;
         }
 
-        function paintStatus() {
-            var $page = $('#' + PAGE_ID);
+        function paintMenuStatus() {
             var copy = self.i18n('availability');
-            var known = statusValue !== null;
-            var message = statusValue ? copy.active : copy.inactive;
-            if (statusBusy) message = known ? copy.saving : copy.loading;
-            $page.find('[role=switch]').prop('hidden', !known).prop('disabled', statusBusy || !known)
-                .attr('aria-checked', statusValue === true ? 'true' : 'false');
-            $page.find('[role=status]').text(statusError || message);
-            $page.find('.availability-retry').prop('hidden', !statusError);
+            $menuItem.toggleClass('clever-distribution-menu-toggle--active', statusValue === true)
+                .toggleClass('clever-distribution-menu-toggle--busy', statusBusy)
+                .attr('aria-busy', statusBusy ? 'true' : 'false');
+            if (statusValue === null) {
+                $menuItem.removeAttr('aria-pressed');
+            } else {
+                $menuItem.attr('aria-pressed', statusValue ? 'true' : 'false')
+                    .attr('title', statusValue ? copy.active : copy.inactive);
+            }
         }
 
-        function loadAvailability(value) {
-            if (statusBusy) { paintStatus(); return; }
-            var saving = typeof value === 'boolean';
+        function showAvailabilityMessage(message, isError) {
+            injectStyles();
+            $('.clever-distribution-toast').remove();
+            var $toast = $('<div class="clever-distribution-toast" role="status">').text(message);
+            if (isError) $toast.addClass('clever-distribution-toast--error');
+            $('body').append($toast);
+            window.setTimeout(function () { $toast.fadeOut(150, function () { $toast.remove(); }); }, 2200);
+        }
+
+        function toggleAvailability($item, complete) {
+            if (statusBusy) return;
+            if ($item && $item.length) {
+                $menuItem = $item.addClass('clever-distribution-menu-toggle');
+            }
             statusBusy = true;
             statusError = '';
-            paintStatus();
+            paintMenuStatus();
             function failed(message) {
                 statusBusy = false;
-                statusValue = null;
                 statusError = message;
-                paintStatus();
+                paintMenuStatus();
+                showAvailabilityMessage(message, true);
+                if (complete) complete();
             }
-            authorizedRequest(saving ? 'PUT' : 'GET', 'availability', saving ? {available: value} : null, function (response) {
+            function save(value) {
+                authorizedRequest('PUT', 'availability', {available: value}, function (response) {
+                    if (typeof response.available !== 'boolean') { failed(self.i18n('availability').invalid); return; }
+                    statusValue = response.available;
+                    statusBusy = false;
+                    paintMenuStatus();
+                    showAvailabilityMessage(statusValue ? 'Распределение включено' : 'Распределение выключено');
+                    if (complete) complete();
+                }, failed);
+            }
+            if (statusValue !== null) {
+                save(!statusValue);
+                return;
+            }
+            authorizedRequest('GET', 'availability', null, function (response) {
                 if (typeof response.available !== 'boolean') { failed(self.i18n('availability').invalid); return; }
-                statusValue = response.available;
-                statusBusy = false;
-                paintStatus();
+                save(!response.available);
             }, failed);
+        }
+
+        function menuItemFromEvent(event) {
+            var $candidate = $(event.target).closest('a, button, [role="button"], [role="link"]');
+            if (!$candidate.length) return $();
+            var marker = [
+                $candidate.attr('id'),
+                $candidate.attr('class'),
+                $candidate.attr('href'),
+                $candidate.attr('data-code'),
+                $candidate.attr('data-item-code'),
+                $candidate.attr('data-entity')
+            ].join(' ');
+            if (marker.indexOf(MENU_ITEM) !== -1) return $candidate;
+
+            var title = $.trim($candidate.text()).replace(/\s+/g, ' ');
+            var rect = $candidate[0].getBoundingClientRect();
+            return title === self.i18n('availability').menu_title && rect.left < 320 ? $candidate : $();
+        }
+
+        function bindMenuToggle() {
+            if (menuClickHandler) document.removeEventListener('click', menuClickHandler, true);
+            menuClickHandler = function (event) {
+                var $item = menuItemFromEvent(event);
+                if (!$item.length) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+                toggleAvailability($item);
+            };
+            document.addEventListener('click', menuClickHandler, true);
         }
 
         function bindActions() {
@@ -295,6 +314,7 @@ define(['jquery'], function ($) {
                     event.preventDefault();
                     window.setTimeout(openCleverSettings, 0);
                 });
+            bindMenuToggle();
         }
 
         function findDpAction() {
@@ -456,10 +476,13 @@ define(['jquery'], function ($) {
                 window.clearTimeout(dpTimer);
                 if (dpObserver) dpObserver.disconnect();
                 dpObserver = null;
-                if (menuObserver) menuObserver.disconnect();
-                menuObserver = null;
                 $('.clever-distribution-native-hidden').removeClass('clever-distribution-native-hidden');
-                $('#' + BLOCK_ID + ', #' + PAGE_ID + ', #clever-distribution-settings, .clever-distribution-dp').remove();
+                $('#' + BLOCK_ID + ', #clever-distribution-settings, .clever-distribution-dp, .clever-distribution-toast').remove();
+                if (menuClickHandler) document.removeEventListener('click', menuClickHandler, true);
+                menuClickHandler = null;
+                $menuItem.removeClass('clever-distribution-menu-toggle clever-distribution-menu-toggle--active clever-distribution-menu-toggle--busy')
+                    .removeAttr('aria-busy aria-pressed title');
+                $menuItem = $();
                 $(document).off('.cleverDistribution');
             }
         };

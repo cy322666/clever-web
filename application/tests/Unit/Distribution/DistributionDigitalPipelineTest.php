@@ -9,7 +9,7 @@ use ZipArchive;
 
 class DistributionDigitalPipelineTest extends TestCase
 {
-    public function test_public_archive_exposes_the_manager_page_at_the_end_of_the_menu(): void
+    public function test_public_archive_exposes_the_manager_toggle_at_the_end_of_the_menu(): void
     {
         $directory = public_path('amocrm/distribution');
         $archive = new ZipArchive();
@@ -18,9 +18,15 @@ class DistributionDigitalPipelineTest extends TestCase
             $manifest = json_decode($archive->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
             $locale = json_decode($archive->getFromName('i18n/ru.json'), true, flags: JSON_THROW_ON_ERROR);
             $menu = $manifest['left_menu']['clever_distribution'];
+            $this->assertContains('everywhere', $manifest['locations']);
             $this->assertContains('widget_page', $manifest['locations']);
             $this->assertArrayNotHasKey('sort', $menu);
             $this->assertSame('Распределение', data_get($locale, $menu['title']));
+            $script = $archive->getFromName('script.js');
+            $this->assertStringContainsString("document.addEventListener('click', menuClickHandler, true)", $script);
+            $this->assertStringContainsString('event.preventDefault()', $script);
+            $this->assertStringContainsString("authorizedRequest('PUT', 'availability'", $script);
+            $this->assertStringNotContainsString('renderAvailabilityPage', $script);
             foreach (['manifest.json', 'script.js', 'i18n/ru.json', $menu['icon']] as $file) {
                 $this->assertSame(file_get_contents($directory.'/'.$file), $archive->getFromName($file), $file);
             }
