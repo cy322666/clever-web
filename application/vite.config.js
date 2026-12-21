@@ -10,6 +10,7 @@ export default defineConfig({
         laravel({
             input: [
                 'resources/css/app.css',
+                'resources/css/filament-layout.css',
                 'resources/css/filament-workflows.css',
                 'resources/js/app.js',
                 'resources/js/workflows.js',

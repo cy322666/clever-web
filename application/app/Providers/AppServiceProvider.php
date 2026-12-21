@@ -146,6 +146,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         FilamentView::registerRenderHook(
+            PanelsRenderHook::STYLES_AFTER,
+            fn(): string => $this->optionalViteAsset('resources/css/filament-layout.css'),
+        );
+
+        FilamentView::registerRenderHook(
             PanelsRenderHook::SCRIPTS_AFTER,
             fn(): string => $this->optionalViteAsset('resources/js/app.js'),
         );
