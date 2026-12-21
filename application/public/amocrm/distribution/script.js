@@ -2,7 +2,9 @@ define(['jquery'], function ($) {
     var DEFAULT_API_BASE = 'https://app.clevercrm.pro/api/amocrm';
     var DEFAULT_APP_BASE = 'https://app.clevercrm.pro';
     var BLOCK_ID = 'clever-distribution-widget';
-    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.0';
+    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.1';
+    var MENU_ITEM = 'clever_distribution';
+    var PAGE_ID = 'clever-distribution-availability';
 
     var Widget = function () {
         var self = this;
@@ -11,6 +13,7 @@ define(['jquery'], function ($) {
         var dpRetries = 0;
         var dpTimer = null;
         var dpObserver = null;
+        var menuObserver = null;
         var dpQueueSelector = 'input[name="queue_uuid"], input[name$="[queue_uuid]"]';
         var dpTokenSelector = 'input[name="queue_token"], input[name$="[queue_token]"]';
         var statusValue = null;
@@ -101,9 +104,18 @@ define(['jquery'], function ($) {
                 '.clever-distribution-settings__text{margin:0 0 12px;color:#64707d;font-size:13px;line-height:1.45}' +
                 '.clever-distribution-settings__button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 13px;border:1px solid #f17822;border-radius:6px;background:#f17822;color:#fff;font-size:13px;font-weight:500;line-height:1.25;text-decoration:none;cursor:pointer}' +
                 '.clever-distribution-settings__button:hover{background:#d96516;color:#fff;text-decoration:none}' +
-                '.clever-distribution-availability{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px}' +
-                '.clever-distribution-availability select{font:inherit;min-height:32px;border:1px solid #ccd2da;border-radius:5px;background:white;color:#202226;padding:3px 8px}' +
-                '.clever-distribution-availability [role=status]{color:#724324;font-size:12px}' +
+                '#' + PAGE_ID + '{padding:24px;max-width:600px;color:var(--palette-text-primary,inherit)}' +
+                '#' + PAGE_ID + ' h1{margin:0 0 20px;font-size:24px;font-weight:600;line-height:1.25}' +
+                '#' + PAGE_ID + ' p{margin:8px 0;font-size:14px;line-height:1.5}' +
+                '#' + PAGE_ID + ' [hidden]{display:none!important}' +
+                '#' + PAGE_ID + ' [role=switch]{display:inline-flex;align-items:center;gap:10px;min-height:40px;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}' +
+                '#' + PAGE_ID + ' [role=switch]:disabled{opacity:.7;cursor:wait}' +
+                '#' + PAGE_ID + ' button:focus-visible{outline:2px solid currentColor;outline-offset:3px}' +
+                '#' + PAGE_ID + ' .availability-track{box-sizing:border-box;width:38px;height:22px;padding:3px;border:1px solid transparent;border-radius:12px;background:#737e8b}' +
+                '#' + PAGE_ID + ' .availability-track::before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:white}' +
+                '#' + PAGE_ID + ' [aria-checked=true] .availability-track{background:#25754e}' +
+                '#' + PAGE_ID + ' [aria-checked=true] .availability-track::before{transform:translateX(16px)}' +
+                '#' + PAGE_ID + ' .availability-retry{padding:4px 10px;border:1px solid currentColor;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}' +
                 '.clever-distribution-dp{margin-top:8px}' +
                 '.clever-distribution-native-hidden{display:none!important}' +
                 '.clever-distribution-dp__select{width:100%;height:40px;border:1px solid #d7dadd;background:#fff;color:#313942;padding:0 10px;font-size:14px;outline:none}' +
@@ -121,7 +133,6 @@ define(['jquery'], function ($) {
                 '<div id="' + BLOCK_ID + '" class="clever-distribution-card">',
                 header,
                 '<div class="clever-distribution-card__body">',
-                statusMarkup(),
                 '<p class="clever-distribution-card__text">Шаблоны распределения настраиваются в Clever и доступны в бизнес-процессах amoCRM.</p>',
                 '<a class="clever-distribution-card__button js-clever-distribution-open" href="' + cleverSettingsUrl() + '" target="_blank" rel="noopener">Открыть настройки</a>',
                 '</div>',
@@ -138,14 +149,12 @@ define(['jquery'], function ($) {
                 captionLogoUrl() + '" alt=""><span class="clever-distribution-card__title">Распределение Clever</span></div>';
             if (typeof self.render_template === 'function') {
                 self.render_template({caption: {class_name: 'clever_distribution_caption', html: header}, body: '', render: renderCard('')});
-                loadAvailability();
                 return;
             }
             var $container = $('.card-widgets__widget-clever_distribution, .widgets-card__widgets, .card-widgets').first();
 
             if ($container.length) {
                 $container.append(renderCard(header));
-                loadAvailability();
             }
         }
 
@@ -160,7 +169,6 @@ define(['jquery'], function ($) {
             var html = [
                 '<div id="clever-distribution-settings" class="clever-distribution-settings">',
                 '<div class="clever-distribution-settings__title">Распределение Clever</div>',
-                statusMarkup(),
                 '<p class="clever-distribution-settings__text">Создайте шаблоны распределения в Clever, затем выберите нужный шаблон в бизнес-процессе воронки amoCRM.</p>',
                 '<a class="clever-distribution-settings__button js-clever-distribution-open" href="' + cleverSettingsUrl() + '" target="_blank" rel="noopener">Открыть Clever</a>',
                 '</div>'
@@ -169,7 +177,6 @@ define(['jquery'], function ($) {
             if ($anchor.length) {
                 $anchor.append(html);
                 bindActions();
-                loadAvailability();
             }
         }
 
@@ -207,19 +214,59 @@ define(['jquery'], function ($) {
             }
         }
 
-        function statusMarkup() {
-            return '<div class="clever-distribution-availability"><label>Мой статус ' +
-                '<select class="js-distribution-status" disabled><option value="" disabled>Загрузка…</option>' +
-                '<option value="active">Активен</option><option value="inactive">Неактивен</option></select></label>' +
-                '<span role="status"></span><button type="button" class="js-distribution-status-retry" hidden>Повторить</button></div>';
+        function renderAvailabilityPage(host) {
+            injectStyles();
+            if (!host.querySelector('#' + PAGE_ID)) {
+                var copy = self.i18n('availability');
+                var $page = $('<section id="' + PAGE_ID + '" aria-labelledby="' + PAGE_ID + '-title">' +
+                    '<h1 id="' + PAGE_ID + '-title"></h1>' +
+                    '<button type="button" role="switch" aria-checked="false" disabled hidden>' +
+                    '<span class="availability-track" aria-hidden="true"></span><span class="availability-label"></span></button>' +
+                    '<p class="availability-scope"></p><p role="status"></p>' +
+                    '<button type="button" class="availability-retry" hidden></button></section>');
+                $page.find('h1').text(copy.menu_title);
+                $page.find('.availability-label').text(copy.toggle);
+                $page.find('.availability-scope').text(copy.scope);
+                $page.find('[role=switch]').on('click', function () {
+                    if (!statusBusy && statusValue !== null) loadAvailability(!statusValue);
+                });
+                $page.find('.availability-retry').text(copy.retry).on('click', function () { loadAvailability(); });
+                $(host).append($page);
+            }
+            loadAvailability();
+        }
+
+        function openMenuPage(params) {
+            if (menuObserver) menuObserver.disconnect();
+            if (!params || params.item_code !== MENU_ITEM ||
+                (params.location !== 'widget_page' && params.location !== 'widget-page')) return true;
+
+            destroyed = false;
+            var hostId = 'work-area-' + self.get_settings().widget_code;
+            function mount() {
+                var host = document.getElementById(hostId);
+                if (!host) return false;
+                if (menuObserver) menuObserver.disconnect();
+                renderAvailabilityPage(host);
+                return true;
+            }
+            if (!mount() && document.body && window.MutationObserver) {
+                menuObserver = new window.MutationObserver(mount);
+                menuObserver.observe(document.body, {childList: true, subtree: true});
+            }
+            return true;
         }
 
         function paintStatus() {
-            var $status = $('.clever-distribution-availability');
-            $status.find('select').val(statusValue === null ? '' : (statusValue ? 'active' : 'inactive'))
-                .prop('disabled', statusBusy || statusValue === null);
-            $status.find('[role="status"]').text(statusError);
-            $status.find('.js-distribution-status-retry').prop('hidden', !statusError);
+            var $page = $('#' + PAGE_ID);
+            var copy = self.i18n('availability');
+            var known = statusValue !== null;
+            var message = statusValue ? copy.active : copy.inactive;
+            if (statusBusy) message = known ? copy.saving : copy.loading;
+            $page.find('[role=switch]').prop('hidden', !known).prop('disabled', statusBusy || !known)
+                .attr('aria-checked', statusValue === true ? 'true' : 'false');
+            $page.find('[role=status]').text(statusError || message);
+            $page.find('.availability-retry').prop('hidden', !statusError);
         }
 
         function loadAvailability(value) {
@@ -235,7 +282,7 @@ define(['jquery'], function ($) {
                 paintStatus();
             }
             authorizedRequest(saving ? 'PUT' : 'GET', 'availability', saving ? {available: value} : null, function (response) {
-                if (typeof response.available !== 'boolean') { failed('Не удалось прочитать статус.'); return; }
+                if (typeof response.available !== 'boolean') { failed(self.i18n('availability').invalid); return; }
                 statusValue = response.available;
                 statusBusy = false;
                 paintStatus();
@@ -244,8 +291,6 @@ define(['jquery'], function ($) {
 
         function bindActions() {
             $(document).off('.cleverDistribution')
-                .on('change.cleverDistribution', '.js-distribution-status', function () { loadAvailability($(this).val() === 'active'); })
-                .on('click.cleverDistribution', '.js-distribution-status-retry', function () { loadAvailability(); })
                 .on('click.cleverDistribution', '.js-clever-distribution-open', function (event) {
                     event.preventDefault();
                     window.setTimeout(openCleverSettings, 0);
@@ -368,6 +413,7 @@ define(['jquery'], function ($) {
         }
 
         this.callbacks = {
+            initMenuPage: openMenuPage,
             render: function () {
                 destroyed = false;
                 mountLeadCard();
@@ -410,8 +456,10 @@ define(['jquery'], function ($) {
                 window.clearTimeout(dpTimer);
                 if (dpObserver) dpObserver.disconnect();
                 dpObserver = null;
+                if (menuObserver) menuObserver.disconnect();
+                menuObserver = null;
                 $('.clever-distribution-native-hidden').removeClass('clever-distribution-native-hidden');
-                $('#' + BLOCK_ID + ', #clever-distribution-settings, .clever-distribution-dp').remove();
+                $('#' + BLOCK_ID + ', #' + PAGE_ID + ', #clever-distribution-settings, .clever-distribution-dp').remove();
                 $(document).off('.cleverDistribution');
             }
         };

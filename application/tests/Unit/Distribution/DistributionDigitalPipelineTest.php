@@ -5,9 +5,30 @@ namespace Tests\Unit\Distribution;
 use App\Http\Controllers\Api\DistributionController;
 use ReflectionMethod;
 use Tests\TestCase;
+use ZipArchive;
 
 class DistributionDigitalPipelineTest extends TestCase
 {
+    public function test_public_archive_exposes_the_manager_page_at_the_end_of_the_menu(): void
+    {
+        $directory = public_path('amocrm/distribution');
+        $archive = new ZipArchive();
+        $this->assertTrue($archive->open($directory.'/widget.zip', ZipArchive::RDONLY));
+        try {
+            $manifest = json_decode($archive->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
+            $locale = json_decode($archive->getFromName('i18n/ru.json'), true, flags: JSON_THROW_ON_ERROR);
+            $menu = $manifest['left_menu']['clever_distribution'];
+            $this->assertContains('widget_page', $manifest['locations']);
+            $this->assertArrayNotHasKey('sort', $menu);
+            $this->assertSame('Распределение', data_get($locale, $menu['title']));
+            foreach (['manifest.json', 'script.js', 'i18n/ru.json', $menu['icon']] as $file) {
+                $this->assertSame(file_get_contents($directory.'/'.$file), $archive->getFromName($file), $file);
+            }
+        } finally {
+            $archive->close();
+        }
+    }
+
     public function test_widget_exposes_distribution_template_selector_in_digital_pipeline(): void
     {
         $manifest = json_decode(
