@@ -30,13 +30,13 @@ class WorkflowManualAmoCrmRunService
         return $this->startForEntry($workflow, $account, $leadId, $input, 'digital-pipeline');
     }
 
-    public function startButtonForLead(Workflow $workflow, Account $account, int $leadId, array $input = []): array
+    public function startButtonForLead(Workflow $workflow, Account $account, int $leadId, array $input = [], ?int $initiatorUserId = null): array
     {
         $input['source'] = $input['widget_source'] = 'amocrm-button';
-        return $this->startForEntry($workflow, $account, $leadId, $input, 'amo-button');
+        return $this->startForEntry($workflow, $account, $leadId, $input, 'amo-button', 'lead', $initiatorUserId);
     }
 
-    public function startBulkForEntity(Workflow $workflow, Account $account, string $entityType, int $entityId): array
+    public function startBulkForEntity(Workflow $workflow, Account $account, string $entityType, int $entityId, ?int $initiatorUserId = null): array
     {
         if (! in_array($entityType, ['lead', 'contact', 'company'], true) || $entityId < 1) {
             throw new \InvalidArgumentException('Некорректная сущность для массового запуска.');
@@ -45,12 +45,16 @@ class WorkflowManualAmoCrmRunService
         return $this->startForEntry($workflow, $account, $entityId, [
             'source' => 'amocrm-list-bulk',
             'widget_source' => 'amocrm-list-bulk',
-        ], 'amo-bulk', $entityType);
+        ], 'amo-bulk', $entityType, $initiatorUserId);
     }
 
-    private function startForEntry(Workflow $workflow, Account $account, int $leadId, array $input, string $startType, string $entityType = 'lead'): array
+    private function startForEntry(Workflow $workflow, Account $account, int $leadId, array $input, string $startType, string $entityType = 'lead', ?int $initiatorUserId = null): array
     {
-        $triggerData = $this->triggerData($workflow, $account, $leadId, $input, $entityType);
+        if ($initiatorUserId !== null && $initiatorUserId < 1) {
+            throw new \InvalidArgumentException('Некорректный ID пользователя запуска amoCRM.');
+        }
+
+        $triggerData = $this->triggerData($workflow, $account, $leadId, $input, $entityType, $initiatorUserId);
         $triggerData['event'] = $triggerData['action'] = $startType;
         $triggerData['is_manual'] = $startType === 'manual';
         $triggerSource = $startType === 'manual' ? TriggerType::MANUAL : TriggerType::WEBHOOK;
@@ -93,13 +97,14 @@ class WorkflowManualAmoCrmRunService
      * @param  array<string, mixed>  $input
      * @return array<string, mixed>
      */
-    private function triggerData(Workflow $workflow, Account $account, int $entityId, array $input, string $entityType): array
+    private function triggerData(Workflow $workflow, Account $account, int $entityId, array $input, string $entityType, ?int $initiatorUserId): array
     {
         $receivedAt = now()->toIso8601String();
         $item = [
             'id' => $entityId,
             'name' => (string) ($input[$entityType.'_name'] ?? ''),
         ];
+        $initiator = $initiatorUserId !== null ? ['initiator' => ['id' => $initiatorUserId]] : [];
 
         return [
             'source' => (string) ($input['source'] ?? 'amocrm-widget'),
@@ -109,7 +114,7 @@ class WorkflowManualAmoCrmRunService
             'action' => 'manual',
             'workflow_id' => (int) $workflow->id,
             'is_manual' => true,
-            'item' => $item,
+            'item' => $item + $initiator,
             $entityType => $item,
             'payload' => [
                 $entityType.'_id' => $entityId,
@@ -133,6 +138,6 @@ class WorkflowManualAmoCrmRunService
             ],
             'received_at' => $receivedAt,
             'triggered_at' => $receivedAt,
-        ];
+        ] + $initiator;
     }
 }

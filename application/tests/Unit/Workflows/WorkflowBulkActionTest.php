@@ -86,9 +86,10 @@ class WorkflowBulkActionTest extends TestCase
         $runs = $this->createMock(WorkflowManualAmoCrmRunService::class);
         $runs->expects($this->never())->method('startForLead');
         $runs->expects($this->never())->method('startButtonForLead');
-        $runs->expects($this->exactly(3))->method('startBulkForEntity')->willReturnCallback(function ($workflow, $account, $type, $id) use (&$calls) {
+        $runs->expects($this->exactly(3))->method('startBulkForEntity')->willReturnCallback(function ($workflow, $account, $type, $id, $initiatorUserId) use (&$calls) {
             $this->assertSame(1, $workflow->id);
             $this->assertSame(1, $account->id);
+            $this->assertSame(9, $initiatorUserId);
             $calls[] = ['type' => $type, 'id' => $id];
             $id = count($calls);
             return ['run_id' => $id, 'run_ulid' => 'test-'.$id];
@@ -178,7 +179,7 @@ class WorkflowBulkActionTest extends TestCase
             }
             $executor = $this->createMock(WorkflowExecutor::class);
             $executor->expects($this->exactly(2))->method('start')->with($workflow, null, TriggerType::WEBHOOK, 1)->willReturnOnConsecutiveCalls(...$runs);
-            $result = (new WorkflowManualAmoCrmRunService($executor))->startBulkForEntity($workflow, Account::findOrFail(1), $entityType, 42);
+            $result = (new WorkflowManualAmoCrmRunService($executor))->startBulkForEntity($workflow, Account::findOrFail(1), $entityType, 42, 9);
             $this->assertCount(2, $result['runs']);
             $this->assertSame(['trigger:bulk', 'trigger:bulk2'], array_column($contexts, '_workflow_start_node_id'));
             foreach ($contexts as $context) {
@@ -187,6 +188,8 @@ class WorkflowBulkActionTest extends TestCase
                 $this->assertSame('amocrm-list-bulk', $context['source']);
                 $this->assertFalse($context['is_manual']);
                 $this->assertSame(42, $context['item']['id']);
+                $this->assertSame(9, $context['initiator']['id']);
+                $this->assertSame(9, $context['item']['initiator']['id']);
                 $this->assertSame(42, $context[$entityType]['id']);
                 $this->assertSame(42, $context['payload'][$entityType.'_id']);
                 $this->assertSame($entityType, $context['widget']['entity']);
@@ -196,6 +199,16 @@ class WorkflowBulkActionTest extends TestCase
             }
         }
         Bus::assertDispatchedTimes(ExecuteWorkflowJob::class, 6);
+    }
+
+    public function test_invalid_initiator_is_rejected_before_starting_a_run(): void
+    {
+        $executor = $this->createMock(WorkflowExecutor::class);
+        $executor->expects($this->never())->method('start');
+        $this->expectException(\InvalidArgumentException::class);
+        (new WorkflowManualAmoCrmRunService($executor))->startBulkForEntity(
+            new Workflow, Account::findOrFail(1), 'contact', 42, 0,
+        );
     }
 
     public function test_bulk_trigger_is_available_in_editor_and_survives_transfer(): void

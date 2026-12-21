@@ -150,6 +150,7 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             ]]),
             'https://sample.amocrm.ru/api/v4/leads/80' => Http::response(['id' => 80]),
             'https://sample.amocrm.ru/api/v4/contacts/81' => Http::response(['id' => 81]),
+            'https://sample.amocrm.ru/api/v4/companies/82' => Http::response(['id' => 82]),
         ]);
 
         $this->flow(1, 1, 'amo-button');
@@ -171,11 +172,13 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
 
         $card = $this->postJson($base.'/run', [
             'workflow_id' => 1, 'lead_id' => 80, 'source' => 'amo-button',
+            'initiator_user_id' => 999, 'initiator' => ['id' => 999],
         ], $headers)->assertAccepted()->json('run_id');
         $bulk = $this->postJson($base.'/bulk-run', [
             'workflow_id' => 2, 'source' => 'amo-bulk',
-            'entities' => [['type' => 'lead', 'id' => 80], ['type' => 'contact', 'id' => 81]],
-        ], $headers)->assertAccepted()->assertJsonPath('entity_count', 2)->json('run_ids');
+            'entities' => [['type' => 'lead', 'id' => 80], ['type' => 'contact', 'id' => 81], ['type' => 'company', 'id' => 82]],
+            'initiator_user_id' => 999, 'initiator' => ['id' => 999],
+        ], $headers)->assertAccepted()->assertJsonPath('entity_count', 3)->json('run_ids');
         $pipeline = $this->postJson('/api/amocrm/workflows/digital-pipeline', [
             'account_id' => 301, 'subdomain' => 'sample',
             'action' => ['settings' => ['widget' => ['settings' => [
@@ -188,10 +191,11 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             $card => [1, 'amo-button', 'lead', 80],
             $bulk[0] => [2, 'amo-bulk', 'lead', 80],
             $bulk[1] => [2, 'amo-bulk', 'contact', 81],
+            $bulk[2] => [2, 'amo-bulk', 'company', 82],
             $pipeline => [3, 'digital-pipeline', 'lead', 80],
         ];
         $runs = DB::table('workflow_runs')->orderBy('id')->get()->keyBy('id');
-        $this->assertCount(4, $runs);
+        $this->assertCount(5, $runs);
         foreach ($expected as $runId => [$workflowId, $start, $entityType, $entityId]) {
             $run = $runs[$runId];
             $trigger = json_decode($run->context_data, true, flags: JSON_THROW_ON_ERROR)['trigger_data'];
@@ -200,8 +204,20 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             $this->assertSame($start, $trigger['event']);
             $this->assertSame($entityType, $trigger['entity']);
             $this->assertSame($entityId, $trigger['entity_id']);
+            $this->assertSame(1, (int) $run->triggered_by);
+            if ($start === 'digital-pipeline') {
+                $this->assertArrayNotHasKey('initiator', $trigger);
+                $this->assertArrayNotHasKey('initiator', $trigger['item']);
+            } else {
+                $this->assertSame(42, $trigger['initiator']['id']);
+                $this->assertSame(42, $trigger['item']['initiator']['id']);
+                $context = new \App\Workflows\Context\WorkflowContext($trigger);
+                $this->assertSame(['responsible_user_id' => 42], $context->resolve([
+                    'responsible_user_id' => '{{ $("trigger").initiator.id }}',
+                ]));
+            }
         }
-        Bus::assertDispatchedTimes(ExecuteWorkflowJob::class, 4);
+        Bus::assertDispatchedTimes(ExecuteWorkflowJob::class, 5);
     }
 
     private function flow(int $id, int $ownerId, string $start): void

@@ -11,6 +11,29 @@ use Tests\TestCase;
 
 class WorkflowTriggerReferenceCatalogTest extends TestCase
 {
+    public function test_manual_widget_starts_offer_the_initiator_before_a_run_and_resolve_it_as_a_responsible_user_id(): void
+    {
+        foreach (['amo-bulk' => 'Массовое действие', 'amo-button' => 'Кнопка'] as $type => $name) {
+            $definition = ['trigger' => ['type' => $type, 'name' => $name], 'actions' => []];
+            $source = WorkflowExpressionCatalog::sources([], null, [], null, $definition)[0];
+            $fields = collect($source['fields'])->keyBy('path');
+            $expression = '{{ $('.json_encode($name, JSON_UNESCAPED_UNICODE).').initiator.id }}';
+
+            $this->assertFalse($source['available']);
+            $this->assertSame($expression, $fields['.initiator.id']['expression']);
+            $this->assertNull($fields['.initiator.id']['value']);
+            $this->assertSame('Кто запустил', WorkflowTriggerReferenceCatalog::maskGroups($definition)['Событие: '.$name][$expression]);
+
+            $context = (new WorkflowContext([
+                '_workflow_start_node_id' => 'trigger', 'source' => 'amocrm-list-bulk', 'entity' => 'contact',
+                'initiator' => ['id' => 42], 'item' => ['id' => 81, 'initiator' => ['id' => 42]],
+            ]))->setVariable('_node_names', WorkflowExpressionCatalog::nodeNames([], $definition));
+            $this->assertSame(['responsible_user_id' => 42], $context->resolve(['responsible_user_id' => $expression]));
+        }
+
+        $this->assertArrayNotHasKey('initiator.id', WorkflowTriggerReferenceCatalog::fields('digital-pipeline'));
+    }
+
     public function test_editor_reference_matches_canonical_webhook_body_without_sample_values(): void
     {
         $references = WorkflowTriggerReferenceCatalog::editorReferences();

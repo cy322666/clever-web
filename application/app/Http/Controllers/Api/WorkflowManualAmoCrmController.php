@@ -61,7 +61,7 @@ class WorkflowManualAmoCrmController extends Controller
         $this->actors->assertCanAccessEntities($account, $actorId, [['type' => 'lead', 'id' => $leadId]]);
         $run = DB::transaction(fn () => $manualRuns->startButtonForLead($workflow, $account, $leadId, [
             'lead_name' => $data['lead_name'] ?? '',
-        ]));
+        ], $actorId));
 
         return response()->json([
             'ok' => true,
@@ -92,10 +92,10 @@ class WorkflowManualAmoCrmController extends Controller
             ->unique(fn (array $entity): string => $entity['type'].':'.$entity['id'])->values()->all();
         $this->actors->assertCanAccessEntities($account, $actorId, $entities);
 
-        $runs = DB::transaction(function () use ($manualRuns, $workflow, $account, $entities): array {
+        $runs = DB::transaction(function () use ($manualRuns, $workflow, $account, $entities, $actorId): array {
             $runs = [];
             foreach ($entities as $entity) {
-                $run = $manualRuns->startBulkForEntity($workflow, $account, $entity['type'], $entity['id']);
+                $run = $manualRuns->startBulkForEntity($workflow, $account, $entity['type'], $entity['id'], $actorId);
                 array_push($runs, ...($run['runs'] ?? [$run]));
             }
 
