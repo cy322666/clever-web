@@ -15,8 +15,6 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Hidden;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
@@ -56,55 +54,13 @@ class DistributionResource extends Resource
                             ->label('')
                             ->hiddenLabel()
                             ->schema([
-
-                                TextInput::make('link')
-                                    ->label('Вебхук ссылка')
-                                    ->copyable()
-                                    ->disabled()
-                                    ->dehydrated(false)
-                                    ->default(function (Get $get, Set $set): string {
-                                        $queueUuid = $get('queue_uuid');
-                                        if (!is_string($queueUuid) || $queueUuid === '') {
-                                            $queueUuid = (string)Str::uuid();
-                                            $set('queue_uuid', $queueUuid);
-                                        }
-
-                                        $userUuid = Auth::user()?->uuid;
-                                        if (!$userUuid) {
-                                            return '';
-                                        }
-
-                                        return route('distribution.hook', [
-                                            'user' => $userUuid,
-                                            'template' => $queueUuid,
-                                        ]);
-                                    })
-                                    ->afterStateHydrated(function (Set $set, Get $get): void {
-                                        $queueUuid = $get('queue_uuid');
-                                        if (!is_string($queueUuid) || $queueUuid === '') {
-                                            $queueUuid = (string)Str::uuid();
-                                            $set('queue_uuid', $queueUuid);
-                                        }
-
-                                        $userUuid = Auth::user()?->uuid;
-                                        if (!$userUuid) {
-                                            $set('link', '');
-
-                                            return;
-                                        }
-
-                                        $set('link', route('distribution.hook', [
-                                            'user' => $userUuid,
-                                            'template' => $queueUuid,
-                                        ]));
-                                    }),
-
                                 Hidden::make('queue_uuid')
                                     ->default(fn() => (string)Str::uuid()),
 
                                 TextInput::make('name')
                                     ->label('Название')
-                                    ->hint('Для различения очередей'),
+                                    ->hint('Для различения очередей')
+                                    ->live(onBlur: true),
 
 //                                Forms\Components\Select::make('field_amo')
 //                                    ->label('Поле из amoCRM')
@@ -162,6 +118,11 @@ class DistributionResource extends Resource
                                     )->searchable()
                             ])
                             ->columns()
+                            ->itemLabel(function (array $state, int $index): string {
+                                $name = trim((string)($state['name'] ?? ''));
+
+                                return 'Очередь ' . ($index + 1) . ($name !== '' ? ' · ' . $name : '');
+                            })
                             ->collapsible()
                             ->defaultItems(1)
                             ->reorderable(false)
