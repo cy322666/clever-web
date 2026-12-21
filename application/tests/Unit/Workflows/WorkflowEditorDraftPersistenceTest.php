@@ -6,6 +6,7 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\EditWorkflow;
 use App\Models\User;
 use App\Models\Workflows\Workflow;
 use App\Services\Workflows\WorkflowEditorReferenceQuery;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -121,6 +122,42 @@ class WorkflowEditorDraftPersistenceTest extends TestCase
         $this->assertSame('Исходный', DB::table('workflows')->where('id', $flow->id)->value('name'));
     }
 
+    public function test_large_reference_dictionary_stays_server_side_between_requests(): void
+    {
+        $flow = $this->workflow();
+        $before = $flow->fresh()->getRawOriginal();
+        $page = Livewire::test(DraftPersistenceEditor::class, ['record' => $flow->id])
+            ->call('cacheLargeDictionary');
+
+        $this->assertArrayNotHasKey('workflowReferenceRows', $page->snapshot['data']);
+        $this->assertArrayNotHasKey('workflowReferenceCacheRows', $page->snapshot['data']);
+        $this->assertLessThan(100000, strlen(json_encode($page->snapshot)));
+        $page->call('readLargeDictionarySize')->assertSet('dictionaryBytes', 1536 * 1024);
+        $this->assertSame($before, $flow->fresh()->getRawOriginal());
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
+    public function test_reference_cache_is_separate_for_each_open_editor(): void
+    {
+        $flow = $this->workflow();
+        $first = Livewire::test(DraftPersistenceEditor::class, ['record' => $flow->id])
+            ->call('cacheLargeDictionary');
+        Livewire::test(DraftPersistenceEditor::class, ['record' => $flow->id])
+            ->call('readLargeDictionarySize')->assertSet('dictionaryBytes', 0);
+        $first->call('readLargeDictionarySize')->assertSet('dictionaryBytes', 1536 * 1024);
+    }
+
+    public function test_missing_reference_cache_reloads_the_dictionary(): void
+    {
+        DB::table('amocrm_staffs')->insert(['user_id' => 2, 'staff_id' => 22, 'name' => 'Свой']);
+        $page = Livewire::test(DraftPersistenceEditor::class, ['record' => $this->workflow()->id])
+            ->call('readDictionary')->assertSet('dictionary', ['Свой']);
+        DB::table('amocrm_staffs')->where('staff_id', 22)->update(['name' => 'Обновлён']);
+        Cache::flush();
+        $page->call('readDictionary')->assertSet('dictionary', ['Обновлён']);
+    }
+
     public function test_ordinary_editor_request_rechecks_current_owner(): void
     {
         $flow = $this->workflow();
@@ -166,16 +203,21 @@ class WorkflowEditorDraftPersistenceTest extends TestCase
         $this->actingAs($root);
         $page = Livewire::test(DraftPersistenceEditor::class, ['record' => $flow->id]);
         $this->assertTrue($page->get('workflowAdminAccess'));
+        $this->actingAs($root);
+        $page->call('cacheLargeDictionary');
 
         $this->actingAs($root);
         $page->call('renameWorkflow', 'Черновик администратора')->assertHasNoErrors();
         $this->assertSame('Черновик администратора', $page->get('data.name'));
+        $this->actingAs($root);
+        $page->call('readLargeDictionarySize')->assertSet('dictionaryBytes', 1536 * 1024);
     }
 }
 
 class DraftPersistenceEditor extends EditWorkflow
 {
     public array $dictionary = [];
+    public int $dictionaryBytes = 0;
 
     protected function authorizeAccess(): void {}
 
@@ -186,6 +228,16 @@ class DraftPersistenceEditor extends EditWorkflow
     }
 
     public function refreshEditingNodeReferences(): void {} // existing lifecycle invalidates the cache
+
+    public function cacheLargeDictionary(): void
+    {
+        app('workflow.editor.reference-draft')->rows['large'] = str_repeat('x', 1536 * 1024);
+    }
+
+    public function readLargeDictionarySize(): void
+    {
+        $this->dictionaryBytes = strlen(app('workflow.editor.reference-draft')->rows['large'] ?? '');
+    }
 
     public function render(): \Illuminate\Contracts\View\View
     {

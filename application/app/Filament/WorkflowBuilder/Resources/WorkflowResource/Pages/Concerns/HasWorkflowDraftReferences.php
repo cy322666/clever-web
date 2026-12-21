@@ -4,15 +4,29 @@ namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns
 
 trait HasWorkflowDraftReferences
 {
-    // Plain arrays, never Eloquent collections: model hydration would query SQL.
-    #[\Livewire\Attributes\Locked]
-    public array $workflowReferenceRows = [];
+    // Keep dictionaries out of Livewire snapshots and request payloads.
+    protected array $workflowReferenceCacheRows = [];
 
     public function bootHasWorkflowDraftReferences(): void
     {
         $draft = new \stdClass;
-        $draft->rows =& $this->workflowReferenceRows;
+        $draft->rows =& $this->workflowReferenceCacheRows;
         app()->instance('workflow.editor.reference-draft', $draft);
+    }
+
+    public function hydrateHasWorkflowDraftReferences(): void
+    {
+        $this->workflowReferenceCacheRows = \Illuminate\Support\Facades\Cache::get($this->workflowReferenceCacheKey(), []);
+    }
+
+    public function dehydrateHasWorkflowDraftReferences(): void
+    {
+        \Illuminate\Support\Facades\Cache::put($this->workflowReferenceCacheKey(), $this->workflowReferenceCacheRows, now()->addHour());
+    }
+
+    protected function workflowReferenceCacheKey(): string
+    {
+        return 'workflow-editor-references:'.auth()->id().':'.$this->getId();
     }
 
     public function callHasWorkflowDraftReferences(string $methodName): void
@@ -27,7 +41,7 @@ trait HasWorkflowDraftReferences
             app()->forgetInstance('workflow.editor.reference-draft');
         }
         if (in_array($methodName, ['refreshWorkflowReference', 'refreshEditingNodeReferences'], true)) {
-            $this->workflowReferenceRows = [];
+            $this->workflowReferenceCacheRows = [];
         }
         if (method_exists($this,'workflowInspectorCacheKey') && (
             in_array($methodName,['refreshWorkflowReference','refreshEditingNodeReferences','saveWorkflowCredential','deleteWorkflowCredential'],true)
@@ -41,6 +55,6 @@ trait HasWorkflowDraftReferences
     public function workflowEditorFolderOptions(): array
     {
         $key = 'folders:'.auth()->id();
-        return $this->workflowReferenceRows[$key] ??= \App\Services\Workflows\WorkflowFolders::options();
+        return $this->workflowReferenceCacheRows[$key] ??= \App\Services\Workflows\WorkflowFolders::options();
     }
 }
