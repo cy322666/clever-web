@@ -2,7 +2,7 @@ define(['jquery'], function ($) {
     var DEFAULT_API_BASE = 'https://app.clevercrm.pro/api/amocrm';
     var DEFAULT_APP_BASE = 'https://app.clevercrm.pro';
     var BLOCK_ID = 'clever-distribution-widget';
-    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.1';
+    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.2';
     var MENU_ITEM = 'clever_distribution';
     var PAGE_ID = 'clever-distribution-availability';
 

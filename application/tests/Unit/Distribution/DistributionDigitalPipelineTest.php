@@ -24,6 +24,12 @@ class DistributionDigitalPipelineTest extends TestCase
             foreach (['manifest.json', 'script.js', 'i18n/ru.json', $menu['icon']] as $file) {
                 $this->assertSame(file_get_contents($directory.'/'.$file), $archive->getFromName($file), $file);
             }
+            for ($i = 0; $i < $archive->numFiles; $i++) {
+                $name = $archive->getNameIndex($i);
+                if (preg_match('/\.(?:svg|png|jpe?g|gif|webp)$/i', $name)) {
+                    $this->assertMatchesRegularExpression('/\A[0-9A-Za-z_]+\z/', pathinfo($name, PATHINFO_FILENAME), $name);
+                }
+            }
         } finally {
             $archive->close();
         }
