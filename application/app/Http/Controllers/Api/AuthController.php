@@ -47,6 +47,16 @@ class AuthController extends Controller
         return $this->installWidgetWithBrowserReturn($request, 'yclients', 'yclients');
     }
 
+    public function installDistribution(Request $request): RedirectResponse
+    {
+        return $this->redirect($request, 'distribution');
+    }
+
+    public function offDistribution(Request $request)
+    {
+        return $this->disconnectWidget($request, 'distribution', 'distribution');
+    }
+
     public function installContactMerge(Request $request)
     {
         return $this->installWidgetWithBrowserReturn($request, 'contact-merge', 'contact-merge');

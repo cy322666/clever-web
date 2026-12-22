@@ -87,6 +87,12 @@ Route::group(['prefix' => 'amocrm'], function () {
     Route::match(['get', 'post'], 'off/yclients', [AuthController::class, 'offYclients'])
         ->middleware('throttle:60,1')
         ->name('amocrm.yclients.off');
+    Route::match(['get', 'post'], 'install/distribution', [AuthController::class, 'installDistribution'])
+        ->middleware('throttle:30,1')
+        ->name('amocrm.distribution.install');
+    Route::match(['get', 'post'], 'off/distribution', [AuthController::class, 'offDistribution'])
+        ->middleware('throttle:60,1')
+        ->name('amocrm.distribution.off');
     Route::match(['get', 'post'], 'install/contact-merge', [AuthController::class, 'installContactMerge'])
         ->withoutMiddleware(\App\Http\Middleware\Api\StoreApiRequest::class)
         ->middleware('throttle:30,1')->name('amocrm.contact-merge.install');
