@@ -7,6 +7,7 @@ use App\Models\Integrations\Distribution\Setting;
 use App\Models\Integrations\Distribution\Transaction;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Filament\Tables\Enums\FiltersLayout;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -43,7 +44,10 @@ class DistributionHistoryTest extends TestCase
         $legacy = Transaction::create($row + ['template' => 0, 'status' => false]);
         $deleted = Transaction::create($row + ['template' => 1, 'queue_uuid' => 'deleted']);
         $unnamed = Transaction::create($row + ['queue_uuid' => 'unnamed']);
-        $sales = Transaction::create($row + ['template' => 0, 'queue_uuid' => 'sales']);
+        $sales = Transaction::create($row + [
+            'template' => 0, 'queue_uuid' => 'sales', 'staff_name' => 'Анна Морозова',
+            'staff_amocrm_id' => 1102, 'lead_id' => 28401501, 'contact_id' => 302468,
+        ]);
         $archive = Transaction::create($row + ['template' => 3]);
         $other = Setting::create(['user_id' => 2, 'settings' => json_encode([
             ['queue_uuid' => 'private', 'name' => 'Чужой шаблон'],
@@ -55,6 +59,7 @@ class DistributionHistoryTest extends TestCase
         $page = Livewire::test(ListTransactions::class)
             ->assertSuccessful()
             ->assertSeeText('История распределений')
+            ->assertTableColumnHidden('type')
             ->assertTableColumnDoesNotExist('user.email')
             ->assertTableColumnFormattedStateSet('created_at', $moved->created_at->format('d.m H:i'), $moved)
             ->assertTableColumnFormattedStateSet('status', 'Распределена', $moved)
@@ -64,12 +69,16 @@ class DistributionHistoryTest extends TestCase
             ->assertTableColumnStateSet('template', 'Очередь не найдена', $deleted)
             ->assertTableColumnStateSet('template', 'Очередь #3', $unnamed);
 
+        $this->assertSame(FiltersLayout::Dropdown, $page->instance()->getTable()->getFiltersLayout());
         $page->assertSee('Все шаблоны')
             ->assertDontSee('Чужой шаблон')
             ->assertTableFilterExists('template', fn ($filter): bool => ! isset($filter->getOptions()['private']))
             ->filterTable('template', 'sales')
             ->assertCountTableRecords(2)->assertCanSeeTableRecords([$sales, $legacy])
+            ->searchTable('Анна')->assertCountTableRecords(1)->assertCanSeeTableRecords([$sales])
             ->filterTable('template', 'support')
+            ->assertCountTableRecords(0)
+            ->searchTable('')
             ->assertCountTableRecords(1)->assertCanSeeTableRecords([$moved])
             ->filterTable('template', 'unnamed')
             ->assertCountTableRecords(1)->assertCanSeeTableRecords([$unnamed])
@@ -77,5 +86,10 @@ class DistributionHistoryTest extends TestCase
             ->assertCountTableRecords(1)->assertCanSeeTableRecords([$archive])
             ->filterTable('template', 'private')->assertCountTableRecords(0)
             ->resetTableFilters()->assertCountTableRecords(6);
+
+        foreach (['staff_amocrm_id', 'lead_id', 'contact_id'] as $column) {
+            $page->searchTable((string) $sales->{$column})
+                ->assertCountTableRecords(1)->assertCanSeeTableRecords([$sales]);
+        }
     }
 }

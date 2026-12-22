@@ -7,7 +7,6 @@ use App\Models\Integrations\Distribution\Setting;
 use App\Models\Integrations\Distribution\Transaction;
 use Filament\Resources\Resource;
 use Filament\Tables;
-use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -41,6 +40,7 @@ class TransactionsResource extends Resource
 
                 Tables\Columns\TextColumn::make('type')
                     ->label('Тип распределения')
+                    ->hidden()
                     ->formatStateUsing(function (Transaction $transaction) {
 
                         return match ($transaction->type) {
@@ -51,10 +51,12 @@ class TransactionsResource extends Resource
                     }),
 
                 Tables\Columns\TextColumn::make('staff_name')
-                    ->label('Ответственный'),
+                    ->label('Ответственный')
+                    ->searchable(),
 
                 Tables\Columns\TextColumn::make('staff_amocrm_id')
-                    ->label('id'),
+                    ->label('id')
+                    ->searchable(),
 
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Дата')
@@ -73,7 +75,8 @@ class TransactionsResource extends Resource
                             ? 'https://' . $subdomain . '.amocrm.ru/leads/detail/' . $transaction->lead_id
                             : '#';
                     }, true)
-                    ->label('Сделка'),
+                    ->label('Сделка')
+                    ->searchable(),
 
                 Tables\Columns\TextColumn::make('contact_id')
                     ->url(function (Transaction $transaction): string {
@@ -86,7 +89,8 @@ class TransactionsResource extends Resource
                             ? 'https://' . $subdomain . '.amocrm.ru/contacts/detail/' . $transaction->contact_id
                             : '#';
                     }, true)
-                    ->label('Контакт'),
+                    ->label('Контакт')
+                    ->searchable(),
 
                 Tables\Columns\TextColumn::make('status')
                     ->label('Статус')
@@ -138,8 +142,7 @@ class TransactionsResource extends Resource
                                 }
                             });
                     }),
-            ], layout: FiltersLayout::AboveContent)
-            ->filtersFormColumns(['sm' => 2, 'lg' => 3])
+            ])
             ->hiddenFilterIndicators()
             ->deferFilters(false)
             ->emptyStateHeading('Распределений не найдено')
