@@ -14,6 +14,7 @@ use App\Support\Auth\AccountEmail;
 use App\Services\amoCRM\Client;
 use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Core\PlatformTechnicalMonitor;
+use App\Services\Distribution\WidgetConnection as DistributionConnection;
 use App\Services\Integrations\AmoCrmWidgetEntry;
 use App\Services\Integrations\AmoCrmWidgetLifecycleTelegramNotifier;
 use App\Services\Integrations\IntegrationProvisioningService;
@@ -305,7 +306,10 @@ class AuthController extends Controller
                 return $this->oauthErrorRedirect($request, 'Интеграция больше не поддерживается.', 404, $fallbackRedirect);
             }
 
-            $account = $user->resolveAmoAccountForWidget($widget, true);
+            // A shared connection may be used for reading, but must never receive this widget's grant.
+            $account = $widget === 'distribution'
+                ? $user->accounts()->firstOrNew(['widget' => $widget])
+                : $user->resolveAmoAccountForWidget($widget, true);
 
             if (! $account instanceof Account) {
                 return $this->oauthErrorRedirect(
@@ -453,6 +457,14 @@ class AuthController extends Controller
                     $exchangeErrors[] = $candidateSubdomain.': '.$subdomainValidationError;
 
                     continue;
+                }
+
+                if ($widget === 'distribution') {
+                    $account = DistributionConnection::connect(
+                        $user, (string) $request->input('code', ''), $candidateSubdomain, $zone ?: 'ru',
+                    );
+                    $amoApi = new Client($account);
+                    break;
                 }
 
                 if ($widget === 'workflows') {
