@@ -42,6 +42,7 @@ $copy = $english ? [
             --muted: #4f4f4f;
             --border: #d9d9d9;
             --accent: #ff4e36;
+            --on-accent: #fff;
             --accent-soft: #fff0ed;
             --glow: #ffe2dd;
         }
@@ -52,6 +53,7 @@ $copy = $english ? [
             --text: #f7f7f7;
             --muted: #a3a3a3;
             --border: #4f4f4f;
+            --on-accent: #262626;
             --accent-soft: #40231e;
             --glow: #262626;
         }
@@ -110,7 +112,7 @@ $copy = $english ? [
             font-weight: 700;
             line-height: 1.4;
         }
-        .button-primary { background: var(--accent); border-color: var(--accent); color: #262626; }
+        .button-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
         .button:hover { border-color: var(--accent); }
         .button-primary:hover { background: #ff6b56; }
         .button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }

@@ -271,7 +271,7 @@ body:has(#workflow-canvas [data-workflow-inspector-selected="true"] :focus-visib
     margin-inline-start: auto;
     background: var(--inspector-accent);
     border-color: transparent;
-    color: #181b22;
+    color: var(--brand-light-on-accent, #181b22);
     font-weight: 600;
 }
 .workflow-inspector:not([data-debug-embedded]) .workflow-inspector__footer .workflow-inspector__apply:hover { background: #ff4e36; }
