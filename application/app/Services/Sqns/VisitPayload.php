@@ -2,6 +2,8 @@
 
 namespace App\Services\Sqns;
 
+use RuntimeException;
+
 class VisitPayload
 {
     public static function organizationId(array $payload): ?int
@@ -9,6 +11,27 @@ class VisitPayload
         $value = data_get($payload, 'organization.id') ?? data_get($payload, 'organizationId');
 
         return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+    }
+
+    public static function withWebhookOrganization(array $visit, array $payload): array
+    {
+        $organizationId = self::organizationId($visit);
+
+        foreach (self::candidates($payload) as $candidate) {
+            $candidateId = is_array($candidate) ? self::organizationId($candidate) : null;
+            if ($candidateId === null) {
+                continue;
+            }
+
+            if ($organizationId === null) {
+                $organizationId = $candidateId;
+                $visit['organizationId'] = $organizationId;
+            } elseif ($organizationId !== $candidateId) {
+                throw new RuntimeException('SQNS вернула визит другого филиала.');
+            }
+        }
+
+        return $visit;
     }
 
     public static function id(array $payload): ?int
@@ -57,6 +80,10 @@ class VisitPayload
                     break;
                 }
             }
+        }
+
+        if ($value === null && (isset($payload['organization']) || self::organizationId($payload) !== null)) {
+            $value = $payload['id'] ?? null;
         }
 
         return is_numeric($value) && (int) $value > 0 ? (int) $value : null;
@@ -127,7 +154,7 @@ class VisitPayload
 
         $visit['id'] = $visitId;
 
-        return $visit;
+        return self::withWebhookOrganization($visit, $payload);
     }
 
     public static function merge(array $stored, array $incoming): array
@@ -231,7 +258,6 @@ class VisitPayload
             'deleted',
             'totalCost',
             'totalPrice',
-            'organization',
             'online',
             'isPaid',
             'author',

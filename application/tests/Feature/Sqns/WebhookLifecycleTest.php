@@ -351,6 +351,46 @@ class WebhookLifecycleTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_id_only_webhook_rejects_a_visit_loaded_from_another_branch(): void
+    {
+        Http::fake([
+            'https://crm3.sqns.ru/api/v2/visit/123' => Http::response([
+                'id' => 123,
+                'attendance' => 2,
+                'organizationId' => 77,
+            ]),
+        ]);
+
+        try {
+            (new ProcessWebhook(1, 10, ['visit' => ['id' => 123], 'organizationId' => 78]))
+                ->handle(app(WebhookLifecycle::class));
+            $this->fail('The job must fail on a mismatched branch.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('SQNS вернула визит другого филиала.', $exception->getMessage());
+            $this->assertSame($exception->getMessage(), Setting::findOrFail(1)->last_error);
+        }
+
+        $this->assertDatabaseCount('sqns_visits', 0);
+        Queue::assertNotPushed(SyncVisitToAmo::class);
+        Http::assertSentCount(1);
+    }
+
+    public function test_id_only_webhook_supplies_the_branch_when_sqns_returns_no_organization(): void
+    {
+        Http::fake([
+            'https://crm3.sqns.ru/api/v2/visit/123' => Http::response(['id' => 123, 'attendance' => 2]),
+        ]);
+
+        (new ProcessWebhook(1, 10, ['body' => ['visit' => ['id' => 123], 'organization' => ['id' => '78']]]))
+            ->handle(app(WebhookLifecycle::class));
+
+        $visit = Visit::query()->sole();
+        $this->assertSame(78, $visit->organization_id);
+        $this->assertSame(2, $visit->body['attendance']);
+        Queue::assertPushed(SyncVisitToAmo::class, fn (SyncVisitToAmo $job): bool => $job->visitId === $visit->id);
+        Http::assertSentCount(1);
+    }
+
     public function test_queued_amocrm_sync_is_ignored_after_integration_was_disabled(): void
     {
         DB::table('sqns_settings')->where('id', 1)->update(['active' => false]);

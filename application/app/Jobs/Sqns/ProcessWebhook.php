@@ -93,6 +93,7 @@ class ProcessWebhook implements ShouldQueue
                 }
 
                 $visit = (new Client($setting))->getVisit($visitId);
+                $visit = VisitPayload::withWebhookOrganization($visit, $this->payload);
             }
 
             $model = Visit::saveFromSqns($setting, $account, $visit);

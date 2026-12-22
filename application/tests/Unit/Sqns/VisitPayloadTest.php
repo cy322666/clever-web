@@ -32,6 +32,19 @@ class VisitPayloadTest extends TestCase
         $this->assertNull(VisitPayload::extract($payload));
     }
 
+    public function test_visit_and_envelope_must_agree_on_the_organization(): void
+    {
+        $event = ['organizationId' => '78', 'visit' => [
+            'id' => 123, 'attendance' => 2, 'organization' => ['id' => 78],
+        ]];
+        $this->assertSame($event['visit'], VisitPayload::extract($event));
+
+        $event['organizationId'] = 77;
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('SQNS вернула визит другого филиала.');
+        VisitPayload::extract($event);
+    }
+
     public function test_accepts_nested_body_and_uses_visit_id_over_envelope_id(): void
     {
         $nested = [
