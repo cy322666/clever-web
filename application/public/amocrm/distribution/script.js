@@ -104,11 +104,11 @@ define(['jquery'], function ($) {
                 '.clever-distribution-card__text{margin:0 0 12px;color:#64707d;font-size:13px;line-height:1.45}' +
                 '.clever-distribution-card__button{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:8px 14px;border:1px solid #dfdfdf;border-radius:6px;background:#f8f8f8;color:#202226;font-size:14px;font-weight:400;line-height:1.25;text-decoration:none;cursor:pointer;box-shadow:0 2px 7px rgba(17,24,39,.08),inset 0 1px 0 rgba(255,255,255,.9)}' +
                 '.clever-distribution-card__button:hover{background:#fff6ef;border-color:#f17822;color:#202226;text-decoration:none}' +
-                '.clever-distribution-settings{margin:12px 0 0;padding:14px 16px;border:1px solid #e5e7eb;border-radius:6px;background:#fff}' +
-                '.clever-distribution-settings__title{margin:0 0 8px;color:#202226;font-size:15px;font-weight:600;line-height:1.25}' +
-                '.clever-distribution-settings__text{margin:0 0 12px;color:#64707d;font-size:13px;line-height:1.45}' +
-                '.clever-distribution-settings__button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 13px;border:1px solid #f17822;border-radius:6px;background:#f17822;color:#fff;font-size:13px;font-weight:500;line-height:1.25;text-decoration:none;cursor:pointer}' +
-                '.clever-distribution-settings__button:hover{background:#d96516;color:#fff;text-decoration:none}' +
+                '.clever-distribution-settings{margin:16px 0 0;background:transparent;color:inherit}' +
+                '.clever-distribution-settings__title{margin:0 0 8px;color:inherit;font-size:18px;font-weight:700;line-height:1.35}' +
+                '.clever-distribution-settings__text{margin:0 0 12px;color:inherit;font-size:16px;line-height:1.5}' +
+                '.clever-distribution-settings__button{display:inline-block;padding:8px 14px;border-radius:8px;background:#c43b28;color:#fff;font-size:14px;font-weight:700;line-height:1.4;text-decoration:none;cursor:pointer}' +
+                '.clever-distribution-settings__button:hover,.clever-distribution-settings__button:focus-visible{background:#a53020;color:#fff;text-decoration:underline}' +
                 '.clever-distribution-menu-toggle{position:relative!important}' +
                 '.clever-distribution-menu-toggle::after{content:"?";position:absolute;top:5px;right:5px;min-width:20px;padding:2px 4px;border-radius:8px;background:#8793a1;color:#fff;font:700 8px/1 sans-serif;text-align:center;box-sizing:border-box;box-shadow:0 0 0 2px rgba(255,255,255,.7)}' +
                 '.clever-distribution-menu-toggle--active::after{content:"ВКЛ";background:#20a464}' +
@@ -168,11 +168,14 @@ define(['jquery'], function ($) {
             }
 
             var $anchor = $body && $body.length ? $body : $('.widget-settings__desc-space, .widget_settings_block, .widgets-settings__body, .modal-body').first();
+            if ($anchor.find('.clever-distribution-description__platform').length) {
+                return;
+            }
             var html = [
                 '<div id="clever-distribution-settings" class="clever-distribution-settings">',
-                '<div class="clever-distribution-settings__title">Распределение Clever</div>',
-                '<p class="clever-distribution-settings__text">Создайте шаблоны распределения в Clever, затем выберите нужный шаблон в бизнес-процессе воронки amoCRM.</p>',
-                '<a class="clever-distribution-settings__button js-clever-distribution-open" href="' + cleverSettingsUrl() + '" target="_blank" rel="noopener">Открыть Clever</a>',
+                '<div class="clever-distribution-settings__title">Настройка распределения</div>',
+                '<p class="clever-distribution-settings__text">Создайте очередь менеджеров в Clever и выберите её в действии «Распределение Clever» на нужном этапе воронки.</p>',
+                '<a class="clever-distribution-settings__button js-clever-distribution-open" href="' + cleverSettingsUrl() + '" target="_blank" rel="noopener">Перейти на платформу</a>',
                 '</div>'
             ].join('');
 
