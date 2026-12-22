@@ -7,22 +7,18 @@ use App\Helpers\Traits\SettingResource;
 use App\Helpers\Traits\TenantResource;
 use App\Models\amoCRM\Staff;
 use App\Models\Integrations\Distribution;
-use App\Support\Integrations\PricingView;
-use Carbon\Carbon;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Hidden;
-use Filament\Infolists\Components\TextEntry;
-use Filament\Schemas\Components\Group;
-use Filament\Schemas\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\FontFamily;
-use Filament\Support\Enums\FontWeight;
-use Filament\Tables;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -133,23 +129,45 @@ class DistributionResource extends Resource
                     ])->columnSpan(2),
 
                 Section::make()
-                    ->schema([
-
-                        Action::make('instruction')
-                            ->label('Видео инструкция')
-                            ->url('')
-                            ->disabled()
-                            ->openUrlInNewTab(),
-
-                        Section::make()
-                            ->schema([
-                                TextEntry::make('pricing')
-                                    ->hiddenLabel()
-                                    ->html()
-                                    ->state(fn($model) => PricingView::sidebarHtml($model::$cost)),
-                            ])
-                    ])
                     ->compact()
+                    ->dense()
+                    ->extraAttributes(['class' => 'self-start h-fit'])
+                    ->schema([
+                        Actions::make([
+                            Action::make('instruction')
+                                ->label('Инструкция')
+                                ->icon('heroicon-o-book-open')
+                                ->color('gray')
+                                ->modalHeading('Как настроить распределение')
+                                ->modalWidth(Width::Large)
+                                ->modalContent(fn () => view('filament.integrations.distribution.instructions'))
+                                ->modalSubmitAction(false)
+                                ->modalCancelAction(false),
+                        ])->key('guide')->fullWidth(),
+
+                        Actions::make([
+                            Action::make('pricing')
+                                ->label('Тарифы')
+                                ->icon('heroicon-o-tag')
+                                ->color('gray')
+                                ->modalHeading('Тарифы распределения')
+                                ->modalWidth(Width::TwoExtraLarge)
+                                ->extraModalWindowAttributes(['class' => 'sqns-pricing-modal distribution-pricing-modal'])
+                                ->modalContent(fn () => view('filament.integrations.distribution.pricing', [
+                                    'prices' => Distribution\Setting::$cost,
+                                ]))
+                                ->modalSubmitAction(false)
+                                ->modalCancelAction(false),
+                        ])->key('tariffs')->fullWidth(),
+
+                        Actions::make([
+                            Action::make('support')
+                                ->label('Оплатить виджет')
+                                ->icon('heroicon-o-chat-bubble-left-right')
+                                ->color('gray')
+                                ->url('https://t.me/cleverplatform_support_bot', shouldOpenInNewTab: true),
+                        ])->key('distribution_support')->fullWidth(),
+                    ])
                     ->columnSpan(1),
 
             ])->columns(3);

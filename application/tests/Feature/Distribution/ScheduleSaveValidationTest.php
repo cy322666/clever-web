@@ -337,6 +337,43 @@ class ScheduleSaveValidationTest extends TestCase
         $this->assertSame($otherQueue, $this->calendarSettings($manager, 'queue-other'));
     }
 
+    public function test_bulk_weekdays_sets_monday_to_friday_without_an_anchor_date_and_keeps_day_edits(): void
+    {
+        [$manager, $colleague, $unselected] = $this->createCalendarQueue();
+        $service = app(ScheduleSettingsService::class);
+        $service->replaceDayHours($manager, '2026-04-07', [], 'queue-main', 0);
+        $otherQueue = $service->buildPayload(['quick_preset' => 'always']);
+        $service->saveForStaff($manager, $otherQueue, 'queue-other', 1);
+
+        Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main'])
+            ->assertSee('Настроить 5/2')
+            ->mountAction('applyWeekdays')
+            ->assertMountedActionModalSee('с понедельника по пятницу')
+            ->assertMountedActionModalDontSee('Первый рабочий день')
+            ->setActionData([
+                'staff_ids' => [$manager->id, $colleague->id],
+                'timezone' => 'Asia/Yekaterinburg',
+                'quick_from' => '10:00',
+                'quick_to' => '19:00',
+            ])->callMountedAction()->assertHasNoErrors()
+            ->assertSee('10:00 - 19:00');
+
+        $managerSettings = $this->calendarSettings($manager);
+        $colleagueSettings = $this->calendarSettings($colleague);
+        $this->assertSame('weekly', $colleagueSettings['mode']);
+        $this->assertSame('Asia/Yekaterinburg', $colleagueSettings['timezone']);
+        $this->assertSame([1, 2, 3, 4, 5], array_column($colleagueSettings['weekly_rules'], 'day'));
+        $this->assertSame($colleagueSettings['weekly_rules'], $managerSettings['weekly_rules']);
+        $this->assertWorking($managerSettings, '2026-04-07 12:00:00', false);
+        $this->assertWorking($colleagueSettings, '2026-04-07 12:00:00');
+        $this->assertWorking($colleagueSettings, '2026-04-10 18:59:59');
+        $this->assertWorking($colleagueSettings, '2026-04-11 12:00:00', false);
+        $this->assertWorking($colleagueSettings, '2026-04-12 12:00:00', false);
+        $this->assertWorking($colleagueSettings, '2026-04-13 10:00:00');
+        $this->assertSame([], $this->calendarSettings($unselected));
+        $this->assertSame($otherQueue, $this->calendarSettings($manager, 'queue-other'));
+    }
+
     public function test_bulk_cycle_rejects_an_employee_outside_the_queue_without_partial_save(): void
     {
         [$manager, , , $outsider] = $this->createCalendarQueue();
@@ -379,7 +416,8 @@ class ScheduleSaveValidationTest extends TestCase
             ->assertSee('График очереди: Другая')
             ->assertSee('Outsider')
             ->assertDontSee('Colleague')
-            ->assertSee('Настроить 2/2');
+            ->assertSee('Настроить 2/2')
+            ->assertSee('Настроить 5/2');
     }
 
     /** @return array{Staff, Staff, Staff, Staff} */

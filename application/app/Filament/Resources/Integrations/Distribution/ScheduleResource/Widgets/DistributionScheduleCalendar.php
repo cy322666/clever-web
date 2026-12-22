@@ -201,12 +201,24 @@ class DistributionScheduleCalendar extends Widget implements HasActions, HasSche
 
     public function applyCycleAction(): Action
     {
-        return Action::make('applyCycle')
-            ->label('Настроить 2/2')
+        return $this->bulkScheduleAction('applyCycle', 'cycle_2_2', '2/2');
+    }
+
+    public function applyWeekdaysAction(): Action
+    {
+        return $this->bulkScheduleAction('applyWeekdays', 'weekdays_5_2', '5/2');
+    }
+
+    private function bulkScheduleAction(string $name, string $preset, string $label): Action
+    {
+        $description = $preset === 'weekdays_5_2' ? 'Смены с понедельника по пятницу. ' : '';
+
+        return Action::make($name)
+            ->label("Настроить {$label}")
             ->icon('heroicon-o-calendar-days')
-            ->modalHeading('График 2/2 для сотрудников')
-            ->modalDescription('Заменит базовый график выбранных сотрудников в этой очереди. Разовые правки сохранятся в тех же местных часах.')
-            ->modalSubmitActionLabel('Применить 2/2')
+            ->modalHeading("График {$label} для сотрудников")
+            ->modalDescription($description . 'Заменит базовый график выбранных сотрудников в этой очереди. Разовые правки сохранятся в тех же местных часах.')
+            ->modalSubmitActionLabel("Применить {$label}")
             ->disabled(fn (): bool => !$this->selectedStaffQuery()->exists())
             ->databaseTransaction()
             ->schema([
@@ -217,6 +229,7 @@ class DistributionScheduleCalendar extends Widget implements HasActions, HasSche
                     ->bulkToggleable()
                     ->required(),
                 DatePicker::make('quick_anchor_date')
+                    ->visible($preset === 'cycle_2_2')
                     ->label('Первый рабочий день')
                     ->helperText('Первый из двух рабочих дней. Для второй бригады выберите дату на два дня позже.')
                     ->required(),
@@ -229,7 +242,7 @@ class DistributionScheduleCalendar extends Widget implements HasActions, HasSche
                 TimePicker::make('quick_from')->label('Начало смены')->seconds(false)->default('09:00')->required(),
                 TimePicker::make('quick_to')->label('Конец смены')->seconds(false)->default('18:00')->different('quick_from')->required(),
             ])
-            ->action(function (array $data): void {
+            ->action(function (array $data) use ($preset, $label): void {
                 $queue = $this->selectedQueue();
                 $ids = array_values(array_unique($data['staff_ids']));
                 $staffs = $this->selectedStaffQuery($queue)->whereKey($ids)->get();
@@ -240,13 +253,13 @@ class DistributionScheduleCalendar extends Widget implements HasActions, HasSche
                 }
 
                 $service = $this->scheduleSettings();
-                $payload = $service->buildPayload(['quick_preset' => 'cycle_2_2', ...$data]);
+                $payload = $service->buildPayload([...$data, 'quick_preset' => $preset]);
 
                 foreach ($staffs as $staff) {
                     $service->saveRecurringForStaff($staff, $payload, $queue['queue_uuid'], $queue['template']);
                 }
 
-                Notification::make()->title('График 2/2 сохранён')->success()->send();
+                Notification::make()->title("График {$label} сохранён")->success()->send();
             });
     }
 

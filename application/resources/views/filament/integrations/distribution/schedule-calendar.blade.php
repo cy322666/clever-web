@@ -3,7 +3,9 @@
         <x-slot name="heading">График очереди: {{ $queue['label'] }}</x-slot>
         <x-slot name="description">Нажмите на день в строке сотрудника, чтобы задать рабочие часы.</x-slot>
         @if ($rows->isNotEmpty())
-            <x-slot name="afterHeader">{{ $this->applyCycleAction }}</x-slot>
+            <x-slot name="afterHeader">
+                <x-filament::actions :actions="[$this->applyCycleAction, $this->applyWeekdaysAction]" />
+            </x-slot>
         @endif
 
         <div class="distribution-calendar">
