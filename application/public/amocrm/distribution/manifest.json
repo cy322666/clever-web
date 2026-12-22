@@ -3,7 +3,7 @@
         "name": "widget.name",
         "description": "widget.description",
         "short_description": "widget.short_description",
-        "version": "1.0.2",
+        "version": "1.1.7",
         "interface_version": 2,
         "init_once": false,
         "locale": [
@@ -16,10 +16,18 @@
         }
     },
     "locations": [
+        "everywhere",
         "settings",
         "lcard-1",
+        "widget_page",
         "digital_pipeline"
     ],
+    "left_menu": {
+        "clever_distribution": {
+            "title": "availability.menu_title",
+            "icon": "images/distribution_menu.svg"
+        }
+    },
     "tour": {
         "is_tour": true,
         "tour_images": {
@@ -41,6 +49,11 @@
         "settings": {
             "queue_uuid": {
                 "name": "dp.queue_uuid",
+                "type": "text",
+                "required": true
+            },
+            "queue_token": {
+                "name": "dp.queue_token",
                 "type": "text",
                 "required": true
             }

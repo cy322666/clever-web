@@ -51,6 +51,7 @@ class DistributionResource extends Resource
                     ->schema([
 
                         Repeater::make('settings')
+                            ->helperText('В amoCRM добавьте действие «Распределение Clever» на нужный этап воронки и выберите очередь.')
                             ->label('')
                             ->hiddenLabel()
                             ->schema([

@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Artisan;
@@ -26,13 +27,17 @@ class ResponsibleSend implements ShouldQueue
     public function __construct(
         public $transaction,
         public $setting,
-        public $user
+        public $user,
+        ?Account $account = null,
     ) {
         $this->onQueue('distribution_transaction');
 
-        $user = User::query()->find($this->user);
+        $this->account = $account ?? User::findOrFail($this->user)->account;
+    }
 
-        $this->account = $user->account;
+    public function middleware(): array
+    {
+        return [(new WithoutOverlapping('distribution:'.$this->transaction))->releaseAfter(10)->expireAfter(360)];
     }
 
     public function tags(): array

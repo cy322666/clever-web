@@ -5,9 +5,45 @@ namespace Tests\Unit\Distribution;
 use App\Http\Controllers\Api\DistributionController;
 use ReflectionMethod;
 use Tests\TestCase;
+use ZipArchive;
 
 class DistributionDigitalPipelineTest extends TestCase
 {
+    public function test_public_archive_exposes_the_manager_toggle_at_the_end_of_the_menu(): void
+    {
+        $directory = public_path('amocrm/distribution');
+        $archive = new ZipArchive();
+        $this->assertTrue($archive->open($directory.'/widget.zip', ZipArchive::RDONLY));
+        try {
+            $manifest = json_decode($archive->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
+            $locale = json_decode($archive->getFromName('i18n/ru.json'), true, flags: JSON_THROW_ON_ERROR);
+            $menu = $manifest['left_menu']['clever_distribution'];
+            $this->assertContains('everywhere', $manifest['locations']);
+            $this->assertContains('widget_page', $manifest['locations']);
+            $this->assertArrayNotHasKey('sort', $menu);
+            $this->assertSame('Распределение', data_get($locale, $menu['title']));
+            $script = $archive->getFromName('script.js');
+            $this->assertStringContainsString("document.addEventListener('mousedown', menuMouseDownHandler, true)", $script);
+            $this->assertStringContainsString("document.addEventListener('click', menuClickHandler, true)", $script);
+            $this->assertStringContainsString('event.preventDefault()', $script);
+            $this->assertStringContainsString("authorizedRequest('PUT', 'availability'", $script);
+            $this->assertStringContainsString('clever-distribution-menu-toggle--inactive', $script);
+            $this->assertStringContainsString('function loadMenuStatus()', $script);
+            $this->assertStringNotContainsString('renderAvailabilityPage', $script);
+            foreach (['manifest.json', 'script.js', 'i18n/ru.json', $menu['icon']] as $file) {
+                $this->assertSame(file_get_contents($directory.'/'.$file), $archive->getFromName($file), $file);
+            }
+            for ($i = 0; $i < $archive->numFiles; $i++) {
+                $name = $archive->getNameIndex($i);
+                if (preg_match('/\.(?:svg|png|jpe?g|gif|webp)$/i', $name)) {
+                    $this->assertMatchesRegularExpression('/\A[0-9A-Za-z_]+\z/', pathinfo($name, PATHINFO_FILENAME), $name);
+                }
+            }
+        } finally {
+            $archive->close();
+        }
+    }
+
     public function test_widget_exposes_distribution_template_selector_in_digital_pipeline(): void
     {
         $manifest = json_decode(
@@ -33,7 +69,8 @@ class DistributionDigitalPipelineTest extends TestCase
         $this->assertSame('Шаблон распределения', $translations['dp']['queue_uuid']);
         $this->assertStringContainsString('callbacks = {', $script);
         $this->assertStringContainsString('dpSettings: function ()', $script);
-        $this->assertStringContainsString('response.templates || response.queues', $script);
+        $this->assertTrue($manifest['dp']['settings']['queue_token']['required']);
+        $this->assertStringContainsString("authorizedRequest('GET', 'queues'", $script);
     }
 
     public function test_official_amo_crm_digital_pipeline_payload_resolves_lead_and_template(): void
