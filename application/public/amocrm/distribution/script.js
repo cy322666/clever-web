@@ -2,8 +2,9 @@ define(['jquery'], function ($) {
     var DEFAULT_API_BASE = 'https://app.clevercrm.pro/api/amocrm';
     var DEFAULT_APP_BASE = 'https://app.clevercrm.pro';
     var BLOCK_ID = 'clever-distribution-widget';
-    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.5';
+    var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=1.1.7';
     var MENU_ITEM = 'clever_distribution';
+    var MENU_TOGGLE_MARKER = '__cleverDistributionMenuToggleAt';
 
     var Widget = function () {
         var self = this;
@@ -14,6 +15,8 @@ define(['jquery'], function ($) {
         var dpObserver = null;
         var menuObserver = null;
         var menuClickHandler = null;
+        var menuMouseDownHandler = null;
+        var menuMouseDownAt = 0;
         var $menuItem = $();
         var dpQueueSelector = 'input[name="queue_uuid"], input[name$="[queue_uuid]"]';
         var dpTokenSelector = 'input[name="queue_token"], input[name$="[queue_token]"]';
@@ -222,6 +225,10 @@ define(['jquery'], function ($) {
                 (params.location !== 'widget_page' && params.location !== 'widget-page')) return true;
 
             destroyed = false;
+            if (Date.now() - Number(window[MENU_TOGGLE_MARKER] || 0) < 1500) {
+                if (window.history.length > 1) window.history.back();
+                return true;
+            }
             toggleAvailability($(), function () {
                 if (window.history.length > 1) window.history.back();
             });
@@ -379,14 +386,30 @@ define(['jquery'], function ($) {
 
         function bindMenuToggle() {
             if (menuClickHandler) document.removeEventListener('click', menuClickHandler, true);
-            menuClickHandler = function (event) {
-                var $item = menuItemFromEvent(event);
-                if (!$item.length) return;
+            if (menuMouseDownHandler) document.removeEventListener('mousedown', menuMouseDownHandler, true);
+            function stopMenuEvent(event) {
                 event.preventDefault();
                 event.stopPropagation();
                 if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+            }
+            menuMouseDownHandler = function (event) {
+                if (event.button !== 0) return;
+                var $item = menuItemFromEvent(event);
+                if (!$item.length) return;
+                stopMenuEvent(event);
+                menuMouseDownAt = Date.now();
+                window[MENU_TOGGLE_MARKER] = menuMouseDownAt;
                 toggleAvailability($item);
             };
+            menuClickHandler = function (event) {
+                var $item = menuItemFromEvent(event);
+                if (!$item.length) return;
+                stopMenuEvent(event);
+                if (Date.now() - menuMouseDownAt < 1000) return;
+                window[MENU_TOGGLE_MARKER] = Date.now();
+                toggleAvailability($item);
+            };
+            document.addEventListener('mousedown', menuMouseDownHandler, true);
             document.addEventListener('click', menuClickHandler, true);
             attachMenuItem();
             if (!menuObserver && document.body && typeof window.MutationObserver === 'function') {
@@ -528,6 +551,9 @@ define(['jquery'], function ($) {
                 return true;
             },
             init: function () {
+                destroyed = false;
+                bindActions();
+
                 return true;
             },
             bind_actions: function () {
@@ -569,7 +595,9 @@ define(['jquery'], function ($) {
                 $('.clever-distribution-native-hidden').removeClass('clever-distribution-native-hidden');
                 $('#' + BLOCK_ID + ', #clever-distribution-settings, .clever-distribution-dp, .clever-distribution-toast').remove();
                 if (menuClickHandler) document.removeEventListener('click', menuClickHandler, true);
+                if (menuMouseDownHandler) document.removeEventListener('mousedown', menuMouseDownHandler, true);
                 menuClickHandler = null;
+                menuMouseDownHandler = null;
                 $menuItem.removeClass('clever-distribution-menu-toggle clever-distribution-menu-toggle--active clever-distribution-menu-toggle--inactive clever-distribution-menu-toggle--error clever-distribution-menu-toggle--busy')
                     .removeAttr('aria-busy aria-pressed title');
                 $menuItem = $();

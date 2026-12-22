@@ -23,6 +23,7 @@ class DistributionDigitalPipelineTest extends TestCase
             $this->assertArrayNotHasKey('sort', $menu);
             $this->assertSame('Распределение', data_get($locale, $menu['title']));
             $script = $archive->getFromName('script.js');
+            $this->assertStringContainsString("document.addEventListener('mousedown', menuMouseDownHandler, true)", $script);
             $this->assertStringContainsString("document.addEventListener('click', menuClickHandler, true)", $script);
             $this->assertStringContainsString('event.preventDefault()', $script);
             $this->assertStringContainsString("authorizedRequest('PUT', 'availability'", $script);
