@@ -14,7 +14,7 @@ return [
     'definitions' => [
         'contact-merge' => [
             'category' => 'universal',
-            'logo' => 'logo/clever_mini_logo.png',
+            'logo' => 'logo/integrations/contact-merge.png',
             'resource' => \App\Filament\Resources\Integrations\ContactMergeResource::class,
             'public' => true,
             'crm_providers' => ['amocrm'],
@@ -43,7 +43,7 @@ return [
         'distribution' => [
             'marketplace_creates_account' => false,
             'category' => 'universal',
-            'logo' => 'logo/clever_mini_logo.png',
+            'logo' => 'logo/integrations/distribution.png',
             'resource' => DistributionResource::class,
             'public' => true,
             'crm_providers' => ['amocrm'],
@@ -82,7 +82,7 @@ return [
         ],
         'workflows' => [
             'category' => 'universal',
-            'logo' => 'logo/clever_mini_logo.png',
+            'logo' => 'amocrm/workflows/manual-buttons/images/logo_small.png',
             'resource' => WorkflowResource::class,
             'public' => true,
             'crm_providers' => ['amocrm'],
