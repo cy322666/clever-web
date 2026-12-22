@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Integrations\Distribution\ScheduleResource\Page
 
 use App\Filament\Resources\Integrations\Distribution\ScheduleResource;
 use App\Filament\Resources\Integrations\Distribution\ScheduleResource\Widgets\DistributionScheduleCalendar;
+use App\Filament\Resources\Integrations\Distribution\TransactionsResource;
 use App\Filament\Resources\Integrations\DistributionResource;
 use App\Models\Integrations\Distribution\Setting as DistributionSetting;
 use Filament\Actions;
@@ -54,6 +55,11 @@ class ListSchedule extends Page
 
                     $this->redirect(ScheduleResource::getUrl('index') . '?queue=' . urlencode($queue));
                 }),
+
+            Actions\Action::make('history')
+                ->label('История')
+                ->icon('heroicon-o-list-bullet')
+                ->url(TransactionsResource::getUrl()),
 
             Actions\Action::make('settings')
                 ->label('Настройки')

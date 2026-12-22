@@ -4,6 +4,7 @@ namespace Tests\Feature\Distribution;
 
 use App\Filament\Resources\Integrations\Distribution\ScheduleResource;
 use App\Filament\Resources\Integrations\Distribution\ScheduleResource\Widgets\DistributionScheduleCalendar;
+use App\Filament\Resources\Integrations\Distribution\TransactionsResource;
 use App\Models\amoCRM\Staff;
 use App\Models\Integrations\Distribution\Scheduler;
 use App\Models\Integrations\Distribution\Setting;
@@ -413,6 +414,8 @@ class ScheduleSaveValidationTest extends TestCase
 
         $this->get(ScheduleResource::getUrl('index', ['queue' => 'queue-other']))
             ->assertOk()
+            ->assertSee('История')
+            ->assertSee('href="' . TransactionsResource::getUrl() . '"', false)
             ->assertSee('График очереди: Другая')
             ->assertSee('Outsider')
             ->assertDontSee('Colleague')

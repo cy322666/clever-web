@@ -14,6 +14,8 @@ class ListTransactions extends ListRecords
 {
     protected static string $resource = TransactionsResource::class;
 
+    protected static ?string $title = 'История распределений';
+
     protected function getHeaderActions(): array
     {
         return [

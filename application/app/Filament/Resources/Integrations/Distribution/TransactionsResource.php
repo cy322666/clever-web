@@ -3,16 +3,14 @@
 namespace App\Filament\Resources\Integrations\Distribution;
 
 use App\Filament\Resources\Integrations\Distribution\TransactionsResource\Pages;
-use App\Jobs\Tilda\FormSend;
 use App\Models\Integrations\Distribution\Setting;
 use App\Models\Integrations\Distribution\Transaction;
-use Filament\Forms;
 use Filament\Resources\Resource;
 use Filament\Tables;
+use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 
 class TransactionsResource extends Resource
@@ -22,12 +20,18 @@ class TransactionsResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with('user:id,email')
+            ->with('user:id')
             ->where('user_id', Auth::id());
     }
 
     public static function table(Table $table): Table
     {
+        $queues = static function (): array {
+            static $templates;
+
+            return $templates ??= self::historyTemplates();
+        };
+
         return $table
             ->columns([
 
@@ -46,11 +50,6 @@ class TransactionsResource extends Resource
                         };
                     }),
 
-                Tables\Columns\TextColumn::make('user.email')
-                    ->label('Почта пользователя')
-                    ->placeholder('-')
-                    ->searchable(),
-
                 Tables\Columns\TextColumn::make('staff_name')
                     ->label('Ответственный'),
 
@@ -58,8 +57,9 @@ class TransactionsResource extends Resource
                     ->label('id'),
 
                 Tables\Columns\TextColumn::make('created_at')
-                    ->label('Создан')
-                    ->dateTime('Y-m-d H:i:s')
+                    ->label('Дата')
+                    ->dateTime('d.m H:i')
+                    ->dateTimeTooltip('d.m.Y H:i:s')
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('lead_id')
@@ -88,22 +88,93 @@ class TransactionsResource extends Resource
                     }, true)
                     ->label('Контакт'),
 
-                Tables\Columns\ToggleColumn::make('status')
-                    ->onColor('primary')
-                    ->offColor('gray')
-                    ->disabled()
-                    ->label('Успешно'),
+                Tables\Columns\TextColumn::make('status')
+                    ->label('Статус')
+                    ->badge()
+                    ->formatStateUsing(fn (bool $state): string => $state ? 'Распределена' : 'Не распределена')
+                    ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
 
                 Tables\Columns\TextColumn::make('template')
-                    ->label('Шаблон'),
+                    ->label('Шаблон')
+                    ->state(function (Transaction $record) use ($queues): string {
+                        $names = $queues()['names'][$record->distribution_setting_id] ?? [];
+                        // A deleted queue's index may now belong to a different queue.
+                        if (filled($record->queue_uuid)) {
+                            return $names['uuid'][$record->queue_uuid] ?? 'Очередь не найдена';
+                        }
+
+                        return $names['index'][$record->template] ?? 'Нет данных';
+                    })
+                    ->wrap(),
             ])
             ->defaultSort('created_at', 'desc')
             ->paginated([50, 100])
             ->defaultPaginationPageOption(50)
-            ->filters([])
+            ->filters([
+                SelectFilter::make('template')
+                    ->label('Шаблон распределения')
+                    ->placeholder('Все шаблоны')
+                    ->options(fn (): array => $queues()['options'])
+                    ->query(function (Builder $query, array $data) use ($queues): void {
+                        $key = $data['value'] ?? null;
+                        if (blank($key)) {
+                            return;
+                        }
+
+                        $template = is_string($key) ? ($queues()['templates'][$key] ?? null) : null;
+                        if (! $template) {
+                            $query->whereRaw('1 = 0');
+
+                            return;
+                        }
+
+                        $query->where('distribution_setting_id', $template['setting_id'])
+                            ->where(function (Builder $match) use ($template): void {
+                                $match->where('template', $template['index'])
+                                    ->where(fn (Builder $legacy) => $legacy->whereNull('queue_uuid')->orWhere('queue_uuid', ''));
+
+                                if ($template['uuid'] !== null) {
+                                    $match->orWhere('queue_uuid', $template['uuid']);
+                                }
+                            });
+                    }),
+            ], layout: FiltersLayout::AboveContent)
+            ->filtersFormColumns(['sm' => 2, 'lg' => 3])
+            ->hiddenFilterIndicators()
+            ->deferFilters(false)
+            ->emptyStateHeading('Распределений не найдено')
             ->actions([])
             ->bulkActions([])
             ->emptyStateActions([]);
+    }
+
+    private static function historyTemplates(): array
+    {
+        $names = $options = $templates = [];
+        $settings = Setting::query()->where('user_id', Auth::id())->get(['id', 'settings']);
+        foreach ($settings as $setting) {
+            $queues = json_decode($setting->settings ?? '[]', true);
+            foreach (is_array($queues) ? $queues : [] as $index => $queue) {
+                if (! is_array($queue)) {
+                    continue;
+                }
+
+                $name = trim((string) ($queue['name'] ?? ''));
+                $name = $name !== '' ? $name : 'Очередь #' . ((int) $index + 1);
+                $uuid = $queue['queue_uuid'] ?? null;
+                $uuid = is_string($uuid) && filled($uuid) ? $uuid : null;
+                $key = $uuid ?? "legacy:{$setting->id}:{$index}";
+
+                $options[$key] = $name;
+                $templates[$key] = ['setting_id' => $setting->id, 'index' => (int) $index, 'uuid' => $uuid];
+                $names[$setting->id]['index'][$index] = $name;
+                if ($uuid !== null) {
+                    $names[$setting->id]['uuid'][$uuid] = $name;
+                }
+            }
+        }
+
+        return compact('names', 'options', 'templates');
     }
 
     public static function getRelations(): array

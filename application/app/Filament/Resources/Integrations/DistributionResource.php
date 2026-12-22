@@ -40,13 +40,26 @@ class DistributionResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
+        $queues = Repeater::make('settings');
+
         return $schema
             ->schema([
+                Actions::make([
+                    $queues->getCollapseAllAction()
+                        ->alpineClickHandler("\$dispatch('repeater-collapse', \$statePath + '.settings')"),
+                    $queues->getExpandAllAction()
+                        ->alpineClickHandler("\$dispatch('repeater-expand', \$statePath + '.settings')"),
+                ])
+                    ->key('queueControls')
+                    ->visibleJs("Object.keys(\$get('settings') ?? {}).length > 1")
+                    ->columnSpanFull(),
 
                 Group::make()
                     ->schema([
 
-                        Repeater::make('settings')
+                        $queues
+                            ->collapseAllAction(fn (Action $action) => $action->hidden())
+                            ->expandAllAction(fn (Action $action) => $action->hidden())
                             ->helperText('В amoCRM добавьте действие «Распределение Clever» на нужный этап воронки и выберите очередь.')
                             ->label('')
                             ->hiddenLabel()
