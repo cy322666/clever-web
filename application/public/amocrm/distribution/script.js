@@ -205,6 +205,10 @@ define(['jquery'], function ($) {
                     success(response);
                 }).fail(function (error) {
                     if (!destroyed && generation === requestGeneration) {
+                        if (error && error.status === 404 && path === 'availability') {
+                            fail('Не удалось переключить распределение. Обновите страницу и попробуйте снова.');
+                            return;
+                        }
                         fail((error && error.responseJSON || {}).message || 'Нет ответа от Clever. Повторите попытку.');
                     }
                 });
