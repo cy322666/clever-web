@@ -7,7 +7,9 @@ StartLimitBurst=3
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/clever-web
+WorkingDirectory=/srv/clever-web
+Environment=CLEVER_BOOT_COMPOSE=/srv/clever-config/compose
+Environment=CLEVER_BOOT_MONITORING_ENV=/srv/clever-config/monitoring.env
 ExecStart=/usr/local/sbin/clever-web-boot-recover
 TimeoutStartSec=15min
 Restart=on-failure

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-PROJECT_DIR=${CLEVER_BOOT_PROJECT_DIR:-/home/clever-web}
+PROJECT_DIR=${CLEVER_BOOT_PROJECT_DIR:-/srv/clever-web}
 DOCKER=${CLEVER_BOOT_DOCKER:-/usr/bin/docker}
 CURL=${CLEVER_BOOT_CURL:-/usr/bin/curl}
 SLEEP=${CLEVER_BOOT_SLEEP:-/bin/sleep}
@@ -11,7 +11,19 @@ DELAY=${CLEVER_BOOT_DELAY:-10}
 cd "$PROJECT_DIR"
 
 compose() {
-    "$DOCKER" compose --env-file application/.env -f docker-compose.yml -f monitoring/docker-compose.monitoring.prod.yml "$@"
+    if [ -n "${CLEVER_BOOT_COMPOSE:-}" ]; then
+        "$CLEVER_BOOT_COMPOSE" "$@"
+    else
+        "$DOCKER" compose --env-file application/.env -f docker-compose.yml "$@"
+    fi
+}
+
+monitoring_compose() {
+    set -- -f monitoring/docker-compose.monitoring.prod.yml "$@"
+    if [ -n "${CLEVER_BOOT_MONITORING_ENV:-}" ]; then
+        set -- --env-file "$CLEVER_BOOT_MONITORING_ENV" "$@"
+    fi
+    compose "$@"
 }
 
 healthy() {
@@ -37,8 +49,8 @@ if healthy; then
 fi
 
 echo 'Clever stack is unavailable; starting application and monitoring services.'
-compose up -d --no-build postgresql redis supervisor app
-compose up -d --no-build --remove-orphans alertmanager prometheus grafana
+compose up -d --no-build --no-recreate postgresql redis supervisor app
+monitoring_compose up -d --no-build --no-recreate alertmanager prometheus grafana
 
 attempt=0
 while [ "$attempt" -lt "$CHECKS" ]; do
