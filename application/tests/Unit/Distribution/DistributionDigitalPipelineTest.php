@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Distribution;
 
+use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DistributionController;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -9,6 +10,24 @@ use ZipArchive;
 
 class DistributionDigitalPipelineTest extends TestCase
 {
+    public function test_distribution_oauth_lifecycle_routes_are_registered(): void
+    {
+        foreach (['install' => ['installDistribution', '30'], 'off' => ['offDistribution', '60']] as $event => [$handler, $limit]) {
+            $route = app('router')->getRoutes()->getByName('amocrm.distribution.'.$event);
+            $this->assertNotNull($route);
+            $this->assertSame('api/amocrm/'.$event.'/distribution', $route->uri());
+            $this->assertSame(AuthController::class.'@'.$handler, $route->getActionName());
+            $this->assertContains('GET', $route->methods());
+            $this->assertContains('POST', $route->methods());
+            $this->assertContains('throttle:'.$limit.',1', $route->middleware());
+        }
+
+        $this->assertSame('/api/amocrm/install/distribution', parse_url(
+            (string) config('services.amocrm.widgets.distribution.redirect_uri'),
+            PHP_URL_PATH,
+        ));
+    }
+
     public function test_public_archive_exposes_the_manager_toggle_at_the_end_of_the_menu(): void
     {
         $directory = public_path('amocrm/distribution');
