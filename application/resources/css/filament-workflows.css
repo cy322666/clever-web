@@ -2522,8 +2522,18 @@ body:has(.workflow-builder) .fi-textarea,
     color: rgb(255 78 54);
 }
 
+.fi-fo-repeater.distribution-queue-list > .fi-fo-repeater-items {
+    gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+.fi-fo-repeater.distribution-queue-list .fi-fo-repeater-item-header-label {
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
 .workflow-rules-trigger,
-.workflow-rule-block {
+.workflow-rule-block,
+.distribution-queue-list > .fi-fo-repeater-items > .fi-fo-repeater-item {
     border: 1px solid rgb(217 217 217);
     border-radius: 0.5rem;
     background: rgb(255 255 255);
@@ -3161,7 +3171,8 @@ body:has(.workflow-builder) .fi-textarea,
 }
 
 .dark .workflow-rules-trigger,
-.dark .workflow-rule-block {
+.dark .workflow-rule-block,
+.dark .distribution-queue-list > .fi-fo-repeater-items > .fi-fo-repeater-item {
     border-color: rgb(255 78 54 / 0.82);
     background: rgb(22 22 22);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.22);

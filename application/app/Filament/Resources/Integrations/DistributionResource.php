@@ -14,6 +14,7 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Hidden;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -46,14 +47,14 @@ class DistributionResource extends Resource
         return $schema
             ->schema([
 
-                Section::make()
-                    ->hiddenLabel()
+                Group::make()
                     ->schema([
 
                         Repeater::make('settings')
                             ->helperText('В amoCRM добавьте действие «Распределение Clever» на нужный этап воронки и выберите очередь.')
                             ->label('')
                             ->hiddenLabel()
+                            ->extraAttributes(['class' => 'distribution-queue-list'])
                             ->schema([
                                 Hidden::make('queue_uuid')
                                     ->default(fn() => (string)Str::uuid()),

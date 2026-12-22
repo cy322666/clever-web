@@ -5,6 +5,7 @@ namespace App\Services\Distribution;
 use App\Models\amoCRM\Staff;
 use App\Models\Integrations\Distribution\Scheduler;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use DateTimeZone;
 use Illuminate\Validation\ValidationException;
 
@@ -112,6 +113,23 @@ class ScheduleSettingsService
         ]);
     }
 
+    public function saveRecurringForStaff(Staff $staff, array $payload, ?string $queueUuid, ?int $template): void
+    {
+        $payload['exceptions'] = [];
+        $this->validatePayload($payload);
+
+        $scheduler = Scheduler::query()->firstOrNew($this->schedulerLookup($staff, $queueUuid, $template));
+        $settings = $this->decodeSettings($scheduler->settings);
+        $payload['exceptions'] = $settings['exceptions'] ?? [];
+
+        $scheduler->fill([
+            'settings' => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'user_id' => $staff->user_id,
+            'queue_uuid' => $queueUuid,
+            'template' => $template,
+        ])->save();
+    }
+
     public function addException(
         Staff $staff,
         array $exception,
@@ -152,6 +170,104 @@ class ScheduleSettingsService
         ])->save();
 
         return $scheduler;
+    }
+
+    /** @param list<array{from: string, to: string}>|null $periods Null restores the recurring schedule. */
+    public function replaceDayHours(
+        Staff $staff,
+        string $date,
+        ?array $periods,
+        ?string $queueUuid = null,
+        ?int $template = null,
+    ): void {
+        $scheduler = Scheduler::query()->firstOrNew($this->schedulerLookup($staff, $queueUuid, $template));
+        if ($periods === null && !$scheduler->exists) {
+            return;
+        }
+
+        $settings = $this->decodeSettings($scheduler->settings);
+        $timezone = $this->timezone($settings['timezone'] ?? null);
+        $day = CarbonImmutable::parse($date, $timezone)->startOfDay();
+        if ($day->toDateString() !== $date) {
+            throw ValidationException::withMessages(['periods' => 'Этого дня нет в выбранном часовом поясе.']);
+        }
+        $nextDay = $day->addDay()->startOfDay();
+        $exceptions = [];
+
+        foreach ($this->normalizeExceptions($settings['exceptions'] ?? []) as $exception) {
+            $from = CarbonImmutable::parse($exception['from'], $timezone);
+            $to = CarbonImmutable::parse($exception['to'], $timezone);
+
+            if ($to->lt($day) || $from->gte($nextDay)) {
+                $exceptions[] = $exception;
+                continue;
+            }
+
+            if ($from->lte($day->subSecond())) {
+                $exceptions[] = [...$exception, 'to' => $day->subSecond()->toDateTimeString()];
+            }
+
+            if ($to->gte($nextDay)) {
+                $exceptions[] = [...$exception, 'from' => $nextDay->toDateTimeString()];
+            }
+        }
+
+        if ($periods !== null) {
+            $lastSecond = $nextDay->subSecond();
+            $working = [];
+
+            foreach ($periods as $period) {
+                $from = $day->setTimeFromTimeString($period['from']);
+                $to = $period['to'] === '00:00' ? $lastSecond : $day->setTimeFromTimeString($period['to'])->subSecond();
+
+                if ($from->format('H:i') !== $period['from']
+                    || ($period['to'] !== '00:00' && $to->addSecond()->format('H:i') !== $period['to'])
+                    || $from->gte($to)) {
+                    throw ValidationException::withMessages(['periods' => 'Конец периода должен быть позже начала. Для ночной смены задайте часы в двух днях.']);
+                }
+
+                $working[] = ['from' => $from, 'to' => $to];
+            }
+
+            usort($working, fn (array $a, array $b): int => $a['from'] <=> $b['from']);
+
+            $cursor = $day;
+            foreach ($working as $index => $period) {
+                if ($index > 0 && $period['from']->lte($working[$index - 1]['to'])) {
+                    throw ValidationException::withMessages(['periods' => 'Периоды работы не должны пересекаться.']);
+                }
+
+                // The evaluator includes both ends of an exception; leave work and rest disjoint.
+                if ($cursor->lt($period['from'])) {
+                    $exceptions[] = $this->dayException('free', $cursor, $period['from']->subSecond());
+                }
+
+                $exceptions[] = $this->dayException('work', $period['from'], $period['to']);
+                $cursor = $period['to']->addSecond();
+            }
+
+            if ($cursor->lte($lastSecond)) {
+                $exceptions[] = $this->dayException('free', $cursor, $lastSecond);
+            }
+        }
+
+        usort($exceptions, fn (array $a, array $b): int => strcmp($a['from'], $b['from']));
+
+        $settings['timezone'] ??= $timezone;
+        $settings['mode'] ??= 'weekly';
+        $settings['exceptions'] = $exceptions;
+
+        $scheduler->fill([
+            'settings' => json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'user_id' => $staff->user_id,
+            'queue_uuid' => $queueUuid,
+            'template' => $template,
+        ])->save();
+    }
+
+    private function dayException(string $type, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return ['type' => $type, 'from' => $from->toDateTimeString(), 'to' => $to->toDateTimeString()];
     }
 
     public function removeException(

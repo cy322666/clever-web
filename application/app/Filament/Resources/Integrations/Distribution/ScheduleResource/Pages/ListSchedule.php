@@ -25,7 +25,7 @@ class ListSchedule extends Page
     protected function getHeaderWidgets(): array
     {
         return [
-            DistributionScheduleCalendar::class,
+            DistributionScheduleCalendar::make(['queue' => $this->currentScheduleQueue()]),
         ];
     }
 

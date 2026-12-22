@@ -2,11 +2,14 @@
 
 namespace Tests\Feature\Distribution;
 
+use App\Filament\Resources\Integrations\Distribution\ScheduleResource;
+use App\Filament\Resources\Integrations\Distribution\ScheduleResource\Widgets\DistributionScheduleCalendar;
 use App\Models\amoCRM\Staff;
 use App\Models\Integrations\Distribution\Scheduler;
 use App\Models\Integrations\Distribution\Setting;
 use App\Models\User;
-use App\Filament\Resources\Integrations\Distribution\ScheduleResource\Widgets\DistributionScheduleCalendar;
+use App\Services\Distribution\ScheduleDayPreview;
+use App\Services\Distribution\ScheduleEvaluator;
 use App\Services\Distribution\ScheduleSettingsService;
 use Carbon\Carbon;
 use Filament\Facades\Filament;
@@ -181,26 +184,243 @@ class ScheduleSaveValidationTest extends TestCase
 
         $this->actingAs($user);
 
-        $component = Livewire::test(DistributionScheduleCalendar::class)->instance();
-        $method = new \ReflectionMethod($component, 'eventsForStaff');
-        $events = $method->invoke(
-            $component,
-            $staff->fresh(['schedule']),
-            Carbon::parse('2026-04-06 00:00:00', 'Europe/Moscow'),
-            Carbon::parse('2026-04-07 00:00:00', 'Europe/Moscow'),
-        );
+        $this->travelTo(Carbon::parse('2026-04-06 12:00:00', 'Europe/Moscow'));
 
+        Livewire::test(DistributionScheduleCalendar::class)
+            ->assertSee('08:00 - 13:00')
+            ->assertSee('14:00 - 18:00')
+            ->assertDontSee('08:00 - 18:00');
+    }
+
+    public function test_clicking_a_day_opens_an_editor_before_saving_hours_for_that_date(): void
+    {
+        [$manager] = $this->createCalendarQueue();
+        $arguments = ['staff_id' => $manager->id, 'date' => '2026-04-06'];
+
+        $component = Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main'])
+            ->assertSee('+ Часы')
+            ->mountAction('editDay', $arguments)
+            ->assertMountedActionModalSee(['6 апреля 2026', 'Задать часы']);
+
+        $this->assertSame(0, Scheduler::query()->count());
+
+        $component->setActionData([
+            'day_mode' => 'hours',
+            'periods' => [['from' => '09:00', 'to' => '12:00'], ['from' => '15:00', 'to' => '18:00']],
+        ])->callMountedAction()->assertHasNoErrors()
+            ->assertSee('09:00 - 12:00')
+            ->assertSee('15:00 - 18:00');
+
+        $settings = $this->calendarSettings($manager);
+        $this->assertSame('weekly', $settings['mode']);
+        $this->assertWorking($settings, '2026-04-06 09:00:00');
+        $this->assertWorking($settings, '2026-04-06 11:59:59');
+        $this->assertWorking($settings, '2026-04-06 12:00:00', false);
+        $this->assertWorking($settings, '2026-04-06 15:00:00');
+        $this->assertWorking($settings, '2026-04-07 15:00:00', false);
+
+        $component->mountAction('editDay', $arguments)
+            ->assertMountedActionModalSee('Рабочие часы')
+            ->unmountAction()
+            ->assertSee('09:00 - 12:00');
+    }
+
+    public function test_editing_or_restoring_a_day_keeps_recurring_rules_and_other_dates(): void
+    {
+        [$manager] = $this->createCalendarQueue();
+        $service = app(ScheduleSettingsService::class);
+        $cycle = $service->buildPayload(['quick_preset' => 'cycle_2_2', 'quick_anchor_date' => '2026-04-06']);
+        $service->saveForStaff($manager, $cycle, 'queue-main', 0);
+        $service->addException($manager, [
+            'type' => 'free', 'from' => '2026-04-09 22:00:00', 'to' => '2026-04-11 03:00:00',
+        ], 'queue-main', 0);
+
+        $component = Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main']);
+        $component->callAction('editDay', ['day_mode' => 'hours', 'periods' => [['from' => '11:00', 'to' => '16:00']]], [
+            'staff_id' => $manager->id, 'date' => '2026-04-06',
+        ])->assertHasNoErrors();
+
+        $settings = $this->calendarSettings($manager);
+        $this->assertSame($cycle['cycle'], $settings['cycle']);
+        $this->assertWorking($settings, '2026-04-06 09:30:00', false);
+        $this->assertWorking($settings, '2026-04-06 11:00:00');
+        $this->assertWorking($settings, '2026-04-06 16:00:00', false);
+        $this->assertWorking($settings, '2026-04-07 09:00:00');
+
+        $arguments = ['staff_id' => $manager->id, 'date' => '2026-04-10'];
+        $component->callAction('editDay', ['day_mode' => 'schedule'], $arguments)->assertHasNoErrors();
+        $settings = $this->calendarSettings($manager);
+        $this->assertWorking($settings, '2026-04-10 09:30:00');
         $this->assertSame([
-            ['Смена', '08:00', '13:00'],
-            ['Смена', '14:00', '18:00'],
-        ], collect($events)
-            ->map(fn($event): array => [
-                $event->getTitle(),
-                $event->getStart()->format('H:i'),
-                $event->getEnd()->format('H:i'),
-            ])
-            ->values()
-            ->all());
+            ['type' => 'free', 'from' => '2026-04-09 22:00:00', 'to' => '2026-04-09 23:59:59'],
+            ['type' => 'free', 'from' => '2026-04-11 00:00:00', 'to' => '2026-04-11 03:00:00'],
+        ], array_values(array_filter($settings['exceptions'], fn (array $item): bool => $item['from'] >= '2026-04-09')));
+
+        $component->callAction('editDay', ['day_mode' => 'off'], $arguments)->assertHasNoErrors()
+            ->assertSee('Выходной');
+        $this->assertWorking($this->calendarSettings($manager), '2026-04-10 09:30:00', false);
+    }
+
+    public function test_overlapping_day_hours_do_not_write_a_schedule(): void
+    {
+        [$manager] = $this->createCalendarQueue();
+
+        Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main'])
+            ->callAction('editDay', [
+                'day_mode' => 'hours',
+                'periods' => [['from' => '09:00', 'to' => '15:00'], ['from' => '14:00', 'to' => '18:00']],
+            ], ['staff_id' => $manager->id, 'date' => '2026-04-06'])
+            ->assertHasErrors(['mountedActions.0.data.periods' => 'Периоды работы не должны пересекаться.']);
+
+        $this->assertSame(0, Scheduler::query()->count());
+    }
+
+    public function test_hours_until_midnight_do_not_extend_into_the_following_day(): void
+    {
+        [$manager] = $this->createCalendarQueue();
+
+        Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main'])
+            ->callAction('editDay', [
+                'day_mode' => 'hours', 'periods' => [['from' => '21:00', 'to' => '00:00']],
+            ], ['staff_id' => $manager->id, 'date' => '2026-04-06'])
+            ->assertHasNoErrors()
+            ->assertSee('21:00 - 24:00');
+
+        $settings = $this->calendarSettings($manager);
+        $this->assertWorking($settings, '2026-04-06 23:59:59');
+        $this->assertWorking($settings, '2026-04-07 00:00:00', false);
+    }
+
+    public function test_daily_preview_keeps_overnight_hours_and_respects_the_staff_timezone(): void
+    {
+        $service = app(ScheduleSettingsService::class);
+        $preview = new ScheduleDayPreview(json_encode([
+            'mode' => 'weekly', 'timezone' => 'Asia/Yekaterinburg',
+            'weekly_rules' => [['day' => 1, 'from' => '22:00:00', 'to' => '02:00:00']],
+        ]), $service);
+
+        $this->assertSame('Asia/Yekaterinburg', $preview->timezone);
+        $this->assertSame([['from' => '22:00', 'to' => '00:00']], $preview->forDate('2026-04-06')['periods']);
+        $this->assertSame([['from' => '00:00', 'to' => '02:00']], $preview->forDate('2026-04-07')['periods']);
+    }
+
+    public function test_bulk_cycle_applies_only_to_selected_staff_in_the_current_queue(): void
+    {
+        [$manager, $colleague, $unselected] = $this->createCalendarQueue();
+        $service = app(ScheduleSettingsService::class);
+        $exception = ['type' => 'free', 'from' => '2026-04-07 00:00:00', 'to' => '2026-04-07 23:59:59'];
+        $service->addException($manager, $exception, 'queue-main', 0);
+        $otherQueue = $service->buildPayload(['quick_preset' => 'always']);
+        $service->saveForStaff($manager, $otherQueue, 'queue-other', 1);
+
+        Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main'])
+            ->assertSee('Настроить 2/2')
+            ->callAction('applyCycle', [
+                'staff_ids' => [$manager->id, $colleague->id],
+                'quick_anchor_date' => '2026-04-06',
+                'timezone' => 'Asia/Yekaterinburg',
+                'quick_from' => '09:00',
+                'quick_to' => '18:00',
+            ])->assertHasNoErrors();
+
+        $managerSettings = $this->calendarSettings($manager);
+        $colleagueSettings = $this->calendarSettings($colleague);
+        $this->assertSame('Asia/Yekaterinburg', $managerSettings['timezone']);
+        $this->assertSame('Asia/Yekaterinburg', $colleagueSettings['timezone']);
+        $this->assertSame([
+            'anchor_date' => '2026-04-06', 'from' => '09:00:00', 'to' => '18:00:00', 'work_days' => 2, 'rest_days' => 2,
+        ], $managerSettings['cycle']);
+        $this->assertSame($managerSettings['cycle'], $colleagueSettings['cycle']);
+        $this->assertSame([$exception], $managerSettings['exceptions']);
+        $this->assertSame([], $colleagueSettings['exceptions']);
+        $this->assertSame([], $this->calendarSettings($unselected));
+        $this->assertSame($otherQueue, $this->calendarSettings($manager, 'queue-other'));
+    }
+
+    public function test_bulk_cycle_rejects_an_employee_outside_the_queue_without_partial_save(): void
+    {
+        [$manager, , , $outsider] = $this->createCalendarQueue();
+
+        Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main'])
+            ->callAction('applyCycle', [
+                'staff_ids' => [$manager->id, $outsider->id],
+                'quick_anchor_date' => '2026-04-06',
+                'timezone' => 'Europe/Moscow',
+                'quick_from' => '09:00',
+                'quick_to' => '18:00',
+            ])->assertHasErrors();
+
+        $this->assertSame(0, Scheduler::query()->count());
+    }
+
+    public function test_calendar_switches_to_month_and_changes_period(): void
+    {
+        $this->createCalendarQueue();
+
+        Livewire::test(DistributionScheduleCalendar::class, ['queue' => 'queue-main'])
+            ->assertSee('06.04 - 12.04.2026')
+            ->call('setCalendarView', 'month')
+            ->assertSee('апрель 2026')
+            ->assertSeeHtml('datetime="2026-04-30"')
+            ->call('movePeriod', 1)
+            ->assertSee('май 2026')
+            ->assertSeeHtml('datetime="2026-05-31"')
+            ->call('goToToday')
+            ->assertSee('06.04 - 12.04.2026');
+    }
+
+    public function test_schedule_page_loads_the_calendar_for_the_requested_queue(): void
+    {
+        $this->createCalendarQueue();
+        (require database_path('migrations/2023_08_23_115216_create_notifications_table.php'))->up();
+
+        $this->get(ScheduleResource::getUrl('index', ['queue' => 'queue-other']))
+            ->assertOk()
+            ->assertSee('График очереди: Другая')
+            ->assertSee('Outsider')
+            ->assertDontSee('Colleague')
+            ->assertSee('Настроить 2/2');
+    }
+
+    /** @return array{Staff, Staff, Staff, Staff} */
+    private function createCalendarQueue(): array
+    {
+        $this->travelTo(Carbon::parse('2026-04-06 12:00:00', 'Europe/Moscow'));
+        $user = User::withoutEvents(fn (): User => User::query()->create([
+            'name' => 'Test User', 'email' => 'calendar-actions@example.com', 'password' => 'secret', 'active' => true,
+        ]));
+
+        $staffs = [];
+        foreach (['Manager', 'Colleague', 'Unselected', 'Outsider'] as $index => $name) {
+            $staffs[] = Staff::query()->create([
+                'user_id' => $user->id, 'staff_id' => 200 + $index, 'name' => $name, 'active' => true,
+            ]);
+        }
+
+        Setting::query()->create([
+            'user_id' => $user->id, 'active' => true, 'settings' => json_encode([
+                ['queue_uuid' => 'queue-main', 'name' => 'Основная', 'staffs' => [200, 201, 202]],
+                ['queue_uuid' => 'queue-other', 'name' => 'Другая', 'staffs' => [200, 203]],
+            ]),
+        ]);
+
+        $this->actingAs($user);
+
+        return $staffs;
+    }
+
+    private function calendarSettings(Staff $staff, string $queue = 'queue-main'): array
+    {
+        $service = app(ScheduleSettingsService::class);
+
+        return $service->decodeSettings($service->settingsForStaff($staff, $queue));
+    }
+
+    private function assertWorking(array $settings, string $time, bool $expected = true): void
+    {
+        $timezone = $settings['timezone'];
+
+        $this->assertSame($expected, ScheduleEvaluator::isWorkingNow(json_encode($settings), Carbon::parse($time, $timezone), $timezone), $time);
     }
 
     public function test_schedule_service_removes_matching_exception(): void
@@ -490,6 +710,7 @@ class ScheduleSaveValidationTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->travelBack();
         Schema::dropIfExists('distribution_schedulers');
         Schema::dropIfExists('amocrm_staffs');
         Schema::dropIfExists('distribution_settings');
