@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\Integrations\Distribution;
 
 use App\Filament\Resources\Integrations\Distribution\TransactionsResource\Pages;
+use App\Models\Integrations\Distribution\DistributionOutcome;
 use App\Models\Integrations\Distribution\Setting;
 use App\Models\Integrations\Distribution\Transaction;
+use App\Services\Distribution\LegacyScheduleHint;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Filters\SelectFilter;
@@ -30,6 +32,7 @@ class TransactionsResource extends Resource
 
             return $templates ??= self::historyTemplates();
         };
+        $legacySchedule = new LegacyScheduleHint();
 
         return $table
             ->columns([
@@ -52,11 +55,7 @@ class TransactionsResource extends Resource
 
                 Tables\Columns\TextColumn::make('staff_name')
                     ->label('Ответственный')
-                    ->searchable(),
-
-                Tables\Columns\TextColumn::make('staff_amocrm_id')
-                    ->label('id')
-                    ->searchable(),
+                    ->searchable(['staff_name', 'staff_amocrm_id']),
 
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Дата')
@@ -95,7 +94,25 @@ class TransactionsResource extends Resource
                 Tables\Columns\TextColumn::make('status')
                     ->label('Статус')
                     ->badge()
-                    ->formatStateUsing(fn (bool $state): string => $state ? 'Распределена' : 'Не распределена')
+                    ->formatStateUsing(fn (bool $state, Transaction $record): string => match (true) {
+                        $state => 'Распределена',
+                        $record->outcome === DistributionOutcome::Pending->value => 'В обработке',
+                        default => 'Не распределена',
+                    })
+                    ->description(function (Transaction $record) use ($legacySchedule, $queues): ?string {
+                        if ($record->status) {
+                            return null;
+                        }
+
+                        if ($record->outcome === null) {
+                            $template = $queues()['templates'][$record->queue_uuid] ?? null;
+
+                            return $legacySchedule->for($record, $template) ?? 'Причина не сохранена';
+                        }
+
+                        return DistributionOutcome::tryFrom($record->outcome)?->description();
+                    })
+                    ->wrap()
                     ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
 
                 Tables\Columns\TextColumn::make('template')
@@ -169,7 +186,10 @@ class TransactionsResource extends Resource
                 $key = $uuid ?? "legacy:{$setting->id}:{$index}";
 
                 $options[$key] = $name;
-                $templates[$key] = ['setting_id' => $setting->id, 'index' => (int) $index, 'uuid' => $uuid];
+                $templates[$key] = [
+                    'setting_id' => $setting->id, 'index' => (int) $index, 'uuid' => $uuid,
+                    'staffs' => $queue['staffs'] ?? [],
+                ];
                 $names[$setting->id]['index'][$index] = $name;
                 if ($uuid !== null) {
                     $names[$setting->id]['uuid'][$uuid] = $name;

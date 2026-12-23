@@ -4,6 +4,7 @@ namespace App\Console\Commands\Distribution;
 
 use App\Models\amoCRM\Staff;
 use App\Models\Core\Account;
+use App\Models\Integrations\Distribution\DistributionOutcome;
 use App\Models\Integrations\Distribution\Transaction;
 use App\Models\Integrations\Distribution\Setting;
 use App\Models\User;
@@ -39,13 +40,19 @@ class ResponsibleSend extends Command
         $user = User::findOrFail($this->argument('user'));
         $account = Account::where('user_id', $user->id)->findOrFail($this->argument('account'));
         $setting = Setting::where('user_id', $user->id)->findOrFail($this->argument('setting'));
-        if (!$setting->active || (int) $transaction->distribution_setting_id !== (int) $setting->id
+        if ((int) $transaction->distribution_setting_id !== (int) $setting->id
             || (int) $transaction->user_id !== (int) $user->id) {
+            return;
+        }
+
+        if (!$setting->active) {
+            $transaction->markUnassigned(DistributionOutcome::Disabled);
             return;
         }
 
         $strategy = $transaction->matchStrategy()->setModels($user, $transaction, $setting)->sliceSchedule();
         if ($strategy->activeStaff === []) {
+            $transaction->markUnassigned($strategy->noStaffReason());
             return;
         }
         $amoApi = app()->makeWith(Client::class, ['account' => $account])
@@ -59,6 +66,7 @@ class ResponsibleSend extends Command
 
         $lead = $strategy->changeResponsible($amoApi, $staffId);
         if (!$lead) {
+            $transaction->markUnassigned(DistributionOutcome::MissingLead);
             return;
         }
 
@@ -69,6 +77,7 @@ class ResponsibleSend extends Command
 
         $transaction->contact_id = $lead->contact->id ?? null;
         $transaction->status = true;
+        $transaction->outcome = null;
         $transaction->staff_id = $staff->id ?? null;
         $transaction->staff_name = $staff->name ?? null;
         $transaction->staff_amocrm_id = $staffId;

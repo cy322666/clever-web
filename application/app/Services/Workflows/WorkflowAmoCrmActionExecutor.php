@@ -584,7 +584,7 @@ class WorkflowAmoCrmActionExecutor
         ]);
 
         if ($transaction->wasRecentlyCreated) {
-            DistributionResponsibleSend::dispatch($transaction->id, $setting->id, $account->user_id);
+            DistributionResponsibleSend::dispatchFor($transaction);
         }
 
         return $this->successById('distributed', 'lead', $leadId, $account, [

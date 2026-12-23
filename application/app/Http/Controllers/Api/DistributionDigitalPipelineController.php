@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\Distribution\ResponsibleSend;
+use App\Models\Integrations\Distribution\DistributionOutcome;
 use App\Models\Integrations\Distribution\Transaction;
 use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Distribution\WidgetConnection;
@@ -67,17 +68,27 @@ final class DistributionDigitalPipelineController extends Controller
             'schedule' => ($queue['template']['schedule'] ?? null) === 'schedule_yes', 'status' => false,
         ]);
         // The receipt already exists when the worker starts. A failed queue publication is retryable.
-        $queued = DB::transaction(function () use ($transaction, $account, $setting): bool {
-            $row = Transaction::lockForUpdate()->findOrFail($transaction->id);
-            if ($row->pipeline_queued_at || $row->status) {
-                return false;
-            }
-            Bus::dispatch((new ResponsibleSend($row->id, $setting->id, $account->user_id, $account))->beforeCommit());
-            $row->pipeline_queued_at = now();
-            $row->save();
+        try {
+            $queued = DB::transaction(function () use ($transaction, $account, $setting): bool {
+                $row = Transaction::lockForUpdate()->findOrFail($transaction->id);
+                if ($row->pipeline_queued_at || $row->status) {
+                    return false;
+                }
+                if ($row->outcome !== DistributionOutcome::Pending->value) {
+                    $row->update(['outcome' => DistributionOutcome::Pending->value]);
+                }
+                Bus::dispatch((new ResponsibleSend($row->id, $setting->id, $account->user_id, $account))->beforeCommit());
+                $row->pipeline_queued_at = now();
+                $row->save();
 
-            return true;
-        });
+                return true;
+            });
+        } catch (\Throwable $exception) {
+            // A concurrent redelivery may already have queued the receipt after rollback.
+            Transaction::whereKey($transaction->id)->whereNull('pipeline_queued_at')->where('status', false)
+                ->update(['outcome' => DistributionOutcome::DispatchFailed->value]);
+            throw $exception;
+        }
 
         return response()->json(['ok' => true, 'queued' => $queued, 'duplicate' => !$queued, 'transaction_id' => $transaction->id], $queued ? 202 : 200);
     }

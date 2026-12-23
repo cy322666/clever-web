@@ -180,7 +180,7 @@ class DistributionController extends Controller
         ]);
 
         if ($transaction->wasRecentlyCreated) {
-            ResponsibleSend::dispatch($transaction->id, $setting->id, $user->id);
+            ResponsibleSend::dispatchFor($transaction);
         }
 
         return response()->json([

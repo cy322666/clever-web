@@ -4,6 +4,7 @@ namespace Tests\Feature\Distribution;
 
 use App\Http\Middleware\Api\StoreApiRequest;
 use App\Jobs\Distribution\ResponsibleSend;
+use App\Models\Integrations\Distribution\DistributionOutcome;
 use App\Models\Integrations\Distribution\Setting;
 use App\Models\Integrations\Distribution\Transaction;
 use App\Services\amoCRM\Client;
@@ -41,6 +42,7 @@ class WidgetPipelineTest extends TestCase
             '2023_12_06_093444_create_settings_table', '2023_12_07_093339_create_transactions_table',
             '2023_12_27_164457_create_schedulers_table', '2023_12_30_211104_add_fields_dist_tr',
             '2026_04_05_100000_update_distribution_for_cursor_and_idempotency', '2026_07_06_000000_add_queue_scope_to_distribution_schedulers',
+            '2026_12_23_084000_add_outcome_to_distribution_transactions',
         ] as $file) {
             (require database_path('migrations/'.$file.'.php'))->up();
         }
@@ -98,11 +100,14 @@ class WidgetPipelineTest extends TestCase
         Bus::shouldReceive('dispatch')->once()->andThrow(new \RuntimeException('Queue unavailable'));
         try {
             $this->postJson(self::BASE.'/digital-pipeline', $body)->assertServerError();
-            $this->assertDatabaseHas('distribution_transactions', ['lead_id' => 47, 'pipeline_queued_at' => null]);
+            $this->assertDatabaseHas('distribution_transactions', [
+                'lead_id' => 47, 'pipeline_queued_at' => null, 'outcome' => DistributionOutcome::DispatchFailed->value,
+            ]);
         } finally {
             Bus::swap($dispatcher);
         }
         $this->postJson(self::BASE.'/digital-pipeline', $body)->assertAccepted();
+        $this->assertSame(DistributionOutcome::Pending->value, Transaction::firstOrFail()->outcome);
         $this->postJson(self::BASE.'/digital-pipeline', $body)->assertOk();
         Queue::assertPushed(ResponsibleSend::class, 1);
         $this->assertDatabaseCount('distribution_transactions', 1);
@@ -136,8 +141,69 @@ class WidgetPipelineTest extends TestCase
             $this->setting->update(['settings' => json_encode($templates)]);
             $this->postJson(self::BASE.'/digital-pipeline', $this->delivery($queue, 50 + $i))->assertAccepted();
             Queue::pushed(ResponsibleSend::class)->last()->handle();
-            $this->assertDatabaseHas('distribution_transactions', ['lead_id' => 50 + $i, 'staff_amocrm_id' => null, 'status' => false]);
+            $this->assertDatabaseHas('distribution_transactions', [
+                'lead_id' => 50 + $i, 'staff_amocrm_id' => null, 'status' => false,
+                'outcome' => DistributionOutcome::PausedOrOffShift->value,
+            ]);
         }
+    }
+
+    public function test_skipped_deliveries_keep_the_actual_reason_after_settings_change(): void
+    {
+        $this->app->bind(Client::class, fn () => $this->fail('Skipped distributions must not call amoCRM.'));
+        $queue = $this->getJson(self::BASE.'/queues', $this->headersFor(50))->assertOk()->json('queues.0');
+        $run = function (int $lead, DistributionOutcome $expected) use ($queue): void {
+            $this->postJson(self::BASE.'/digital-pipeline', $this->delivery($queue, $lead))->assertAccepted();
+            Queue::pushed(ResponsibleSend::class)->last()->handle();
+            $this->assertDatabaseHas('distribution_transactions', [
+                'lead_id' => $lead, 'status' => false, 'staff_amocrm_id' => null, 'outcome' => $expected->value,
+            ]);
+        };
+
+        DB::table('distribution_schedulers')->where('queue_uuid', $this->queue)
+            ->update(['settings' => '{"mode":"weekly","weekly_rules":[]}']);
+        $run(60, DistributionOutcome::OffShift);
+        DB::table('distribution_schedulers')->where('queue_uuid', $this->queue)->delete();
+        $run(61, DistributionOutcome::MissingSchedule);
+        DB::table('amocrm_staffs')->update(['distribution_available' => false]);
+        $run(62, DistributionOutcome::Paused);
+        DB::table('amocrm_staffs')->update(['active' => false]);
+        $run(63, DistributionOutcome::Inactive);
+        $templates = json_decode($this->setting->settings, true);
+        $templates[0]['staffs'] = [];
+        $this->setting->update(['settings' => json_encode($templates)]);
+        $run(64, DistributionOutcome::EmptyQueue);
+        $this->assertDatabaseHas('distribution_transactions', ['lead_id' => 60, 'outcome' => 'off_shift']);
+    }
+
+    public function test_disabled_or_removed_queue_and_missing_lead_have_distinct_reasons(): void
+    {
+        $queue = $this->getJson(self::BASE.'/queues', $this->headersFor(50))->assertOk()->json('queues.0');
+        foreach ([71, 72, 73] as $leadId) {
+            $this->postJson(self::BASE.'/digital-pipeline', $this->delivery($queue, $leadId))->assertAccepted();
+        }
+        $jobs = Queue::pushed(ResponsibleSend::class)->values();
+        $this->fakeLead(missing: true);
+        $jobs[0]->handle();
+        $this->setting->update(['active' => false]);
+        $jobs[1]->handle();
+        $this->setting->update(['active' => true, 'settings' => '[]']);
+        $jobs[2]->handle();
+        $this->assertSame(['missing_lead', 'disabled', 'missing_queue'], Transaction::orderBy('id')->pluck('outcome')->all());
+    }
+
+    public function test_terminal_error_is_sanitized_and_a_successful_retry_clears_it(): void
+    {
+        $queue = $this->getJson(self::BASE.'/queues', $this->headersFor(50))->assertOk()->json('queues.0');
+        $this->postJson(self::BASE.'/digital-pipeline', $this->delivery($queue, 70))->assertAccepted();
+        $job = Queue::pushed(ResponsibleSend::class)->first();
+        $job->failed(new \RuntimeException('Private CRM response', 403));
+        $this->assertSame('crm_access', Transaction::firstOrFail()->outcome);
+        $lead = $this->fakeLead();
+        $job->handle();
+        $job->failed(new \RuntimeException('Late error'));
+        $this->assertCount(1, $lead->assignments);
+        $this->assertDatabaseHas('distribution_transactions', ['lead_id' => 70, 'status' => true, 'outcome' => null]);
     }
 
     public function test_only_an_authorized_owner_queue_accepts_a_deal_event(): void
@@ -158,7 +224,7 @@ class WidgetPipelineTest extends TestCase
         $this->assertDatabaseCount('distribution_transactions', 0);
     }
 
-    private function fakeLead(): object
+    private function fakeLead(bool $missing = false): object
     {
         $lead = new class {
             public int $responsible_user_id = 0;
@@ -166,7 +232,7 @@ class WidgetPipelineTest extends TestCase
             public function save(): void { $this->assignments[] = $this->responsible_user_id; }
         };
         $collection = Mockery::mock();
-        $collection->shouldReceive('find')->andReturn($lead);
+        $collection->shouldReceive('find')->andReturn($missing ? null : $lead);
         $client = $this->createMock(Client::class);
         $client->method('initLogs')->willReturnSelf();
         $client->service = Mockery::mock(Oauthapi::class);

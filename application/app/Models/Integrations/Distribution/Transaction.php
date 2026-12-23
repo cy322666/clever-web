@@ -3,7 +3,6 @@
 namespace App\Models\Integrations\Distribution;
 
 use App\Models\User;
-use App\Services\Distribution\Strategies\BaseStrategy;
 use App\Services\Distribution\Strategies\RandomStrategy;
 use App\Services\Distribution\Strategies\RotationStrategy;
 use App\Services\Distribution\Strategies\ScheduleStrategy;
@@ -17,10 +16,14 @@ class Transaction extends Model
 
     protected $table = 'distribution_transactions';
 
+    // Existing records have no recorded outcome; only new deliveries start pending.
+    protected $attributes = ['outcome' => DistributionOutcome::Pending->value];
+
     protected $fillable = [
         'body',
         'event_key',
         'status',
+        'outcome',
         'lead_id',
         'contact_id',
         'type',
@@ -33,6 +36,19 @@ class Transaction extends Model
         'template',
         'queue_uuid',
     ];
+
+    public function markUnassigned(DistributionOutcome $reason): void
+    {
+        $this->update(['outcome' => $reason->value]);
+    }
+
+    public function recordDispatchFailure(): void
+    {
+        $this->newQuery()->whereKey($this->getKey())
+            ->where('status', false)
+            ->where('outcome', DistributionOutcome::Pending->value)
+            ->update(['outcome' => DistributionOutcome::DispatchFailed->value]);
+    }
 
     public function matchStrategy()
     {

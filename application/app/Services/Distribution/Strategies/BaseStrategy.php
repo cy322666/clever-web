@@ -3,6 +3,7 @@
 namespace App\Services\Distribution\Strategies;
 
 use App\Models\amoCRM\Staff;
+use App\Models\Integrations\Distribution\DistributionOutcome;
 use App\Models\Integrations\Distribution\Setting;
 use App\Models\Integrations\Distribution\Transaction;
 use App\Models\User;
@@ -30,8 +31,50 @@ class BaseStrategy
 
     //те по кому распределяем после проверок
     public ?array $activeStaff = [];
-
     public Collection|array $transactions;
+    private array $exclusions = [];
+
+    public function noStaffReason(): DistributionOutcome
+    {
+        if ($this->templateIndex === null) {
+            return DistributionOutcome::MissingQueue;
+        }
+
+        if (empty($this->template['staffs'])) {
+            return DistributionOutcome::EmptyQueue;
+        }
+
+        if (count($this->exclusions) === 1) {
+            return reset($this->exclusions);
+        }
+
+        if (count($this->exclusions) === 2 && isset(
+            $this->exclusions[DistributionOutcome::Paused->value],
+            $this->exclusions[DistributionOutcome::OffShift->value],
+        )) {
+            return DistributionOutcome::PausedOrOffShift;
+        }
+
+        return DistributionOutcome::Unavailable;
+    }
+
+    protected function exclude(DistributionOutcome $reason): void
+    {
+        $this->exclusions[$reason->value] = $reason;
+    }
+
+    protected function onShift(Staff $staff, Carbon $now, string $timezone): bool
+    {
+        $settings = $this->scheduleSettingsForStaff($staff);
+        if (ScheduleEvaluator::isWorkingNow($settings, $now, $timezone)) {
+            return true;
+        }
+
+        $configured = app(ScheduleSettingsService::class)->decodeSettings($settings) !== [];
+        $this->exclude($configured ? DistributionOutcome::OffShift : DistributionOutcome::MissingSchedule);
+
+        return false;
+    }
 
     /**
      * @param User $user
@@ -90,12 +133,18 @@ class BaseStrategy
         $timezone = $this->resolveTimezone();
         $now = Carbon::now($timezone);
         $this->activeStaff = [];
+        $this->exclusions = [];
         foreach ($ids as $id) {
             $staff = $staffs->get($id);
-            if ($id <= 0 || ($staff && (!$staff->active || !$staff->distribution_available))) {
+            if ($id <= 0 || ($staff && !$staff->active) || ($useSchedule && !$staff)) {
+                $this->exclude(DistributionOutcome::Inactive);
                 continue;
             }
-            if ($useSchedule && (!$staff || !ScheduleEvaluator::isWorkingNow($this->scheduleSettingsForStaff($staff), $now, $timezone))) {
+            if ($staff && !$staff->distribution_available) {
+                $this->exclude(DistributionOutcome::Paused);
+                continue;
+            }
+            if ($useSchedule && !$this->onShift($staff, $now, $timezone)) {
                 continue;
             }
             $this->activeStaff[] = $id;
