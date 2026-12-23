@@ -74,6 +74,8 @@ class DistributionHistoryTest extends TestCase
             ->assertTableColumnFormattedStateSet('status', 'Распределена', $moved)
             ->assertTableColumnFormattedStateSet('status', 'Не распределена', $legacy)
             ->assertTableColumnFormattedStateSet('status', 'В обработке', $unnamed)
+            ->assertTableColumnStateSet('reason', null, $unnamed)
+            ->assertTableColumnStateSet('reason', 'Причина не сохранена', $legacy)
             ->assertTableColumnStateSet('template', 'Поддержка', $moved)
             ->assertTableColumnStateSet('template', 'Продажи', $legacy)
             ->assertTableColumnStateSet('template', 'Очередь не найдена', $deleted)
@@ -111,10 +113,15 @@ class DistributionHistoryTest extends TestCase
         ])]);
         $row = ['user_id' => 1, 'distribution_setting_id' => $setting->id, 'lead_id' => 52342605,
             'type' => Setting::STRATEGY_ROTATION, 'outcome' => DistributionOutcome::OffShift->value];
-        Transaction::create($row + ['status' => true, 'queue_uuid' => 'a']);
-        Transaction::create($row + ['status' => false, 'queue_uuid' => 'b']);
+        $assigned = Transaction::create($row + ['status' => true, 'queue_uuid' => 'a']);
+        $skipped = Transaction::create($row + ['status' => false, 'queue_uuid' => 'b']);
 
         Livewire::test(ListTransactions::class)
+            ->assertSeeInOrder(['Статус', 'Причина', 'Шаблон'])
+            ->assertTableColumnFormattedStateSet('status', 'Распределена', $assigned)
+            ->assertTableColumnStateSet('reason', null, $assigned)
+            ->assertTableColumnFormattedStateSet('status', 'Не распределена', $skipped)
+            ->assertTableColumnStateSet('reason', 'Никто не на смене', $skipped)
             ->assertSeeText('Никто не на смене')
             ->filterTable('template', 'a')->assertDontSeeText('Никто не на смене')
             ->filterTable('template', 'b')->assertSeeText('Никто не на смене');

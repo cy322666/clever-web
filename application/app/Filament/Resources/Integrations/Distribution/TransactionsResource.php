@@ -99,8 +99,12 @@ class TransactionsResource extends Resource
                         $record->outcome === DistributionOutcome::Pending->value => 'В обработке',
                         default => 'Не распределена',
                     })
-                    ->description(function (Transaction $record) use ($legacySchedule, $queues): ?string {
-                        if ($record->status) {
+                    ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
+
+                Tables\Columns\TextColumn::make('reason')
+                    ->label('Причина')
+                    ->state(function (Transaction $record) use ($legacySchedule, $queues): ?string {
+                        if ($record->status || $record->outcome === DistributionOutcome::Pending->value) {
                             return null;
                         }
 
@@ -110,10 +114,9 @@ class TransactionsResource extends Resource
                             return $legacySchedule->for($record, $template) ?? 'Причина не сохранена';
                         }
 
-                        return DistributionOutcome::tryFrom($record->outcome)?->description();
+                        return DistributionOutcome::tryFrom($record->outcome)?->description() ?? 'Причина не сохранена';
                     })
-                    ->wrap()
-                    ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
+                    ->wrap(),
 
                 Tables\Columns\TextColumn::make('template')
                     ->label('Шаблон')
