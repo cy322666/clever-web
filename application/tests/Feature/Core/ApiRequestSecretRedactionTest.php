@@ -25,16 +25,33 @@ class ApiRequestSecretRedactionTest extends TestCase
         foreach (ApiRequestPath::SIGNED_WEBHOOKS as $prefix) {
             $request = Request::create($prefix.'42/synthetic-secret?signature=synthetic-query', 'POST');
 
-            (new StoreApiRequest)->handle($request, function (Request $incoming) use ($prefix) {
+            $before = ApiRequest::query()->count();
+            $response = (new StoreApiRequest)->handle($request, function (Request $incoming) use ($prefix) {
                 $this->assertSame(ltrim($prefix, '/').'42/synthetic-secret', $incoming->path());
 
                 return response('', 202);
             });
 
+            $this->assertDatabaseCount('api_requests', $before);
+            (new StoreApiRequest)->terminate($request, $response);
+            $this->assertDatabaseCount('api_requests', $before + 1);
+            (new StoreApiRequest)->terminate($request, $response);
+            $this->assertDatabaseCount('api_requests', $before + 1);
+
             $entry = ApiRequest::query()->latest('id')->firstOrFail();
+            $this->assertSame(202, $entry->status_code);
             $this->assertSame($prefix.'42/[redacted]', $entry->path);
             $this->assertSame('***', $entry->query_params['signature']);
         }
+    }
+
+    public function test_termination_skips_shared_oauth_callback(): void
+    {
+        $request = Request::create('/api/amocrm/redirect?state=cm-shared.example&code=hidden');
+        $response = (new StoreApiRequest)->handle($request, fn () => response('', 302));
+        (new StoreApiRequest)->terminate($request, $response);
+
+        $this->assertDatabaseCount('api_requests', 0);
     }
 
     public function test_migration_redacts_only_the_secret_segment_and_preserves_other_log_data(): void

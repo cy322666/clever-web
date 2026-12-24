@@ -56,9 +56,9 @@ final class RecordEventQueue
             ->orderBy('id')->first();
     }
 
-    public static function dispatchHead(int $recordId, ?int $recoverEventId = null): bool
+    public static function dispatchHead(int $recordId, ?int $recoverEventId = null, bool $storageReady = false): bool
     {
-        if (!self::ready()) {
+        if (!$storageReady && !self::ready()) {
             return false;
         }
         return DB::transaction(function () use ($recordId, $recoverEventId): bool {

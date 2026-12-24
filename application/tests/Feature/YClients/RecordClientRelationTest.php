@@ -11,7 +11,6 @@ use App\Models\User;
 use App\Http\Controllers\Api\YClientsController;
 use App\Jobs\YClients\RecordSend;
 use App\Models\amoCRM\Staff;
-use App\Services\Billing\WidgetSubscriptionAccessService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -515,9 +514,10 @@ class RecordClientRelationTest extends TestCase
             $table->softDeletes();
         });
         (require database_path('migrations/2026_04_05_120000_create_api_requests_table.php'))->up();
-        $this->mock(WidgetSubscriptionAccessService::class)->shouldReceive('canUse')->andReturnTrue();
+        (require database_path('migrations/2026_06_14_020000_create_manual_subscription_tables.php'))->up();
         foreach ([1, 2] as $id) {
             DB::table('users')->insert(['id' => $id, 'uuid' => "user-$id", 'active' => true]);
+            DB::table('widget_subscriptions')->insert(['user_id' => $id, 'widget' => 'yclients']);
             DB::table('accounts')->insert([
                 'id' => $id, 'user_id' => $id, 'widget' => 'yclients', 'oauth_connector' => Account::CONNECTOR_WIDGET,
             ]);
@@ -537,7 +537,15 @@ class RecordClientRelationTest extends TestCase
 
         $url = '/api/yclients/hook/user-1';
         $record = ['resource' => 'record', 'company_id' => 10, 'resource_id' => 101, 'data' => ['attendance' => 1]];
-        for ($i = 0; $i < 60; $i++) {
+        DB::enableQueryLog();
+        $this->postJson($url, $record)->assertCreated()->assertHeader('X-RateLimit-Remaining', 59);
+        DB::disableQueryLog();
+        $sql = array_column(DB::getQueryLog(), 'query');
+        $this->assertCount(1, preg_grep('/from "users"/', $sql));
+        $this->assertCount(1, preg_grep('/from "widget_subscriptions"/', $sql));
+        $this->assertCount(1, preg_grep('/sqlite_master.*yclients_record_events/', $sql));
+
+        for ($i = 1; $i < 60; $i++) {
             $this->postJson($url, ['resource' => 'goods_operations_consumable'] + $record)->assertOk();
             $this->postJson($url, $record)->assertCreated()->assertHeader('X-RateLimit-Remaining', 59 - $i);
         }
@@ -561,7 +569,10 @@ class RecordClientRelationTest extends TestCase
         $this->assertDatabaseCount('yclients_record_events', 62);
         $this->assertDatabaseHas('users', ['id' => 1, 'count_inputs' => 61]);
         $this->assertDatabaseHas('users', ['id' => 2, 'count_inputs' => 1]);
-        $this->assertDatabaseHas('api_requests', ['status_code' => 429]);
+        $this->assertDatabaseHas('api_requests', [
+            'status_code' => 429, 'user_uuid' => 'user-1',
+            'route_name' => 'yclients.hook', 'path' => '/api/yclients/hook/user-2',
+        ]);
     }
 
     protected function setUp(): void

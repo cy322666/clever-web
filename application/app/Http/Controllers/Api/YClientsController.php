@@ -22,6 +22,7 @@ class YClientsController extends Controller
     public static function record(User $user, Request $request): JsonResponse
     {
         $setting = $user->yclientsSetting;
+        $setting?->setRelation('user', $user->withoutRelations());
         $account = $setting?->amoAccount(false, 'yclients');
 
         if (!$setting || !$account) {
@@ -85,7 +86,7 @@ class YClientsController extends Controller
             ]), $record->wasRecentlyCreated);
             return $record;
         });
-        RecordEventQueue::dispatchHead((int) $record->id);
+        RecordEventQueue::dispatchHead((int) $record->id, storageReady: true);
 
         return response()->json([
             'ok' => true,

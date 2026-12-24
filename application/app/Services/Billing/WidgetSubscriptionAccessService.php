@@ -28,8 +28,9 @@ class WidgetSubscriptionAccessService
             return false;
         }
 
-        if ($this->manualSubscriptionsAvailable() && $this->hasManualSubscription($userId, $widget)) {
-            if ($this->latestManualSubscription($userId, $widget)?->isCurrentlyUsable() === true) {
+        $subscription = $this->manualSubscriptionsAvailable() ? $this->latestManualSubscription($userId, $widget) : null;
+        if ($subscription !== null) {
+            if ($subscription->isCurrentlyUsable()) {
                 return true;
             }
 

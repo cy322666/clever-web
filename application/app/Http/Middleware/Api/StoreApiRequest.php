@@ -10,6 +10,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class StoreApiRequest
 {
+    private const TIMING = self::class.'.timing';
+
     private const HIDDEN_KEYS = [
         'password',
         'pass',
@@ -34,32 +36,47 @@ class StoreApiRequest
         $startedAt = microtime(true);
         $response = $next($request);
 
-        try {
-            $this->store($request, $response, $startedAt);
-        } catch (\Throwable) {
-            // Не блокируем основной API-поток из-за логирования запроса.
-        }
+        // Laravel may resolve a new middleware instance for termination.
+        $request->attributes->set(self::TIMING, [
+            'duration_ms' => max(0, (int) round((microtime(true) - $startedAt) * 1000)),
+            'created_at' => now(),
+        ]);
 
         return $response;
     }
 
-    private function store(Request $request, Response $response, float $startedAt): void
+    public function terminate(Request $request, Response $response): void
+    {
+        // Skipped routes and webhooks stopped by an earlier middleware have no timing.
+        $timing = $request->attributes->get(self::TIMING);
+        if ($timing === null) {
+            return;
+        }
+        $request->attributes->remove(self::TIMING);
+
+        try {
+            $this->store($request, $response, $timing);
+        } catch (\Throwable) {
+            // Ошибка журнала не должна прерывать завершение запроса.
+        }
+    }
+
+    private function store(Request $request, Response $response, array $timing): void
     {
         $route = $request->route();
-        $durationMs = (int)round((microtime(true) - $startedAt) * 1000);
 
         ApiRequest::query()->create([
             'method' => strtoupper($request->method()),
             'path' => ApiRequestPath::redact('/'.ltrim($request->path(), '/')),
             'route_name' => $route?->getName(),
             'status_code' => (int)$response->getStatusCode(),
-            'duration_ms' => max(0, $durationMs),
+            'duration_ms' => $timing['duration_ms'],
             'user_uuid' => $this->resolveUserUuid($route?->parameter('user')),
             'ip_address' => $request->ip(),
             'user_agent' => $this->truncate((string)$request->userAgent(), 1000),
             'query_params' => $this->sanitizeData($request->query()),
             'payload' => $this->sanitizeData($request->except(['_token'])),
-            'created_at' => now(),
+            'created_at' => $timing['created_at'],
         ]);
     }
 
