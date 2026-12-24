@@ -543,7 +543,7 @@ class RecordClientRelationTest extends TestCase
         $sql = array_column(DB::getQueryLog(), 'query');
         $this->assertCount(1, preg_grep('/from "users"/', $sql));
         $this->assertCount(1, preg_grep('/from "widget_subscriptions"/', $sql));
-        $this->assertCount(1, preg_grep('/sqlite_master.*yclients_record_events/', $sql));
+        $this->assertCount(1, preg_grep('/select exists .*sqlite_master.*yclients_record_events/', $sql));
 
         for ($i = 1; $i < 60; $i++) {
             $this->postJson($url, ['resource' => 'goods_operations_consumable'] + $record)->assertOk();
