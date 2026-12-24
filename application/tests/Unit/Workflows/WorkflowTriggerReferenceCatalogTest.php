@@ -11,27 +11,54 @@ use Tests\TestCase;
 
 class WorkflowTriggerReferenceCatalogTest extends TestCase
 {
-    public function test_manual_widget_starts_offer_the_initiator_before_a_run_and_resolve_it_as_a_responsible_user_id(): void
+    public function test_manual_widget_starts_offer_the_user_before_a_run_and_resolve_it_as_a_responsible_user_id(): void
     {
         foreach (['amo-bulk' => 'Массовое действие', 'amo-button' => 'Кнопка'] as $type => $name) {
             $definition = ['trigger' => ['type' => $type, 'name' => $name], 'actions' => []];
             $source = WorkflowExpressionCatalog::sources([], null, [], null, $definition)[0];
             $fields = collect($source['fields'])->keyBy('path');
-            $expression = '{{ $('.json_encode($name, JSON_UNESCAPED_UNICODE).').initiator.id }}';
+            $expression = '{{ $('.json_encode($name, JSON_UNESCAPED_UNICODE).').user.id }}';
 
             $this->assertFalse($source['available']);
-            $this->assertSame($expression, $fields['.initiator.id']['expression']);
-            $this->assertNull($fields['.initiator.id']['value']);
+            $this->assertSame($expression, $fields['.user.id']['expression']);
+            $this->assertNull($fields['.user.id']['value']);
+            $this->assertArrayNotHasKey('.initiator.id', $fields);
             $this->assertSame('Кто запустил', WorkflowTriggerReferenceCatalog::maskGroups($definition)['Событие: '.$name][$expression]);
 
             $context = (new WorkflowContext([
                 '_workflow_start_node_id' => 'trigger', 'source' => 'amocrm-list-bulk', 'entity' => 'contact',
-                'initiator' => ['id' => 42], 'item' => ['id' => 81, 'initiator' => ['id' => 42]],
+                'user' => ['id' => 42], 'item' => ['id' => 81, 'user' => ['id' => 42]],
             ]))->setVariable('_node_names', WorkflowExpressionCatalog::nodeNames([], $definition));
             $this->assertSame(['responsible_user_id' => 42], $context->resolve(['responsible_user_id' => $expression]));
         }
 
-        $this->assertArrayNotHasKey('initiator.id', WorkflowTriggerReferenceCatalog::fields('digital-pipeline'));
+        $this->assertArrayNotHasKey('user.id', WorkflowTriggerReferenceCatalog::fields('digital-pipeline'));
+    }
+
+    public function test_widget_launch_user_supports_saved_expressions_and_historical_runs_without_duplicate_fields(): void
+    {
+        foreach (['amocrm-list-bulk' => ['amo-bulk', 'Массовое действие'], 'amocrm-button' => ['amo-button', 'Кнопка']] as $source => [$type, $name]) {
+            $definition = ['trigger' => ['type' => $type, 'name' => $name], 'actions' => []];
+            foreach (['user', 'initiator'] as $storedKey) {
+                $trigger = [
+                    '_workflow_start_node_id' => 'trigger', 'source' => $source, 'entity' => 'contact',
+                    $storedKey => ['id' => 42], 'item' => ['id' => 81, $storedKey => ['id' => 42]],
+                ];
+                $context = (new WorkflowContext($trigger))
+                    ->setVariable('_node_names', WorkflowExpressionCatalog::nodeNames([], $definition));
+
+                foreach (['user', 'initiator'] as $expressionKey) {
+                    $expression = '{{ $('.json_encode($name, JSON_UNESCAPED_UNICODE).').'.$expressionKey.'.id }}';
+                    $this->assertSame(['responsible_user_id' => 42], $context->resolve(['responsible_user_id' => $expression]));
+                }
+                $this->assertSame(['id' => 81, 'user' => ['id' => 42]], WorkflowOutputView::trigger($trigger));
+                $this->assertSame($trigger, $context->getTriggerData());
+
+                $fields = collect(WorkflowExpressionCatalog::sources([], null, ['trigger_data' => $trigger], null, $definition)[0]['fields'])->keyBy('path');
+                $this->assertSame(42, $fields['.user.id']['value']);
+                $this->assertArrayNotHasKey('.initiator.id', $fields);
+            }
+        }
     }
 
     public function test_editor_reference_matches_canonical_webhook_body_without_sample_values(): void

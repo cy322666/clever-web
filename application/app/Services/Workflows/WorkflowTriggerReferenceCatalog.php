@@ -12,7 +12,7 @@ final class WorkflowTriggerReferenceCatalog
     {
         if (in_array($type, ['amo-button', 'amo-bulk', 'digital-pipeline'], true)) {
             return ['id' => 'ID сущности', 'name' => 'Название сущности']
-                + ($type !== 'digital-pipeline' ? ['initiator.id' => 'Кто запустил'] : []);
+                + ($type !== 'digital-pipeline' ? ['user.id' => 'Кто запустил'] : []);
         }
         if (!str_starts_with($type, 'amocrm-')) return [];
 

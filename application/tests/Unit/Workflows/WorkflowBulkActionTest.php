@@ -188,8 +188,10 @@ class WorkflowBulkActionTest extends TestCase
                 $this->assertSame('amocrm-list-bulk', $context['source']);
                 $this->assertFalse($context['is_manual']);
                 $this->assertSame(42, $context['item']['id']);
-                $this->assertSame(9, $context['initiator']['id']);
-                $this->assertSame(9, $context['item']['initiator']['id']);
+                $this->assertSame(9, $context['user']['id']);
+                $this->assertSame(9, $context['item']['user']['id']);
+                $this->assertArrayNotHasKey('initiator', $context);
+                $this->assertArrayNotHasKey('initiator', $context['item']);
                 $this->assertSame(42, $context[$entityType]['id']);
                 $this->assertSame(42, $context['payload'][$entityType.'_id']);
                 $this->assertSame($entityType, $context['widget']['entity']);

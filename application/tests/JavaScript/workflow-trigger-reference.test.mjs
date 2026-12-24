@@ -41,15 +41,16 @@ test('additional connected start shapes work before a run without borrowing prim
     assert.equal(source.available,false);
 });
 
-test('bulk launch initiator is offered by name before a run and keeps its numeric ID after launch', () => {
-    const shape = {id:null,name:null,initiator:{id:null}};
-    const reference = {shape,body:shape,fields:{id:'ID сущности',name:'Название сущности','initiator.id':'Кто запустил'}};
-    for (const input of [undefined,{id:81,name:'Контакт',initiator:{id:42}}]) {
+test('bulk launch user is offered by name before a run and keeps its numeric ID after launch', () => {
+    const shape = {id:null,name:null,user:{id:null}};
+    const reference = {shape,body:shape,fields:{id:'ID сущности',name:'Название сущности','user.id':'Кто запустил'}};
+    for (const input of [undefined,{id:81,name:'Контакт',user:{id:42}}]) {
         const source = inspectorTriggerSource('trigger','Массовое действие',reference,input);
-        const initiator = source.fields.find(field => field.key === '.initiator.id');
-        assert.equal(initiator.label,'Кто запустил');
-        assert.equal(initiator.expression,'{{ $("Массовое действие").initiator.id }}');
-        assert.equal(initiator.value,input ? 42 : null);
-        assert.equal(initiator.available,!!input);
+        const user = source.fields.find(field => field.key === '.user.id');
+        assert.equal(user.label,'Кто запустил');
+        assert.equal(user.expression,'{{ $("Массовое действие").user.id }}');
+        assert.equal(user.value,input ? 42 : null);
+        assert.equal(user.available,!!input);
+        assert.equal(source.fields.some(field => field.key === '.initiator.id'),false);
     }
 });

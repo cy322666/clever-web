@@ -94,6 +94,21 @@ class WorkflowTriggerInputTest extends TestCase
         $this->assertSame($custom, WorkflowOutputView::trigger(['body' => $custom]));
     }
 
+    public function test_widget_user_compatibility_does_not_rename_other_trigger_data(): void
+    {
+        $item = ['id' => 81, 'initiator' => ['id' => 42]];
+        $trigger = ['source' => 'amocrm', 'entity' => 'contact', 'item' => $item];
+        $this->assertSame($item, WorkflowOutputView::trigger($trigger));
+        $this->assertSame(42, WorkflowOutputView::triggerPath($trigger, 'initiator.id'));
+        $this->assertNull(WorkflowOutputView::triggerPath($trigger, 'user.id'));
+
+        $item['user'] = ['id' => 43];
+        $trigger = ['source' => 'amocrm-button', 'entity' => 'lead', 'item' => $item];
+        $this->assertSame(['id' => 81, 'user' => ['id' => 43]], WorkflowOutputView::trigger($trigger));
+        $this->assertSame(43, WorkflowOutputView::triggerPath($trigger, 'user.id'));
+        $this->assertSame(43, WorkflowOutputView::triggerPath($trigger, 'initiator.id'));
+    }
+
     public function test_all_trigger_envelopes_show_only_business_input(): void
     {
         $generic = ['_workflow_start_node_id' => 'trigger:hook', 'source' => 'webhook', 'method' => 'POST',

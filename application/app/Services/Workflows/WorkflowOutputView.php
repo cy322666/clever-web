@@ -33,7 +33,14 @@ final class WorkflowOutputView
         if (!is_array($input)) return $input;
         // Normalized CRM events already identify the entity for this individual run.
         if (is_array($input['item'] ?? null) && in_array($input['entity'] ?? null, ['lead', 'contact', 'company', 'customer', 'task', 'talk', 'message', 'outgoing_message', 'chat_template_review', 'note', 'unsorted'], true)) {
-            return self::entity($input['item']);
+            $item = $input['item'];
+            // Older widget runs stored the launching CRM user as "initiator".
+            if (in_array($input['source'] ?? null, ['amocrm-list-bulk', 'amocrm-button'], true)
+                && array_key_exists('initiator', $item)) {
+                if (!array_key_exists('user', $item)) $item['user'] = $item['initiator'];
+                unset($item['initiator']);
+            }
+            return self::entity($item);
         }
         $envelope = array_key_exists('_workflow_start_node_id', $input) || isset($input['source'])
             || isset($input['workflow_id']) || isset($input['received_at'])
@@ -82,6 +89,11 @@ final class WorkflowOutputView
 
     public static function triggerPath(array $input, string $path, mixed $default = null): mixed
     {
+        // Keep saved widget expressions working while exposing only user.*.
+        if (in_array($input['source'] ?? null, ['amocrm-list-bulk', 'amocrm-button'], true)
+            && ($path === 'initiator' || str_starts_with($path, 'initiator.'))) {
+            $path = 'user'.substr($path, strlen('initiator'));
+        }
         $visible = self::trigger($input);
         if ($path === '') return $visible;
         $missing = new \stdClass;

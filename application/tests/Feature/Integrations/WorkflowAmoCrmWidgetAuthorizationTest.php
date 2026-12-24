@@ -173,11 +173,13 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
         $card = $this->postJson($base.'/run', [
             'workflow_id' => 1, 'lead_id' => 80, 'source' => 'amo-button',
             'initiator_user_id' => 999, 'initiator' => ['id' => 999],
+            'user_id' => 999, 'user' => ['id' => 999],
         ], $headers)->assertAccepted()->json('run_id');
         $bulk = $this->postJson($base.'/bulk-run', [
             'workflow_id' => 2, 'source' => 'amo-bulk',
             'entities' => [['type' => 'lead', 'id' => 80], ['type' => 'contact', 'id' => 81], ['type' => 'company', 'id' => 82]],
             'initiator_user_id' => 999, 'initiator' => ['id' => 999],
+            'user_id' => 999, 'user' => ['id' => 999],
         ], $headers)->assertAccepted()->assertJsonPath('entity_count', 3)->json('run_ids');
         $pipeline = $this->postJson('/api/amocrm/workflows/digital-pipeline', [
             'account_id' => 301, 'subdomain' => 'sample',
@@ -205,15 +207,17 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             $this->assertSame($entityType, $trigger['entity']);
             $this->assertSame($entityId, $trigger['entity_id']);
             $this->assertSame(1, (int) $run->triggered_by);
+            $this->assertArrayNotHasKey('initiator', $trigger);
+            $this->assertArrayNotHasKey('initiator', $trigger['item']);
             if ($start === 'digital-pipeline') {
-                $this->assertArrayNotHasKey('initiator', $trigger);
-                $this->assertArrayNotHasKey('initiator', $trigger['item']);
+                $this->assertArrayNotHasKey('user', $trigger);
+                $this->assertArrayNotHasKey('user', $trigger['item']);
             } else {
-                $this->assertSame(42, $trigger['initiator']['id']);
-                $this->assertSame(42, $trigger['item']['initiator']['id']);
+                $this->assertSame(42, $trigger['user']['id']);
+                $this->assertSame(42, $trigger['item']['user']['id']);
                 $context = new \App\Workflows\Context\WorkflowContext($trigger);
                 $this->assertSame(['responsible_user_id' => 42], $context->resolve([
-                    'responsible_user_id' => '{{ $("trigger").initiator.id }}',
+                    'responsible_user_id' => '{{ $("trigger").user.id }}',
                 ]));
             }
         }

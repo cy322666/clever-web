@@ -104,7 +104,7 @@ class WorkflowManualAmoCrmRunService
             'id' => $entityId,
             'name' => (string) ($input[$entityType.'_name'] ?? ''),
         ];
-        $initiator = $initiatorUserId !== null ? ['initiator' => ['id' => $initiatorUserId]] : [];
+        $user = $initiatorUserId !== null ? ['user' => ['id' => $initiatorUserId]] : [];
 
         return [
             'source' => (string) ($input['source'] ?? 'amocrm-widget'),
@@ -114,7 +114,7 @@ class WorkflowManualAmoCrmRunService
             'action' => 'manual',
             'workflow_id' => (int) $workflow->id,
             'is_manual' => true,
-            'item' => $item + $initiator,
+            'item' => $item + $user,
             $entityType => $item,
             'payload' => [
                 $entityType.'_id' => $entityId,
@@ -138,6 +138,6 @@ class WorkflowManualAmoCrmRunService
             ],
             'received_at' => $receivedAt,
             'triggered_at' => $receivedAt,
-        ] + $initiator;
+        ] + $user;
     }
 }
