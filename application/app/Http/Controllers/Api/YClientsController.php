@@ -10,58 +10,13 @@ use App\Services\YClients\RecordEventQueue;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
 
 class YClientsController extends Controller
 {
     public function hook(User $user, Request $request): JsonResponse
     {
-        Log::info('YClients api логирование', [
-            'user_id' => $user->id,
-            'resource_id' => $request->input('resource_id'),
-            'company_id' => $request->input('company_id'),
-            'body' => $request->all(),
-        ]);
-
-        $resource = static::resolveResource($request);
-
-        if (!$resource) {
-//            Log::warning('YClients webhook skipped: resource is missing', [
-//                'user_id' => $user->id,
-//                'user_uuid' => $user->uuid,
-//                'payload_keys' => array_keys($request->all()),
-//                'query_keys' => array_keys($request->query()),
-//            ]);
-
-            return response()->json([
-                'ok' => true,
-                'message' => 'Событие пропущено. Не указан тип ресурса.',
-            ], 202);
-        }
-
-        return match ($resource) {
-            'record' => static::record($user, $request),
-            default => response()->json([
-                'ok' => false,
-                'message' => 'Этот тип ресурса не поддерживается.',
-            ], 422),
-        };
-    }
-
-    private static function resolveResource(Request $request): ?string
-    {
-        $resource = $request->input('resource');
-
-        if (is_string($resource) && trim($resource) !== '') {
-            return strtolower(trim($resource));
-        }
-
-        if ($request->filled('resource_id') && $request->filled('company_id') && $request->has('data')) {
-            return 'record';
-        }
-
-        return null;
+        return self::record($user, $request);
     }
 
     public static function record(User $user, Request $request): JsonResponse

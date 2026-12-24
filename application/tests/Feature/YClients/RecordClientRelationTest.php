@@ -11,10 +11,12 @@ use App\Models\User;
 use App\Http\Controllers\Api\YClientsController;
 use App\Jobs\YClients\RecordSend;
 use App\Models\amoCRM\Staff;
+use App\Services\Billing\WidgetSubscriptionAccessService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -479,6 +481,87 @@ class RecordClientRelationTest extends TestCase
                 && $job->setting->id === 1
                 && $job->eventId === (int) $event->id
         );
+    }
+
+    public function test_non_record_webhooks_skip_binding_logging_and_throttling(): void
+    {
+        Redis::shouldReceive('connection')->never();
+        Queue::fake();
+        DB::enableQueryLog();
+
+        foreach (['goods_operations_consumable', 'finances_operation', 'client', 'staff', 'service', 'good', 'unknown', [], null] as $resource) {
+            $this->postJson('/api/yclients/hook/unbound', [
+                'resource' => $resource, 'company_id' => 100, 'resource_id' => 50,
+                'data' => ['record_id' => 25],
+            ])->assertOk()->assertHeaderMissing('X-RateLimit-Limit');
+        }
+
+        $this->assertSame([], DB::getQueryLog());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_record_limit_ignores_stock_events_and_is_scoped_to_owner_and_company(): void
+    {
+        Queue::fake();
+        config(['services.yclients.marketplace_application_id' => 0]);
+        Schema::table('users', fn (Blueprint $table) => $table->integer('count_inputs')->default(0));
+        Schema::table('accounts', fn (Blueprint $table) => $table->string('oauth_connector')->nullable());
+        Schema::create('workflows', function (Blueprint $table): void {
+            $table->id();
+            $table->boolean('is_active');
+            $table->string('trigger_type');
+            $table->string('trigger_model_type');
+            $table->string('trigger_event');
+            $table->softDeletes();
+        });
+        (require database_path('migrations/2026_04_05_120000_create_api_requests_table.php'))->up();
+        $this->mock(WidgetSubscriptionAccessService::class)->shouldReceive('canUse')->andReturnTrue();
+        foreach ([1, 2] as $id) {
+            DB::table('users')->insert(['id' => $id, 'uuid' => "user-$id", 'active' => true]);
+            DB::table('accounts')->insert([
+                'id' => $id, 'user_id' => $id, 'widget' => 'yclients', 'oauth_connector' => Account::CONNECTOR_WIDGET,
+            ]);
+            DB::table('yclients_settings')->insert(['user_id' => $id, 'account_id' => $id, 'active' => true]);
+        }
+
+        $counts = [];
+        $redis = \Mockery::mock();
+        $redis->shouldReceive('eval')->andReturnUsing(function ($script, $keys, $key, $now, $start, $seconds, $limit) use (&$counts) {
+            $this->assertSame(60, $seconds);
+            $this->assertSame(60, $limit);
+            $hits = $counts[$key] = ($counts[$key] ?? 0) + 1;
+
+            return [$hits <= $limit, $start + $seconds, $limit - $hits];
+        });
+        Redis::shouldReceive('connection')->with('cache')->andReturn($redis);
+
+        $url = '/api/yclients/hook/user-1';
+        $record = ['resource' => 'record', 'company_id' => 10, 'resource_id' => 101, 'data' => ['attendance' => 1]];
+        for ($i = 0; $i < 60; $i++) {
+            $this->postJson($url, ['resource' => 'goods_operations_consumable'] + $record)->assertOk();
+            $this->postJson($url, $record)->assertCreated()->assertHeader('X-RateLimit-Remaining', 59 - $i);
+        }
+        $this->postJson($url, ['resource' => 'client'] + $record)->assertOk();
+        $this->postJson($url, ['company_id' => '10'] + $record)->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->postJson($url, ['company_id' => 11] + $record)->assertCreated()->assertHeader('X-RateLimit-Remaining', 59);
+        $this->postJson('/api/yclients/hook/user-2', ['resource' => null] + $record)
+            ->assertCreated()->assertHeader('X-RateLimit-Remaining', 59);
+
+        // A transferred branch can still receive events on its previous owner's URL.
+        (require database_path('migrations/2026_09_17_120000_create_yclients_marketplace_installations_table.php'))->up();
+        (require database_path('migrations/2026_11_11_150000_add_webhook_user_id_to_yclients_marketplace_installations.php'))->up();
+        DB::table('yclients_marketplace_installations')->insert([
+            'user_id' => 1, 'setting_id' => 1, 'webhook_user_id' => 2, 'salon_id' => 10, 'application_id' => 123,
+        ]);
+        config(['services.yclients.marketplace_application_id' => 123]);
+        $this->postJson('/api/yclients/hook/user-2', $record)->assertTooManyRequests();
+
+        $this->assertSame([62, 1, 1], array_values($counts));
+        $this->assertDatabaseCount('api_requests', 64);
+        $this->assertDatabaseCount('yclients_record_events', 62);
+        $this->assertDatabaseHas('users', ['id' => 1, 'count_inputs' => 61]);
+        $this->assertDatabaseHas('users', ['id' => 2, 'count_inputs' => 1]);
+        $this->assertDatabaseHas('api_requests', ['status_code' => 429]);
     }
 
     protected function setUp(): void

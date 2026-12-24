@@ -14,6 +14,8 @@ use App\Http\Controllers\Api\WorkflowWebhookController;
 use App\Http\Controllers\Api\YClientsController;
 use App\Http\Controllers\YClientsMarketplaceController;
 use App\Http\Middleware\Api\BlockLegacyAmoCrmRequests;
+use App\Http\Middleware\Api\ResolveYClientsWebhookOwner;
+use App\Http\Middleware\Api\ThrottleYClientsRecords;
 use App\Http\Middleware\Api\VerifyWorkflowAmoCrmActor;
 use Illuminate\Support\Facades\Route;
 
@@ -26,9 +28,13 @@ Route::post('yclients/marketplace/callback', [YClientsMarketplaceController::cla
     ->name('yclients.marketplace.callback');
 
 Route::post('yclients/hook/{user:uuid}', [YClientsController::class, 'hook'])
+    ->withoutMiddleware('throttle:api')
     ->middleware([
-        \App\Http\Middleware\Api\ResolveYClientsWebhookOwner::class,
-        'user.active', 'user.inputs', 'integration.active:yclients',
+        ResolveYClientsWebhookOwner::class,
+        'user.active',
+        ThrottleYClientsRecords::class,
+        'user.inputs',
+        'integration.active:yclients',
     ])
     ->name('yclients.hook');
 
