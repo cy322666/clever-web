@@ -5,9 +5,9 @@
             x-bind:pattern-transform.camel="gridTransform()">
             @if($gridCrosses ?? false)
                 <path data-workflow-grid-mark="cross" d="M-.5 -2.5h1v2h2v1h-2v2h-1v-2h-2v-1h2z"
-                    x-bind:transform="`translate(${gridSpacing / 2} ${gridSpacing / 2})`" fill-opacity="0.68"/>
+                    x-bind:transform="`translate(${gridSpacing / 2} ${gridSpacing / 2})`" fill-opacity="0.34"/>
             @else
-                <rect x-bind:x="gridSpacing / 2 - 1" x-bind:y="gridSpacing / 2 - 1" width="2" height="2" fill-opacity="0.8"/>
+                <rect x-bind:x="gridSpacing / 2 - 1" x-bind:y="gridSpacing / 2 - 1" width="2" height="2" fill-opacity="0.4"/>
             @endif
         </pattern>
     </defs>

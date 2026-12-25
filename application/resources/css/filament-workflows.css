@@ -5794,7 +5794,8 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
     background-color: var(--workflow-dark-canvas);
 }
 .dark .workflow-node-editor__viewport--replay {
-    background-color: #191919;
+    --workflow-dark-canvas: #242424;
+    background-color: var(--workflow-dark-canvas);
 }
 .dark :is(.workflow-node-library, .workflow-node-library__panel, .workflow-node-library__search-wrap) {
     background: var(--workflow-dark-panel);

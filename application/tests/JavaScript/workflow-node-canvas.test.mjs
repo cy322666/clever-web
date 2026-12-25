@@ -318,7 +318,7 @@ test('canvas uses subtle square grid marks and keeps the ports round', () => {
     assert.match(grid,/patternUnits="userSpaceOnUse"/);
     assert.match(grid,/x-bind:width="gridSpacing" x-bind:height="gridSpacing"/);
     assert.match(grid,/x-bind:pattern-transform\.camel="gridTransform\(\)"/);
-    assert.match(grid,/<rect x-bind:x="gridSpacing \/ 2 - 1" x-bind:y="gridSpacing \/ 2 - 1" width="2" height="2" fill-opacity="0\.8"\/>/);
+    assert.match(grid,/<rect x-bind:x="gridSpacing \/ 2 - 1" x-bind:y="gridSpacing \/ 2 - 1" width="2" height="2" fill-opacity="0\.4"\/>/);
     assert.doesNotMatch(grid,/<circle\b/);
     assert.match(grid,/x-bind:fill="`url\(#\$\{\$id\('workflow-grid'\)\}\)`"/);
     assert.match(grid,/x-bind:opacity="gridOpacity\(\)"/);
