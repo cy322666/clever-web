@@ -3565,7 +3565,7 @@ window.workflowValueField = (state, filterItemsPath = null, collectionRulesPath 
     },
     removeSelectedOption(value) { this.state = this.selectedOptionValues().filter(item => String(item) !== String(value)); },
     mode: 'value', sources: [], customFields: [], suggestions: [], suggestionIndex: 0, tokenStart: 0, tokenEnd: 0,
-    suggestionPosition: {visibility:'hidden'},
+    suggestionPosition: {visibility:'hidden'}, suggestionCleanup: null,
     clampNumber(event) {
         const input = event.target;
         if (this.mode === 'expression' || input.type !== 'number' || input.value === '') return;
@@ -3580,7 +3580,21 @@ window.workflowValueField = (state, filterItemsPath = null, collectionRulesPath 
     },
     init() {
         this.$watch?.('suggestions', items => {
+            this.suggestionCleanup?.();
+            this.suggestionCleanup = null;
             if (!items.length) { this.suggestionPosition = {visibility:'hidden'}; return; }
+            const onPointer = event => {
+                if (this.$refs?.value?.contains(event.target) || this.$refs?.suggestionList?.contains(event.target)) return;
+                this.dismissSuggestions();
+            };
+            const onPicker = () => this.dismissSuggestions();
+            // Inspector controls stop bubbling clicks, so dismiss during capture.
+            document.addEventListener('pointerdown', onPointer, true);
+            window.addEventListener('workflow-compact-picker-open', onPicker, true);
+            this.suggestionCleanup = () => {
+                document.removeEventListener('pointerdown', onPointer, true);
+                window.removeEventListener('workflow-compact-picker-open', onPicker, true);
+            };
             this.suggestionPosition = {visibility:'hidden'};
             this.$nextTick(() => this.positionSuggestions());
         });
@@ -3591,6 +3605,16 @@ window.workflowValueField = (state, filterItemsPath = null, collectionRulesPath 
             try { collection = this.$wire.$get(this.filterItemsPath) ?? ''; } catch { /* The form can be changing nodes. */ }
             this.state = window.workflowFilterItemPath(this.state, collection);
         }
+    },
+    dismissSuggestions() {
+        this.suggestionCleanup?.();
+        this.suggestionCleanup = null;
+        this.suggestions = [];
+        this.suggestionPosition = {visibility:'hidden'};
+    },
+    destroy() {
+        this.suggestionCleanup?.();
+        this.suggestionCleanup = null;
     },
     positionSuggestions() {
         const input = this.$refs?.value, popup = this.$refs?.suggestionList;

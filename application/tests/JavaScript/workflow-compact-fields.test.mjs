@@ -259,3 +259,78 @@ test('suggestions extend outside a short form and close when their input scrolls
     assert.equal(field.suggestions.length,0);
     assert.equal(field.suggestionPosition.visibility,'hidden');
 });
+
+function suggestionDismissalFixture() {
+    const documentListeners = [], windowListeners = [], ticks = [];
+    const events = listeners => ({
+        addEventListener(type, callback, capture) { listeners.push({type, callback, capture}); },
+        removeEventListener(type, callback, capture) {
+            const index = listeners.findIndex(item => item.type === type && item.callback === callback && item.capture === capture);
+            if (index >= 0) listeners.splice(index, 1);
+        },
+    });
+    const field = components(undefined, events(windowListeners), events(documentListeners)).workflowValueField('{{ $json.id }}');
+    const input = {value:field.state, contains:target => target === input};
+    const option = {}, popup = {contains:target => target === popup || target === option};
+    field.$refs = {value:input, suggestionList:popup};
+    field.$nextTick = callback => ticks.push(callback);
+    let watcher, suggestions = [];
+    field.$watch = (name, callback) => { if (name === 'suggestions') watcher = callback; };
+    Object.defineProperty(field, 'suggestions', {get:() => suggestions, set:value => { suggestions = value; watcher?.(value); }});
+    field.init();
+    const item = {expression:'{{ $("Digital Pipeline").id }}'};
+    const listeners = (list, type) => list.filter(listener => listener.type === type);
+    return {
+        field, input, option, popup, item,
+        open() { field.suggestions = [item]; },
+        pointer(target) {
+            for (const listener of listeners(documentListeners, 'pointerdown').slice()) {
+                assert.equal(listener.capture, true, 'Outside dismissal must run before stopped bubbling events');
+                listener.callback({target});
+            }
+        },
+        picker() { for (const listener of listeners(windowListeners, 'workflow-compact-picker-open').slice()) listener.callback({}); },
+        active() { return listeners(documentListeners, 'pointerdown').length + listeners(windowListeners, 'workflow-compact-picker-open').length; },
+    };
+}
+
+test('autocomplete dismisses outside its input and teleported list, including another control in the same field', () => {
+    const fixture = suggestionDismissalFixture(), {field} = fixture;
+    const original = field.state;
+    fixture.open();
+    fixture.pointer(fixture.input);
+    fixture.pointer(fixture.option);
+    assert.equal(field.suggestions.length, 1, 'Clicking the input or a suggestion must keep selection possible');
+    fixture.pointer({});
+    assert.equal(field.suggestions.length, 0);
+    assert.equal(field.suggestionPosition.visibility, 'hidden');
+    assert.equal(field.state, original, 'Dismissal must preserve the entered expression');
+    assert.equal(fixture.active(), 0);
+
+    fixture.open();
+    fixture.picker();
+    assert.equal(field.suggestions.length, 0, 'Opening the field picker must not leave autocomplete on top');
+    assert.equal(field.state, original);
+    assert.equal(fixture.active(), 0);
+});
+
+test('autocomplete selection, Escape and field destruction release outside listeners without accumulating them', () => {
+    const fixture = suggestionDismissalFixture(), {field} = fixture;
+    fixture.open();
+    fixture.open();
+    assert.equal(fixture.active(), 2);
+    fixture.pointer(fixture.option);
+    field.tokenEnd = fixture.input.value.length;
+    field.chooseSuggestion(fixture.item);
+    assert.equal(field.state, fixture.item.expression);
+    assert.equal(fixture.active(), 0);
+
+    fixture.open();
+    field.suggestionKey({key:'Escape', preventDefault(){}, stopPropagation(){}});
+    assert.equal(field.suggestions.length, 0);
+    assert.equal(fixture.active(), 0);
+
+    fixture.open();
+    field.destroy();
+    assert.equal(fixture.active(), 0);
+});
