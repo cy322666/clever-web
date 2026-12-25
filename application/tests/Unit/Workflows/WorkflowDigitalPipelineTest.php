@@ -8,6 +8,7 @@ use App\Models\Core\Account;
 use App\Models\Workflows\Workflow;
 use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Workflows\WorkflowAmoCrmActorAccess;
+use App\Services\Workflows\WorkflowDigitalPipelineToken;
 use App\Services\Workflows\WorkflowManualAmoCrmRunService;
 use App\Services\Workflows\WorkflowTransfer;
 use App\Workflows\Triggers\DigitalPipelineTrigger;
@@ -94,6 +95,31 @@ class WorkflowDigitalPipelineTest extends TestCase
         }
         $response = $controller->run($this->request('POST', ['workflow_id' => 3, 'lead_id' => 42, 'source' => 'amo-button']), $this->access(), $runs);
         $this->assertSame(202, $response->status());
+    }
+
+    public function test_dp_lists_are_scoped_to_enabled_starts_and_older_widgets_can_select_both(): void
+    {
+        $this->seedFlow(1, 'digital-pipeline');
+        $this->seedFlow(2, 'digital-pipeline-customer');
+        $this->seedFlow(3, 'digital-pipeline', [['id' => 'trigger:customer', 'type' => 'digital-pipeline-customer']]);
+        $this->seedFlow(4, 'manual', [['id' => 'trigger:customer', 'type' => 'digital-pipeline-customer', 'disabled' => true]]);
+        $this->seedFlow(5, 'digital-pipeline-customer', owner: 2);
+        $this->seedFlow(6, 'digital-pipeline-customer', active: false);
+        $controller = app(WorkflowManualAmoCrmController::class);
+        $tokens = new WorkflowDigitalPipelineToken;
+        $account = Account::findOrFail(1);
+        foreach (['lead' => [1, 3], 'customer' => [2, 3]] as $entity => $ids) {
+            $response = $controller->index($this->request('GET', ['source' => 'digital-pipeline', 'entity' => $entity]), $this->access());
+            $workflows = $response->getData(true)['workflows'];
+            $this->assertSame($ids, array_column($workflows, 'id'));
+            $this->assertSame($tokens->issue($account, 3, $entity), $workflows[1]['dp_token']);
+        }
+        $response = $controller->index($this->request('GET', ['source' => 'digital-pipeline']), $this->access());
+        $workflows = $response->getData(true)['workflows'];
+        $this->assertSame([1, 2, 3], array_column($workflows, 'id'));
+        $this->assertSame($tokens->issue($account, 1), $workflows[0]['dp_token']);
+        $this->assertSame($tokens->issue($account, 2, 'customer'), $workflows[1]['dp_token']);
+        $this->assertSame($tokens->issue($account, 3, 'both'), $workflows[2]['dp_token']);
     }
 
     public function test_only_dp_starts_are_dispatched_with_webhook_context(): void

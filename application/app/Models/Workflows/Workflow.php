@@ -4,6 +4,8 @@ namespace App\Models\Workflows;
 
 use App\Services\Workflows\WorkflowSubscriptionAccess;
 use App\Workflows\Triggers\AmoCrmButtonTrigger;
+use App\Workflows\Triggers\DigitalPipelineCustomerTrigger;
+use App\Workflows\Triggers\DigitalPipelineTrigger;
 use App\Workflows\Triggers\GenericWebhookTrigger;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -187,7 +189,10 @@ class Workflow extends BaseWorkflow
             return;
         }
 
-        if (! in_array(data_get($this->definition, 'trigger.type'), [GenericWebhookTrigger::type(), \App\Workflows\Triggers\DigitalPipelineTrigger::type(), \App\Workflows\Triggers\AmoCrmBulkTrigger::type()], true)) {
+        if (! in_array(data_get($this->definition, 'trigger.type'), [
+            GenericWebhookTrigger::type(), DigitalPipelineTrigger::type(), DigitalPipelineCustomerTrigger::type(),
+            \App\Workflows\Triggers\AmoCrmBulkTrigger::type(),
+        ], true)) {
             return;
         }
 

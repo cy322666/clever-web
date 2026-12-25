@@ -133,11 +133,14 @@ class WorkflowRunEntityIndexService
         }
 
         $action = (string)($triggerData['action'] ?? '');
+        $item = $this->normalizeType((string)($triggerData['entity'] ?? '')) === $this->normalizeType($entity)
+            ? ($triggerData['item'] ?? [])
+            : [];
 
         return $this->numericId(data_get($triggerData, $entity . '.id'))
             ?: $this->numericId(data_get($triggerData, $entity . '.' . $action . '.element_id'))
-            ?: $this->numericId(data_get($triggerData, 'item.id'))
-            ?: $this->numericId(data_get($triggerData, 'item.' . $action . '.element_id'))
+            ?: $this->numericId(data_get($item, 'id'))
+            ?: $this->numericId(data_get($item, $action . '.element_id'))
             ?: $this->firstElementId((array)($triggerData[$entity] ?? []));
     }
 

@@ -3,7 +3,7 @@ define(['jquery'], function ($) {
     var SETUP_URL = 'https://clevercrm.pro/docs/flows';
     var BLOCK_ID = 'clever-workflow-buttons';
     var BULK_MODAL_ID = 'clever-workflow-bulk-modal';
-    var VERSION = '1.0.51';
+    var VERSION = '1.0.56';
     var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=' + VERSION;
 
     var Widget = function () {
@@ -889,7 +889,10 @@ define(['jquery'], function ($) {
                 request(
                     'GET',
                     API_BASE,
-                    { source: 'digital-pipeline' },
+                    {
+                        source: 'digital-pipeline',
+                        entity: /^\/settings\/pipeline\/customers(?:\/|$)/.test(window.location.pathname) ? 'customer' : 'lead'
+                    },
                     function (response) {
                         loading = false;
                         if (destroyed || !$container.parent().length) return;
@@ -922,7 +925,9 @@ define(['jquery'], function ($) {
                     function (error) {
                         loading = false;
                         if (destroyed || !$container.parent().length) return;
-                        showError(requestErrorMessage(error, 'Не удалось загрузить потоки. Проверьте подключение Clever.'));
+                        showError(error.timeout || error.statusText === 'timeout'
+                            ? 'За 10 секунд не получен ответ. Откройте настройки триггера ещё раз.'
+                            : requestErrorMessage(error, 'Не удалось загрузить потоки. Проверьте подключение Clever.'));
                     }
                 );
             }

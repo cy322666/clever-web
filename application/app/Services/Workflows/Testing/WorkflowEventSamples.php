@@ -219,7 +219,11 @@ final class WorkflowEventSamples
         $button['assertions']['should_trigger'] = false;
         $button['notes'] = 'Кнопку запускает отдельный авторизованный callback. shouldTrigger=false защищает от обычной рассылки событий. Здесь показан базовый контракт класса, не полное тело callback.';
         $pipeline = $button;
-        $pipeline['notes'] = 'Digital Pipeline запускает отдельный callback amoCRM. Здесь показан базовый контракт класса, не полный контекст живого запуска.';
+        $pipeline['notes'] = 'Digital Pipeline для сделок запускает отдельный callback amoCRM. Здесь показан базовый контракт класса, не полный контекст живого запуска.';
+        $customerPipeline = $pipeline;
+        $customerPipeline['input']['context']['input_data'] = ['customer' => ['id' => 900001, 'name' => 'Clever QA: покупатель']];
+        $customerPipeline['output']['trigger_context']['input'] = $customerPipeline['input']['context']['input_data'];
+        $customerPipeline['notes'] = 'Digital Pipeline для покупателей запускает отдельный callback amoCRM. Здесь показан базовый контракт класса, не полный контекст живого запуска.';
         $subject = ['body' => ['order_id' => 'QA-001', 'paid' => false, 'amount' => 0], 'headers' => ['content-type' => 'application/json']];
         $dateSubject = ['id' => 900001, 'birthday' => '2026-09-19'];
 
@@ -228,6 +232,7 @@ final class WorkflowEventSamples
             'amo-button' => $button,
             'amo-bulk' => array_replace($button, ['notes' => 'Массовое действие запускает отдельный callback для каждой выбранной сделки, контакта или компании. shouldTrigger=false исключает обычную рассылку событий.']),
             'digital-pipeline' => $pipeline,
+            'digital-pipeline-customer' => $customerPipeline,
             'schedule' => [
                 'config' => ['timezone' => 'UTC', 'rules' => [['frequency' => 'daily', 'time' => '09:00']]],
                 'input' => ['format' => 'internal_context', 'subject' => null, 'context' => ['check_time' => self::CLOCK]],

@@ -10,7 +10,7 @@
             'title' => 'Запуск и время',
             'description' => 'Вручную, кнопкой в amoCRM, по расписанию или внешним запросом.',
             'icon' => 'heroicon-o-clock',
-            'types' => ['manual', 'amo-button', 'amo-bulk', 'schedule', 'workflow-completed', 'generic-webhook'],
+            'types' => ['manual', 'amo-button', 'amo-bulk', 'digital-pipeline', 'digital-pipeline-customer', 'schedule', 'workflow-completed', 'generic-webhook'],
             'items' => [],
         ],
         'lead' => [

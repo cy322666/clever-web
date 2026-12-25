@@ -37,6 +37,7 @@ final class WorkflowDocumentationLinks
         'amo-button' => 'node-amo-button',
         'amo-bulk' => 'node-amo-bulk',
         'digital-pipeline' => 'node-digital-pipeline',
+        'digital-pipeline-customer' => 'node-digital-pipeline',
         'schedule' => 'node-schedule',
         'generic-webhook' => 'node-generic-webhook',
         'amocrm-responsible-lead' => 'node-amocrm-responsible-lead',

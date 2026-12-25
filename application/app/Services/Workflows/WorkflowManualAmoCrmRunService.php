@@ -30,6 +30,12 @@ class WorkflowManualAmoCrmRunService
         return $this->startForEntry($workflow, $account, $leadId, $input, 'digital-pipeline');
     }
 
+    public function startDigitalPipelineForCustomer(Workflow $workflow, Account $account, int $customerId, array $input = []): array
+    {
+        $input['source'] = $input['widget_source'] = 'amocrm-digital-pipeline';
+        return $this->startForEntry($workflow, $account, $customerId, $input, 'digital-pipeline-customer', 'customer');
+    }
+
     public function startButtonForLead(Workflow $workflow, Account $account, int $leadId, array $input = [], ?int $initiatorUserId = null): array
     {
         $input['source'] = $input['widget_source'] = 'amocrm-button';
@@ -48,13 +54,13 @@ class WorkflowManualAmoCrmRunService
         ], 'amo-bulk', $entityType, $initiatorUserId);
     }
 
-    private function startForEntry(Workflow $workflow, Account $account, int $leadId, array $input, string $startType, string $entityType = 'lead', ?int $initiatorUserId = null): array
+    private function startForEntry(Workflow $workflow, Account $account, int $entityId, array $input, string $startType, string $entityType = 'lead', ?int $initiatorUserId = null): array
     {
         if ($initiatorUserId !== null && $initiatorUserId < 1) {
             throw new \InvalidArgumentException('Некорректный ID пользователя запуска amoCRM.');
         }
 
-        $triggerData = $this->triggerData($workflow, $account, $leadId, $input, $entityType, $initiatorUserId);
+        $triggerData = $this->triggerData($workflow, $account, $entityId, $input, $entityType, $initiatorUserId);
         $triggerData['event'] = $triggerData['action'] = $startType;
         $triggerData['is_manual'] = $startType === 'manual';
         $triggerSource = $startType === 'manual' ? TriggerType::MANUAL : TriggerType::WEBHOOK;
@@ -104,6 +110,10 @@ class WorkflowManualAmoCrmRunService
             'id' => $entityId,
             'name' => (string) ($input[$entityType.'_name'] ?? ''),
         ];
+        if ($entityType === 'customer') {
+            $item['entity'] = 'customer';
+            $item['status_id'] = $input['status_id'] ?? null;
+        }
         $user = $initiatorUserId !== null ? ['user' => ['id' => $initiatorUserId]] : [];
 
         return [
@@ -119,7 +129,7 @@ class WorkflowManualAmoCrmRunService
             'payload' => [
                 $entityType.'_id' => $entityId,
                 $entityType.'_name' => $item['name'],
-            ] + ($entityType === 'lead' ? [
+            ] + (in_array($entityType, ['lead', 'customer'], true) ? [
                 'pipeline_id' => $input['pipeline_id'] ?? null,
                 'status_id' => $input['status_id'] ?? null,
             ] : []),

@@ -35,6 +35,34 @@ class WorkflowTriggerReferenceCatalogTest extends TestCase
         $this->assertArrayNotHasKey('user.id', WorkflowTriggerReferenceCatalog::fields('digital-pipeline'));
     }
 
+    public function test_customer_pipeline_has_its_own_reference_and_preserves_existing_lead_expressions(): void
+    {
+        $definition = [
+            'trigger' => ['type' => 'digital-pipeline', 'name' => 'Digital Pipeline'],
+            'additional_triggers' => [[
+                'id' => 'trigger:customer', 'type' => 'digital-pipeline-customer', 'name' => 'Digital Pipeline: покупатели',
+            ]],
+            'actions' => [],
+        ];
+        $references = WorkflowTriggerReferenceCatalog::editorReferences();
+        $this->assertSame(['id' => null, 'name' => null], $references['digital-pipeline']['body']);
+        $this->assertSame(['id' => null, 'name' => null, 'entity' => null, 'status_id' => null], $references['digital-pipeline-customer']['body']);
+
+        $input = ['_workflow_start_node_id' => 'trigger:customer', 'source' => 'amocrm-digital-pipeline', 'entity' => 'customer'];
+        $source = WorkflowExpressionCatalog::sources([], null, ['trigger_data' => $input], null, $definition)[0];
+        $fields = collect($source['fields'])->keyBy('path');
+        $this->assertFalse($source['available']);
+        $this->assertSame('{{ $("Digital Pipeline: покупатели").status_id }}', $fields['.status_id']['expression']);
+        $this->assertNull($fields['.status_id']['value']);
+
+        $input['item'] = ['id' => 81, 'name' => 'Покупатель', 'entity' => 'customer', 'status_id' => 42];
+        $context = (new WorkflowContext($input))->setVariable('_node_names', WorkflowExpressionCatalog::nodeNames([], $definition));
+        $this->assertSame(81, $context->resolve($fields['.id']['expression']));
+        $this->assertSame(42, $context->resolve($fields['.status_id']['expression']));
+        $this->assertSame('customer', $context->resolve($fields['.entity']['expression']));
+        $this->assertNull($context->resolve('{{ $("Digital Pipeline").id }}'));
+    }
+
     public function test_widget_launch_user_supports_saved_expressions_and_historical_runs_without_duplicate_fields(): void
     {
         foreach (['amocrm-list-bulk' => ['amo-bulk', 'Массовое действие'], 'amocrm-button' => ['amo-button', 'Кнопка']] as $source => [$type, $name]) {

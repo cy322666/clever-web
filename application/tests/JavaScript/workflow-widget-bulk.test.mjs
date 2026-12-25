@@ -135,7 +135,7 @@ function widget(selected, area = 'clist', pathname = '/contacts/list/', settings
 test('package supports the SDK deal and contact/company list locations', () => {
     assert.ok(manifest.locations.includes('llist-0'));
     assert.ok(manifest.locations.includes('clist-0'));
-    assert.equal(manifest.widget.version, '1.0.51');
+    assert.equal(manifest.widget.version, '1.0.56');
     assert.ok(source.includes("var VERSION = '" + manifest.widget.version + "'"));
 });
 
@@ -250,6 +250,7 @@ test('Digital Pipeline preserves its callback contract and saves a matching work
     app.instance.callbacks.dpSettings();
     assert.equal(app.requests[0].method, 'GET');
     assert.equal(new URL(app.requests[0].url).searchParams.get('source'), 'digital-pipeline');
+    assert.equal(new URL(app.requests[0].url).searchParams.get('entity'), 'lead');
     assert.equal(app.dp.workflow.val(), '7');
     assert.equal(app.dp.token.val(), 'initial');
     assert.equal(app.dp.token.hidden, true);
@@ -264,6 +265,29 @@ test('Digital Pipeline preserves its callback contract and saves a matching work
     assert.equal(app.dp.workflow.val(), '8');
     assert.equal(app.dp.token.val(), 'next');
     assert.deepEqual(app.dp.token.changes, ['input', 'change', 'input', 'change']);
+});
+
+test('Digital Pipeline requests customer workflows and saves the selected customer token', () => {
+    const app = widget([], 'digital_pipeline', '/settings/pipeline/customers', {
+        dp: {},
+        workflows: [{ id: 9, name: 'Покупатели', dp_token: 'customer-token' }],
+    });
+    app.instance.callbacks.dpSettings();
+    assert.equal(new URL(app.requests[0].url).searchParams.get('entity'), 'customer');
+    assert.match(app.dpOptions().content, /Покупатели/);
+    app.dpOptions().val('9').trigger('change');
+    assert.equal(app.dp.workflow.val(), '9');
+    assert.equal(app.dp.token.val(), 'customer-token');
+});
+
+test('A Digital Pipeline timeout preserves the saved selection and explains the delay', () => {
+    const app = widget([], 'digital_pipeline', '/settings/pipeline/customers', {
+        dp: { workflow: '7', token: 'saved' }, error: { timeout: true },
+    });
+    app.instance.callbacks.dpSettings();
+    assert.match(app.dpHint(), /10 секунд/);
+    assert.equal(app.dp.workflow.val(), '7');
+    assert.equal(app.dp.token.val(), 'saved');
 });
 
 test('Digital Pipeline keeps saved fields and disables selection when the signed list fails', () => {

@@ -25,6 +25,9 @@ class WorkflowBrowserDocumentTest extends TestCase
         $this->assertTrue($boot['triggers']['amocrm-add-lead']['catalog_visible']);
         $this->assertFalse($boot['triggers']['amocrm-delete-contact']['catalog_visible']);
         $this->assertFalse($boot['triggers']['amocrm-add-customer']['catalog_visible']);
+        $this->assertTrue($boot['triggers']['digital-pipeline-customer']['catalog_visible']);
+        $this->assertSame('Digital Pipeline', $boot['triggers']['digital-pipeline']['name']);
+        $this->assertSame('Digital Pipeline: покупатели', $boot['triggers']['digital-pipeline-customer']['name']);
         $this->assertTrue($boot['actions']['amocrm_create_contact']['catalog_visible']);
         $this->assertSame('Создать', $boot['actions']['amocrm_create_contact']['display_name']);
         $this->assertSame('Обновить', $boot['actions']['amocrm_update_contact_fields']['display_name']);

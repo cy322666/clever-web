@@ -10,6 +10,7 @@ use App\Services\Billing\WidgetSubscriptionAccessService;
 use App\Services\Workflows\WorkflowAmoCrmActorAccess;
 use App\Services\Workflows\WorkflowDigitalPipelineToken;
 use App\Services\Workflows\WorkflowManualAmoCrmRunService;
+use App\Services\Workflows\WorkflowStartNodes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,24 +25,56 @@ class WorkflowManualAmoCrmController extends Controller
 
     public function index(Request $request, WidgetSubscriptionAccessService $access): JsonResponse
     {
-        $source = $request->validate(['source' => ['required', 'in:amo-button,amo-bulk,digital-pipeline']])['source'];
+        $data = $request->validate([
+            'source' => ['required', 'in:amo-button,amo-bulk,digital-pipeline'],
+            'entity' => ['sometimes', 'in:lead,customer'],
+        ]);
+        $source = $data['source'];
         [$account, $actorId] = $this->actor($request, $access);
-        $digitalPipeline = $source === 'digital-pipeline';
-        if ($digitalPipeline) {
+        if ($source === 'digital-pipeline') {
             $this->actors->assertCanConfigureDigitalPipeline($account, $actorId);
+            $workflows = $this->pipelineWorkflows($account, $data['entity'] ?? null);
+        } else {
+            $workflows = $this->workflowQuery($account, $source)->orderBy('name')->get(['id', 'name'])
+                ->map(fn (Workflow $workflow) => ['id' => (int) $workflow->id, 'name' => (string) $workflow->name]);
         }
 
-        $workflows = $this->workflowQuery($account, $source)->orderBy('name')->get(['id', 'name'])
-            ->map(function (Workflow $workflow) use ($account, $digitalPipeline): array {
-                $record = ['id' => (int) $workflow->id, 'name' => (string) $workflow->name];
-                if ($digitalPipeline) {
-                    $record['dp_token'] = $this->pipelineTokens->issue($account, (int) $workflow->id);
-                }
+        return response()->json(['ok' => true, 'workflows' => $workflows])->header('Cache-Control', 'no-store');
+    }
 
-                return $record;
+    private function pipelineWorkflows(Account $account, ?string $entity): array
+    {
+        $query = Workflow::query()
+            ->where(config('filament-workflows.tenancy.column', 'user_id'), $account->user_id)
+            ->where('is_active', true)
+            ->where(function (Builder $starts) use ($entity): void {
+                if ($entity !== 'customer') {
+                    $starts->withStartType('digital-pipeline');
+                }
+                if ($entity !== 'lead') {
+                    $starts->orWhere(fn (Builder $query) => $query->withStartType('digital-pipeline-customer'));
+                }
             });
 
-        return response()->json(['ok' => true, 'workflows' => $workflows])->header('Cache-Control', 'no-store');
+        $records = [];
+        foreach ($query->orderBy('name')->get(['id', 'name', 'definition']) as $workflow) {
+            $lead = $entity !== 'customer' && WorkflowStartNodes::ofType($workflow->definition, 'digital-pipeline') !== [];
+            $customer = $entity !== 'lead' && WorkflowStartNodes::ofType($workflow->definition, 'digital-pipeline-customer') !== [];
+            if (!$lead && !$customer) {
+                continue;
+            }
+
+            // Earlier widget versions request one list for both pipelines.
+            $scope = $lead && $customer ? 'both' : ($customer ? 'customer' : 'lead');
+            $suffix = $entity === null && !$lead ? ' (Покупатели)' : '';
+            $records[] = [
+                'id' => (int) $workflow->id,
+                'name' => $workflow->name.$suffix,
+                'dp_token' => $this->pipelineTokens->issue($account, (int) $workflow->id, $scope),
+            ];
+        }
+
+        return $records;
     }
 
     public function run(

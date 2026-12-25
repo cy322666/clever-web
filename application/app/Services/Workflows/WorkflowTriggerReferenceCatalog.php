@@ -10,6 +10,12 @@ final class WorkflowTriggerReferenceCatalog
     /** @return array<string, string> Field path => label. Optional webhook fields may be absent in an individual event. */
     public static function fields(string $type): array
     {
+        if ($type === 'digital-pipeline-customer') {
+            return [
+                'id' => 'ID покупателя', 'name' => 'Название покупателя',
+                'entity' => 'Тип сущности', 'status_id' => 'ID этапа покупателя',
+            ];
+        }
         if (in_array($type, ['amo-button', 'amo-bulk', 'digital-pipeline'], true)) {
             return ['id' => 'ID сущности', 'name' => 'Название сущности']
                 + ($type !== 'digital-pipeline' ? ['user.id' => 'Кто запустил'] : []);
@@ -127,7 +133,7 @@ final class WorkflowTriggerReferenceCatalog
                 'body' => [$entityKey => [$actionKey => [$shape]]],
             ];
         }
-        foreach (['amo-button', 'amo-bulk', 'digital-pipeline'] as $type) {
+        foreach (['amo-button', 'amo-bulk', 'digital-pipeline', 'digital-pipeline-customer'] as $type) {
             $shape = self::shape($type);
             $references[$type] = ['fields' => self::fields($type), 'shape' => $shape, 'body' => $shape];
         }

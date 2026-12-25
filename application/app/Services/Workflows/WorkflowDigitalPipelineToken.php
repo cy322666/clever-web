@@ -7,13 +7,19 @@ use App\Services\Integrations\AmoCrmDigitalPipelineToken;
 
 final class WorkflowDigitalPipelineToken
 {
-    public function issue(Account $account, int $workflowId): string
+    public function issue(Account $account, int $workflowId, string $entity = 'lead'): string
     {
-        return AmoCrmDigitalPipelineToken::forTarget($account, 'workflows.digital-pipeline.v1', $workflowId);
+        $scope = match ($entity) {
+            'lead' => 'workflows.digital-pipeline.v1',
+            'customer' => 'workflows.digital-pipeline.customer.v1',
+            'both' => 'workflows.digital-pipeline.both.v1',
+        };
+
+        return AmoCrmDigitalPipelineToken::forTarget($account, $scope, $workflowId);
     }
 
-    public function matches(Account $account, int $workflowId, string $token): bool
+    public function matches(Account $account, int $workflowId, string $token, string $entity = 'lead'): bool
     {
-        return hash_equals($this->issue($account, $workflowId), $token);
+        return hash_equals($this->issue($account, $workflowId, $entity), $token);
     }
 }

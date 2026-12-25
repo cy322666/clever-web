@@ -19,7 +19,7 @@ final class WorkflowNodeCatalog
     public static function triggerTypes(): array
     {
         return [
-            'manual', 'amo-button', 'amo-bulk', 'digital-pipeline', 'schedule', 'generic-webhook',
+            'manual', 'amo-button', 'amo-bulk', 'digital-pipeline', 'digital-pipeline-customer', 'schedule', 'generic-webhook',
             'amocrm-add-lead', 'amocrm-update-lead', 'amocrm-status-lead',
             'amocrm-add-contact', 'amocrm-update-contact',
             'amocrm-add-company', 'amocrm-update-company',

@@ -138,8 +138,8 @@ class WorkflowDigitalPipelineIngressTest extends TestCase
         $this->flow(33, 2);
         $this->flow(34, 1, type: 'manual');
         $this->flow(35, 1, disabled: true);
-        $buyerEvent = $this->payload(31);
-        data_set($buyerEvent, 'event.data.element_type', 12);
+        $unsupportedEvent = $this->payload(31);
+        data_set($unsupportedEvent, 'event.data.element_type', 1);
         $malformedEvent = $this->payload(31);
         data_forget($malformedEvent, 'event.data.id');
         $access = $this->createMock(WidgetSubscriptionAccessService::class);
@@ -152,10 +152,44 @@ class WorkflowDigitalPipelineIngressTest extends TestCase
             $response = $controller(Request::create('/test', 'POST', $this->payload($id)), new WorkflowDigitalPipelineToken, $access, $runs);
             $this->assertSame(404, $response->status());
         }
-        foreach ([$buyerEvent, $malformedEvent] as $payload) {
+        foreach ([$unsupportedEvent, $malformedEvent] as $payload) {
             $response = $controller(Request::create('/test', 'POST', $payload), new WorkflowDigitalPipelineToken, $access, $runs);
             $this->assertSame(422, $response->status());
         }
+    }
+
+    #[DataProvider('pipelineRoutes')]
+    public function test_customer_ingress_is_bound_to_the_customer_start_and_preserves_legacy_lead_tokens(string $path): void
+    {
+        $this->flow(31, 1, type: 'digital-pipeline-customer');
+        $this->flow(32, 1);
+        $account = Account::findOrFail(1);
+        $tokens = new WorkflowDigitalPipelineToken;
+        $customer = $this->payload(31);
+        $customer['event'] = [
+            'type' => '21', 'type_code' => 'customer_period_changed',
+            'data' => ['id' => '42', 'element_type' => '12', 'status_id' => '20'],
+        ];
+        $access = $this->createMock(WidgetSubscriptionAccessService::class);
+        $access->method('canUse')->willReturn(true);
+        $this->instance(WidgetSubscriptionAccessService::class, $access);
+        $runs = $this->createMock(WorkflowManualAmoCrmRunService::class);
+        $runs->expects($this->never())->method('startDigitalPipelineForLead');
+        $runs->expects($this->once())->method('startDigitalPipelineForCustomer')
+            ->with($this->callback(fn (Workflow $wf) => $wf->id === 31), $this->callback(fn (Account $a) => $a->id === 1),
+                42, ['customer_name' => '', 'status_id' => 20])
+            ->willReturn(['run_id' => 8, 'run_ulid' => 'test']);
+        $this->instance(WorkflowManualAmoCrmRunService::class, $runs);
+
+        $this->postJson($path, $customer)->assertForbidden();
+        data_set($customer, 'action.settings.widget.settings.dp_token', $tokens->issue($account, 31, 'customer'));
+        $lead = $customer;
+        data_set($lead, 'event.data.element_type', 2);
+        $this->postJson($path, $lead)->assertForbidden();
+        $this->post($path, $customer)->assertAccepted()->assertJsonPath('run_id', 8);
+        data_set($customer, 'action.settings.widget.settings.workflow_id', 32);
+        data_set($customer, 'action.settings.widget.settings.dp_token', $tokens->issue($account, 32, 'customer'));
+        $this->postJson($path, $customer)->assertNotFound();
     }
 
     public function test_disabled_connection_or_subscription_denies_native_event(): void

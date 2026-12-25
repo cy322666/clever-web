@@ -75,7 +75,7 @@
             'items' => [],
         ],
     ];
-    $systemTriggerTypes = ['manual', 'amo-button', 'amo-bulk', 'digital-pipeline', 'schedule', 'generic-webhook'];
+    $systemTriggerTypes = ['manual', 'amo-button', 'amo-bulk', 'digital-pipeline', 'digital-pipeline-customer', 'schedule', 'generic-webhook'];
 
     foreach ($triggers as $trigger) {
         $type = (string) ($trigger['type'] ?? '');

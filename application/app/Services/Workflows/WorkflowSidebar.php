@@ -66,7 +66,7 @@ final class WorkflowSidebar
             'digital-pipeline' => [
                 'label' => 'Digital Pipeline',
                 'icon' => 'amocrm-digital-pipeline',
-                'types' => ['digital-pipeline'],
+                'types' => ['digital-pipeline', 'digital-pipeline-customer'],
             ],
             'buttons' => [
                 'label' => 'Кнопки',

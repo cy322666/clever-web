@@ -44,14 +44,13 @@ final class WorkflowDigitalPipelineController extends Controller
             ->whereHas('user', fn ($query) => $query->where('active', true))
             ->limit(2)->get();
         $account = $accounts->first();
-        if ($accounts->count() !== 1 || !$tokens->matches($account, $workflowId, $settings['dp_token'])
-            || !$access->canUse((int) $account->user_id, 'workflows')) {
+        if ($accounts->count() !== 1) {
             return $this->forbidden();
         }
 
         $event = Validator::make($payload, [
             'event.data.id' => ['required', 'integer', 'min:1'],
-            'event.data.element_type' => ['required', 'integer', 'in:2'],
+            'event.data.element_type' => ['required', 'integer', 'in:2,12'],
             'event.data.name' => ['nullable', 'string', 'max:255'],
             'event.data.pipeline_id' => ['nullable', 'integer', 'min:1'],
             'event.data.status_id' => ['nullable', 'integer', 'min:1'],
@@ -60,20 +59,36 @@ final class WorkflowDigitalPipelineController extends Controller
             return response()->json(['ok' => false, 'message' => 'Некорректное событие Digital Pipeline.'], 422);
         }
 
+        $data = $event->validated()['event']['data'];
+        $customer = (int) $data['element_type'] === 12;
+        $entity = $customer ? 'customer' : 'lead';
+        $startType = $customer ? 'digital-pipeline-customer' : 'digital-pipeline';
+        $token = $settings['dp_token'];
+        if ((!$tokens->matches($account, $workflowId, $token, $entity)
+                && !$tokens->matches($account, $workflowId, $token, 'both'))
+            || !$access->canUse((int) $account->user_id, 'workflows')) {
+            return $this->forbidden();
+        }
+
         $workflow = Workflow::query()->whereKey($workflowId)
             ->where(config('filament-workflows.tenancy.column', 'user_id'), $account->user_id)
             ->where('is_active', true)
             ->first();
-        if (!$workflow || WorkflowStartNodes::ofType($workflow->definition ?? [], 'digital-pipeline') === []) {
+        if (!$workflow || WorkflowStartNodes::ofType($workflow->definition ?? [], $startType) === []) {
             return response()->json(['ok' => false, 'message' => 'Запуск Digital Pipeline недоступен.'], 404);
         }
 
-        $lead = $event->validated()['event']['data'];
-        $run = DB::transaction(fn () => $runs->startDigitalPipelineForLead($workflow, $account, (int) $lead['id'], [
-            'lead_name' => $lead['name'] ?? '',
-            'pipeline_id' => isset($lead['pipeline_id']) ? (int) $lead['pipeline_id'] : null,
-            'status_id' => isset($lead['status_id']) ? (int) $lead['status_id'] : null,
-        ]));
+        $id = (int) $data['id'];
+        $input = [
+            $entity.'_name' => $data['name'] ?? '',
+            'status_id' => isset($data['status_id']) ? (int) $data['status_id'] : null,
+        ];
+        if (!$customer) {
+            $input['pipeline_id'] = isset($data['pipeline_id']) ? (int) $data['pipeline_id'] : null;
+        }
+        $run = DB::transaction(fn () => $customer
+            ? $runs->startDigitalPipelineForCustomer($workflow, $account, $id, $input)
+            : $runs->startDigitalPipelineForLead($workflow, $account, $id, $input));
 
         return response()->json(['ok' => true, 'queued' => true, 'run_id' => $run['run_id'], 'run_ulid' => $run['run_ulid']], 202);
     }

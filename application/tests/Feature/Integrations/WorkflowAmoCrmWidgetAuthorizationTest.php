@@ -156,6 +156,11 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
         $this->flow(1, 1, 'amo-button');
         $this->flow(2, 1, 'amo-bulk');
         $this->flow(3, 1, 'digital-pipeline');
+        DB::table('workflows')->where('id', 3)->update(['definition' => json_encode([
+            'trigger' => ['type' => 'digital-pipeline', 'config' => []],
+            'additional_triggers' => [['id' => 'trigger:customer', 'type' => 'digital-pipeline-customer', 'config' => []]],
+            'actions' => [],
+        ], JSON_THROW_ON_ERROR)]);
         // The live SDK shares one valid JWT across list, refresh and launch requests.
         $headers = ['X-Auth-Token' => $this->token()];
         $base = '/api/amocrm/workflows/manual-buttons';
@@ -163,12 +168,16 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             $this->getJson($base.'?source='.$source, $headers)
                 ->assertOk()->assertJsonCount(1, 'workflows')->assertJsonPath('workflows.0.id', $workflowId);
         }
-        $dp = $this->getJson($base.'?source=digital-pipeline', $headers)
+        $dp = $this->getJson($base.'?source=digital-pipeline&entity=lead', $headers)
             ->assertOk()->assertJsonCount(1, 'workflows')->assertJsonPath('workflows.0.id', 3)
             ->json('workflows.0');
 
         $this->getJson($base.'?source=digital-pipeline', $headers)
             ->assertOk()->assertJsonPath('workflows.0.id', 3);
+        $customer = $this->getJson($base.'?source=digital-pipeline&entity=customer', $headers)
+            ->assertOk()->assertJsonCount(1, 'workflows')->assertJsonPath('workflows.0.id', 3)
+            ->json('workflows.0');
+        $this->assertNotSame($dp['dp_token'], $customer['dp_token']);
 
         $card = $this->postJson($base.'/run', [
             'workflow_id' => 1, 'lead_id' => 80, 'source' => 'amo-button',
@@ -188,6 +197,13 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             ]]]],
             'event' => ['data' => ['id' => 80, 'element_type' => 2, 'pipeline_id' => 10, 'status_id' => 20]],
         ])->assertAccepted()->json('run_id');
+        $customerRun = $this->postJson('/api/amocrm/workflows/digital-pipeline', [
+            'account_id' => 301, 'subdomain' => 'sample',
+            'action' => ['settings' => ['widget' => ['settings' => [
+                'workflow_id' => $customer['id'], 'dp_token' => $customer['dp_token'],
+            ]]]],
+            'event' => ['data' => ['id' => 80, 'element_type' => 12, 'status_id' => 21, 'name' => 'Покупатель']],
+        ])->assertAccepted()->json('run_id');
 
         $expected = [
             $card => [1, 'amo-button', 'lead', 80],
@@ -195,9 +211,10 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             $bulk[1] => [2, 'amo-bulk', 'contact', 81],
             $bulk[2] => [2, 'amo-bulk', 'company', 82],
             $pipeline => [3, 'digital-pipeline', 'lead', 80],
+            $customerRun => [3, 'digital-pipeline-customer', 'customer', 80],
         ];
         $runs = DB::table('workflow_runs')->orderBy('id')->get()->keyBy('id');
-        $this->assertCount(5, $runs);
+        $this->assertCount(6, $runs);
         foreach ($expected as $runId => [$workflowId, $start, $entityType, $entityId]) {
             $run = $runs[$runId];
             $trigger = json_decode($run->context_data, true, flags: JSON_THROW_ON_ERROR)['trigger_data'];
@@ -209,7 +226,7 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
             $this->assertSame(1, (int) $run->triggered_by);
             $this->assertArrayNotHasKey('initiator', $trigger);
             $this->assertArrayNotHasKey('initiator', $trigger['item']);
-            if ($start === 'digital-pipeline') {
+            if (in_array($start, ['digital-pipeline', 'digital-pipeline-customer'], true)) {
                 $this->assertArrayNotHasKey('user', $trigger);
                 $this->assertArrayNotHasKey('user', $trigger['item']);
             } else {
@@ -221,7 +238,17 @@ class WorkflowAmoCrmWidgetAuthorizationTest extends TestCase
                 ]));
             }
         }
-        Bus::assertDispatchedTimes(ExecuteWorkflowJob::class, 5);
+        $data = json_decode($runs[$customerRun]->context_data, true, flags: JSON_THROW_ON_ERROR)['trigger_data'];
+        $this->assertSame('trigger:customer', $data['_workflow_start_node_id']);
+        $this->assertSame('customer', $data['widget']['entity']);
+        $this->assertSame(80, $data['payload']['customer_id']);
+        $this->assertSame(21, $data['payload']['status_id']);
+        $this->assertSame('Покупатель', $data['customer']['name']);
+        $this->assertArrayNotHasKey('lead', $data);
+        $this->assertArrayNotHasKey('lead_id', $data['payload']);
+        $this->assertSame(['id' => 80, 'name' => 'Покупатель', 'entity' => 'customer', 'status_id' => 21],
+            \App\Services\Workflows\WorkflowOutputView::trigger($data));
+        Bus::assertDispatchedTimes(ExecuteWorkflowJob::class, 6);
     }
 
     private function flow(int $id, int $ownerId, string $start): void
