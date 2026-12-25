@@ -26,7 +26,7 @@ class WorkflowCanvasTest extends TestCase
         $this->assertCount(1, $grid);
         $this->assertSame('true', $grid[0]->getAttribute('aria-hidden'));
         $this->assertTrue($grid[0]->hasAttribute('wire:ignore'));
-        $this->assertCount(1, $xpath->query('./defs/pattern/rect[@width="2" and @height="2" and @fill-opacity="0.8"]', $grid[0]));
+        $this->assertCount(1, $xpath->query('./defs/pattern/rect[@width="2" and @height="2" and @fill-opacity="0.4"]', $grid[0]));
         $this->assertStringContainsString('x-bind:pattern-transform.camel="gridTransform()"', $html);
         $this->assertStringNotContainsString('gridStyle()', $html);
     }
