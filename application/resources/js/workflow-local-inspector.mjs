@@ -296,7 +296,7 @@ export class WorkflowLocalInspector {
             const start = this.node(id);
             const reference = this.boot.triggerReferences?.[start?.type];
             const fallback = template.get(id);
-            const name = start?.name || reference?.label || fallback?.name || 'Данные запуска';
+            const name = triggerSourceName(start, reference, fallback);
             const actual = id === trigger ? input : undefined;
             const recorded = !(id === trigger && hasDebugInput) && fallback?.trigger_type === start?.type && fallback?.available
                 ? namedSource(fallback, name) : null;
@@ -349,7 +349,9 @@ export class WorkflowLocalInspector {
     triggerReferenceRows(collapsed) {
         const reference = this.triggerReference();
         if (!reference?.body) return [];
-        return triggerReferenceRows(reference.body, collapsed, reference.fields, this.node().type);
+        const start = this.node();
+        const name = triggerSourceName(start, reference, this.boot.sources?.find(source => source.id === this.id));
+        return triggerReferenceRows(reference.body, collapsed, reference.fields, start.type, name);
     }
     output() {
         const id=this.id?.replace(/^action:/,''), preview=this.wire.nodeRunResults?.[id];
@@ -381,6 +383,19 @@ export class WorkflowLocalInspector {
 
 function namedSource(source,name) {
     return {...source,name,fields:source.fields.map(field=>({...field,expression:field.expression?remapReferences(field.expression,{[source.name]:name}):null}))};
+}
+
+function triggerSourceName(start, reference, fallback) {
+    return start?.name || reference?.label || fallback?.name || 'Данные запуска';
+}
+
+function sourcePath(parent, child, array) {
+    if (array) return parent + '[' + child + ']';
+    return parent + (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(child) ? '.' + child : '[' + JSON.stringify(child) + ']');
+}
+
+function sourceExpression(name, path) {
+    return '{{ $(' + JSON.stringify(name) + ')' + path + ' }}';
 }
 
 // The editor shows the canonical envelope, but expressions retain the normalized
@@ -430,10 +445,10 @@ const triggerTreeLabels = {
     entity_id:'ID сущности', entity_type:'Тип сущности', action_close:'Задача закрыта',
 };
 
-export function triggerReferenceRows(body, collapsed = {}, fields = {}, type = '') {
+export function triggerReferenceRows(body, collapsed = {}, fields = {}, type = '', name = '') {
     const rows = [];
     const webhook = type.startsWith('amocrm-');
-    const visit = (object, path, depth, parentField) => {
+    const visit = (object, path, depth, parentField, parentPath) => {
         for (const [label, value] of Object.entries(object)) {
             const key = path + '/' + label;
             const branch = value !== null && typeof value === 'object' && Object.keys(value).length > 0;
@@ -447,11 +462,14 @@ export function triggerReferenceRows(body, collapsed = {}, fields = {}, type = '
                 field = parentField ? parentField + '.' + label : label;
                 annotation = triggerTreeLabels[field] ?? fields[field] ?? '';
             }
-            rows.push({key, label, depth, branch, expanded, annotation});
-            if (expanded) visit(value, key, depth + 1, field);
+            // Skip the webhook envelope and its item index, but keep indexes inside the item.
+            const itemPath = webhook && depth < 3 ? '' : sourcePath(parentPath, label, Array.isArray(object));
+            const expression = name && itemPath ? sourceExpression(name, itemPath) : null;
+            rows.push({key, label, depth, branch, expanded, annotation, expression});
+            if (expanded) visit(value, key, depth + 1, field, itemPath);
         }
     };
-    visit(body, '', 0, '');
+    visit(body, '', 0, '', '');
     return rows;
 }
 
@@ -462,12 +480,12 @@ export function inspectorSource(id,name,value,available) {
         const array=Array.isArray(value), object=value!==null && typeof value==='object';
         const type=object ? array?'array':'object' : value===null?'null':typeof value==='number' ? Number.isInteger(value)?'int':'float' : typeof value==='boolean'?'bool':typeof value;
         fields.push({path:key || 'Весь результат',key,parent,depth,label,type,available,count:object?Object.keys(value).length:null,
-            value:object?null:value,expression:addressable?'{{ $('+JSON.stringify(name)+')'+key+' }}':null,
+            value:object?null:value,expression:addressable?sourceExpression(name,key):null,
             ...(array?{item_fields:itemFields(value),item_examples:itemExamples(value)}:{}),});
         if(object && !array) for(const child in value) {
             if ((depth===0 && child==='headers') || /token|password|authorization|secret/i.test(child)) continue;
             const item=value[child];
-            const path=array?key+'['+child+']':key+(/^[\p{L}_][\p{L}\p{N}_]*$/u.test(child)?'.'+child:'['+JSON.stringify(child)+']');
+            const path=sourcePath(key,child,array);
             visit(item,path,key,depth+1,child,addressable && !array);
         }
     };

@@ -30,6 +30,42 @@ test('tree uses picker labels for the selected trigger even before an event arri
     assert.equal(rows.find(row => row.label === 'custom_fields').annotation,'Поля сущности');
 });
 
+test('clickable event variables use the picker expression before the first run and after renaming', () => {
+    const body = {id:null,name:null};
+    const local = new WorkflowLocalInspector({
+        trigger:{type:'digital-pipeline'}, definition:{}, workflowActions:[],
+    },{
+        sources:[{id:'trigger',name:'Digital Pipeline'}],
+        triggerReferences:{'digital-pipeline':{body,shape:body,fields:{id:'ID сущности',name:'Название сущности'}}},
+    });
+    local.id = 'trigger';
+    const expressions = local.triggerReferenceRows().map(row => row.expression);
+    assert.deepEqual(expressions, ['{{ $("Digital Pipeline").id }}','{{ $("Digital Pipeline").name }}']);
+    assert.deepEqual(expressions, local.sources()[0].fields.slice(1).map(field => field.expression));
+    local.wire.trigger.name = 'Вход "CRM"';
+    assert.equal(local.triggerReferenceRows()[0].expression, '{{ $("Вход \\"CRM\\"").id }}');
+});
+
+test('each additional start copies its own paths, skipping only the webhook envelope', () => {
+    const bulk = {id:null,user:{id:null}};
+    const local = new WorkflowLocalInspector({
+        trigger:{type:'manual',name:'Другой запуск'},
+        definition:{additional_triggers:[
+            {id:'trigger:bulk',type:'amo-bulk',name:'Массовое действие'},
+            {id:'trigger:lead',type:'amocrm-status-lead',name:'Заявка'},
+        ]},
+    },{triggerReferences:{'amo-bulk':{body:bulk},'amocrm-status-lead':reference}});
+    local.id = 'trigger:bulk';
+    assert.equal(local.triggerReferenceRows().at(-1).expression,'{{ $("Массовое действие").user.id }}');
+    local.id = 'trigger:lead';
+    const rows = local.triggerReferenceRows({'/leads/status/0/custom_fields':false});
+    assert.deepEqual(rows.slice(0,3).map(row => row.expression),[null,null,null]);
+    assert.equal(rows.find(row => row.label === 'status_id').expression,'{{ $("Заявка").status_id }}');
+    assert.equal(rows.find(row => row.label === 'name').expression,'{{ $("Заявка").author.name }}');
+    assert.equal(rows.find(row => row.label === 'custom_fields').expression,'{{ $("Заявка").custom_fields }}');
+    assert.equal(rows.at(-1).expression,'{{ $("Заявка").custom_fields[0].id }}');
+});
+
 test('tree keeps array indexes out of field paths and distinguishes nested IDs and webhook groups', () => {
     const item = {id:null,pipeline_id:null,status_id:null,custom_fields:[{id:null,name:null,values:[{value:null}]}]};
     const fields = {id:'ID сделки',pipeline_id:'ID воронки',status_id:'ID этапа',custom_fields:'Пользовательские поля'};

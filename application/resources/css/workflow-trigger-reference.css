@@ -74,11 +74,10 @@
     margin-inline-start: var(--tree-toggle-width);
     display: flex;
     align-items: baseline;
-    flex-wrap: wrap;
-    column-gap: 10px;
     overflow-wrap: anywhere;
 }
 .workflow-trigger-reference__annotation {
+    margin-inline-start: 10px;
     font-weight: 400;
     color: var(--inspector-muted, #6e6e6e);
 }
@@ -87,13 +86,25 @@
 }
 .workflow-trigger-reference__body button {
     display: flex;
-    align-items: center;
-    margin-inline-start: calc(-1 * var(--tree-toggle-width));
-    gap: 5px;
+    flex-wrap: wrap;
+    align-items: baseline;
     min-height: 17px;
     text-align: start;
+    cursor: pointer;
 }
-.workflow-trigger-reference__body button > span { width: 12px; }
+.workflow-trigger-reference__body button:is(:hover, :focus-visible) {
+    background: var(--inspector-hover, transparent);
+}
+.workflow-trigger-reference__toggle {
+    margin-inline-start: calc(-1 * var(--tree-toggle-width));
+}
+.workflow-trigger-reference__arrow {
+    width: var(--tree-toggle-width);
+}
+.workflow-trigger-reference__variable {
+    flex: 1;
+    min-width: 0;
+}
 .workflow-trigger-reference__leaf { min-width: 4ch; }
 .dark .workflow-trigger-reference__event,
 .dark .workflow-trigger-reference__body {

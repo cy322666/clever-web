@@ -1,7 +1,11 @@
-<div class="workflow-trigger-reference" x-show="local?.triggerReference()" x-data="{collapsed:{}, activeId:null, activeType:null}"
+<div class="workflow-trigger-reference" x-show="local?.triggerReference()"
+    x-data="{ ...workflowValueClipboard(), collapsed:{}, activeId:null, activeType:null, lastExpression:'' }"
     x-id="['trigger-body']"
     x-on:keydown.escape="if (triggerFullHeight && !$event.defaultPrevented) { $event.preventDefault(); $refs.triggerResize.focus({preventScroll:true}); toggleTriggerHeight() }"
-    x-effect="if (activeId !== local?.id || activeType !== local?.type) { activeId=local?.id; activeType=local?.type; collapsed={}; triggerFullHeight=false; }">
+    x-effect="if (activeId !== local?.id || activeType !== local?.type) {
+        activeId=local?.id; activeType=local?.type; collapsed={}; triggerFullHeight=false;
+        clearCopyFeedback(); copyError=''; lastExpression='';
+    }">
     <div class="workflow-trigger-reference__label" x-show="!triggerFullHeight || embedded || !placement">Событие
         <button type="button" class="workflow-trigger-reference__event"
             x-on:click="workflowEditorCall($wire, 'beginTriggerReplace', local.id)" aria-label="Сменить тип события">
@@ -24,13 +28,28 @@
         <template x-for="row in (local?.triggerReferenceRows(collapsed) || [])" :key="row.key">
             <li :style="{paddingInlineStart: (row.depth * 15) + 'px'}">
                 <template x-if="row.branch">
-                    <button type="button" :aria-expanded="row.expanded" x-on:click="collapsed={...collapsed,[row.key]:row.expanded}">
-                        <span aria-hidden="true" x-text="row.expanded ? '⌄' : '›'"></span><code x-text="row.label"></code>
+                    <button type="button" class="workflow-trigger-reference__toggle" :aria-expanded="row.expanded"
+                        :aria-label="(row.expanded ? 'Свернуть ' : 'Развернуть ') + row.label"
+                        x-on:click="collapsed={...collapsed,[row.key]:row.expanded}">
+                        <span class="workflow-trigger-reference__arrow" aria-hidden="true" x-text="row.expanded ? '⌄' : '›'"></span>
+                        <code x-show="!row.expression" x-text="row.label"></code>
+                        <span class="workflow-trigger-reference__annotation" x-show="!row.expression && row.annotation" x-text="row.annotation"></span>
                     </button>
                 </template>
-                <template x-if="!row.branch"><code class="workflow-trigger-reference__leaf" x-text="row.label"></code></template>
-                <span class="workflow-trigger-reference__annotation" x-show="row.annotation" x-text="row.annotation"></span>
+                <template x-if="row.expression">
+                    <button type="button" class="workflow-trigger-reference__variable"
+                        :title="'Скопировать ' + row.expression"
+                        :aria-label="'Скопировать ' + row.label + (row.annotation ? ' · ' + row.annotation : '')"
+                        x-on:click="lastExpression=row.expression; copyValue(row.expression, row.key, $event.currentTarget)">
+                        <code :class="{'workflow-trigger-reference__leaf': !row.branch}" x-text="row.label"></code>
+                        <span class="workflow-trigger-reference__annotation" x-show="row.annotation" x-text="row.annotation"></span>
+                    </button>
+                </template>
             </li>
         </template>
     </ul>
+    <small role="status" x-show="copyError" x-cloak>
+        Не удалось скопировать. Скопируйте вручную <code class="select-all break-all" x-text="lastExpression"></code>
+    </small>
+    @include('filament.workflow-builder.workflow-copy-feedback')
 </div>
