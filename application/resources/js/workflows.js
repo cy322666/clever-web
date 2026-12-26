@@ -204,8 +204,9 @@ window.workflowCompactMissingInput = (sources, config) => {
 };
 
 // Keep the node controls in viewport pixels while the graph pans and zooms.
-const workflowNodeToolbarWidth = 4 * 28 + 3 * 2;
-window.workflowNodeActionsPlacement = (anchor, bounds, width = workflowNodeToolbarWidth, height = 28, toolbarTop) => {
+const workflowNodeButtonSize = 24;
+const workflowNodeToolbarWidth = 4 * workflowNodeButtonSize + 3 * 2;
+window.workflowNodeActionsPlacement = (anchor, bounds, width = workflowNodeToolbarWidth, height = workflowNodeButtonSize, toolbarTop) => {
     if (!anchor) return null;
     const pin = (value, min, max) => Math.max(min, Math.min(value, Math.max(min, max)));
     return {
@@ -315,7 +316,7 @@ window.workflowInspector = () => ({
         const controls = panel.querySelector('.workflow-settings-actions')?.getBoundingClientRect?.();
         const toolbar = card?.querySelector?.('.workflow-node-card__tools')?.getBoundingClientRect?.();
         const controlsWidth = controls?.width || toolbar?.width || workflowNodeToolbarWidth;
-        const controlsHeight = controls?.height || 28;
+        const controlsHeight = controls?.height || workflowNodeButtonSize;
         const actions = window.workflowNodeActionsPlacement(anchor, bounds, controlsWidth, controlsHeight, toolbar?.height ? toolbar.top : undefined);
         const controlsBox = actions ? {...actions,right:actions.left+controlsWidth,bottom:actions.top+controlsHeight} : null;
         const caption = card?.querySelector?.('.workflow-node-card__caption')?.getBoundingClientRect?.();

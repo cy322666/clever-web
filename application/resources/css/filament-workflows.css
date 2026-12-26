@@ -7425,11 +7425,11 @@ svg.workflow-control-icon { color: #248548 !important; }
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 28px;
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
-    min-height: 28px;
+    flex: 0 0 24px;
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    min-height: 24px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -7437,10 +7437,10 @@ svg.workflow-control-icon { color: #248548 !important; }
     cursor: pointer;
 }
 :is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action) svg {
-    width: 16px;
-    height: 16px;
+    width: 13px;
+    height: 13px;
     flex: none;
-    stroke-width: 2.25;
+    stroke-width: 3;
 }
 :is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action):disabled {
     opacity: .4;

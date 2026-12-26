@@ -232,7 +232,7 @@ test('event tree uses the canvas height, adapts to resizing and returns to the c
     assert.equal(panel.position.maxHeight,'850px');
     assert.equal(panel.position.width,'392px');
     // Four buttons are wider than the card. Keep the form clear of the outermost button.
-    const center = (435 + 531) / 2, halfToolbar = (4 * 28 + 3 * 2) / 2;
+    const center = (435 + 531) / 2, halfToolbar = (4 * 24 + 3 * 2) / 2;
     assert.equal(parseFloat(panel.position.left), center + halfToolbar + 15);
     assert.equal(panel.expanded,false,'The general inspector tabs stay closed');
 
@@ -259,9 +259,10 @@ test('a narrow event tree leaves the node controls accessible and resets on reop
         getBoundingClientRect:()=>({left:140,right:236,top:460,bottom:556})});
     panel.toggleTriggerHeight();
     assert.equal(panel.placement,'above');
-    assert.equal(panel.position.maxHeight,'399px');
+    const toolbarTop = 460 - 24 - 8;
+    assert.equal(parseFloat(panel.position.maxHeight),toolbarTop - 15 - 10);
     assert.equal(panel.position.width,'360px');
-    assert.ok(parseFloat(panel.position.top)+399<=460-36-15);
+    assert.ok(parseFloat(panel.position.top)+parseFloat(panel.position.maxHeight)<=toolbarTop-15);
 
     panel.hideInspector();
     panel.$wire.mountedActions=[{name:'configureTrigger'}];
@@ -593,13 +594,13 @@ test('editing controls stay centered at the hover toolbar height above branch la
     const bounds={left:0,right:1200,top:100,bottom:900};
     for (const zoom of [0.5,1,2]) {
         const anchor={left:400-48*zoom,right:400+48*zoom,top:500};
-        const toolbarTop=anchor.top-36-24*zoom;
-        assert.equal(window.workflowNodeActionsPlacement(anchor,bounds).left,341);
-        for (const width of [118,119]) {
-            const actions=window.workflowNodeActionsPlacement(anchor,bounds,width,28,toolbarTop);
+        const toolbarTop=anchor.top-32-24*zoom;
+        assert.deepEqual({...window.workflowNodeActionsPlacement(anchor,bounds)},{left:349, top:468});
+        for (const width of [102,103]) {
+            const actions=window.workflowNodeActionsPlacement(anchor,bounds,width,24,toolbarTop);
             assert.equal(actions.left+width/2,400);
             assert.equal(actions.top,toolbarTop);
-            assert.equal(window.workflowNodeActionsPlacement(anchor,bounds,width,28,50).top,108);
+            assert.equal(window.workflowNodeActionsPlacement(anchor,bounds,width,24,50).top,108);
         }
     }
 });
