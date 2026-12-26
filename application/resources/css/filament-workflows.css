@@ -5353,6 +5353,34 @@ body:has(.workflow-list-page) .fi-main {
 .workflow-list-page .fi-ta-text-item svg { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; }
 .workflow-list-page svg { color: #737373; }
 
+/* Scenario rows grow for wrapped names. Keep the stacked mobile layout. */
+@media (min-width: 640px) {
+    .workflow-overview > .workflow-overview__content .fi-ta-header-cell {
+        padding-block: 0.625rem;
+    }
+    .workflow-overview > .workflow-overview__content .fi-ta-row {
+        min-height: 0;
+        height: 2.75rem;
+    }
+    .workflow-overview > .workflow-overview__content .fi-ta-cell {
+        padding-block: 0.375rem;
+        vertical-align: middle;
+    }
+    .workflow-overview > .workflow-overview__content .fi-ta-toggle {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding-block: 0;
+    }
+}
+
+/* A long scenario name must not wrap the trigger on every other row. */
+@media (min-width: 1024px) {
+    .workflow-overview > .workflow-overview__content .fi-ta-cell-trigger-type {
+        min-width: 12rem;
+    }
+}
+
 .dark .workflow-list-page :is(.fi-header, .workflow-overview) { background: #202020; border-color: #383838; }
 .dark .workflow-overview__heading h2 { color: #d4d4d4; }
 
