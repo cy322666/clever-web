@@ -5659,7 +5659,8 @@ body:has(.workflow-list-page) .fi-main {
     justify-content: center !important;
     padding: 0 !important;
     overflow: visible !important;
-    border: 1px solid #a5a5a5 !important;
+    --workflow-node-border-width: 1px;
+    border: var(--workflow-node-border-width) solid #a5a5a5 !important;
     border-radius: 1rem !important;
     background: #fff !important;
     box-shadow: 0 3px 7px rgb(31 41 55 / 0.12), 0 1px 2px rgb(31 41 55 / 0.08) !important;
@@ -6105,7 +6106,7 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
 .dark .workflow-node-settings__workspace .workflow-expression-picker { border-color: var(--workflow-dark-line); }
 .dark .workflow-value-field__modes button { color: var(--workflow-dark-muted); }
 .dark .workflow-expression-picker__hint { color: var(--workflow-dark-muted); }
-.workflow-node-editor #workflow-canvas button.workflow-node-port { display: block; min-width: 0 !important; min-height: 0 !important; padding: 0 !important; cursor: crosshair; --workflow-port-overhang: 9px; }
+.workflow-node-editor #workflow-canvas button.workflow-node-port { display: block; min-width: 0 !important; min-height: 0 !important; padding: 0 !important; cursor: crosshair; }
 .workflow-node-edge-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: grab; }
 .workflow-edge-route-handle { fill: #fff; stroke: #ff4e36; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: move; }
 .workflow-edge-route-handle[data-route-part="lane"] { cursor: ns-resize; }
@@ -6263,17 +6264,24 @@ svg.workflow-control-icon { color: #248548 !important; }
 .workflow-canvas-run[aria-busy="true"] { opacity: 1; }
 .dark .workflow-canvas-run { box-shadow: 0 5px 18px rgb(0 0 0 / .3); }
 .workflow-canvas-note textarea { width: min(320px, 50vw); height: 100px; min-height: 64px; padding: 10px 12px; border: 1px solid #d9d9d9; border-radius: 5px; background: #fff; color: #4f4f4f; font-size: 13px; resize: vertical; }
-/* Buttons had a 10px box at -7px. Expand around its old center; read-only
-   spans already have a 14px box and retain their own offset. */
-.workflow-node-editor #workflow-canvas .workflow-node-port--output { right: calc(-1 * var(--workflow-port-overhang, 7px)) !important; background: transparent !important; box-shadow: none !important; outline: 0 !important; border: 0 !important; width: 14px !important; height: 20px !important; border-radius: 0 !important; }
-.workflow-node-editor #workflow-canvas .workflow-node-port--input {
-    left: calc(-1 * var(--workflow-port-overhang, 7px)) !important;
-    width: 14px !important;
+/* Absolute offsets start at the inner edge of the card border. Center the
+   hit area, visible circle and edge anchor on the stroke in both modes. */
+.workflow-node-editor #workflow-canvas .workflow-node-port {
+    --workflow-port-depth: 14px;
+    --workflow-port-inset: calc((var(--workflow-port-depth) + var(--workflow-node-border-width)) / -2);
+    width: var(--workflow-port-depth) !important;
     height: 20px !important;
     border: 0 !important;
     border-radius: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
+}
+.workflow-node-editor #workflow-canvas .workflow-node-port--input {
+    left: var(--workflow-port-inset) !important;
+}
+.workflow-node-editor #workflow-canvas .workflow-node-port--output {
+    right: var(--workflow-port-inset) !important;
+    outline: 0 !important;
 }
 /* Visible marks are independent of the 14×20 click targets and exact edge anchors. */
 .workflow-node-editor #workflow-canvas .workflow-node-port--output::before,
@@ -6966,7 +6974,7 @@ svg.workflow-control-icon { color: #248548 !important; }
 .workflow-node-editor #workflow-canvas .workflow-node-card[data-node-family]:not(.workflow-node-card--disabled)::before {
     content: '';
     position: absolute;
-    inset: -1px;
+    inset: calc(var(--workflow-node-border-width) / -2);
     z-index: -1;
     border-radius: inherit;
     outline: 2px solid var(--workflow-node-highlight-color);
@@ -7101,16 +7109,16 @@ svg.workflow-control-icon { color: #248548 !important; }
     left: 50% !important;
     right: auto !important;
     width: 20px !important;
-    height: 14px !important;
+    height: var(--workflow-port-depth) !important;
     transform: translateX(-50%) !important;
 }
 .workflow-node-editor #workflow-canvas .workflow-node-port--output:is(.workflow-node-port--output-yes, .workflow-node-port--output-done) {
-    top: -7px !important;
+    top: var(--workflow-port-inset) !important;
     bottom: auto !important;
 }
 .workflow-node-editor #workflow-canvas .workflow-node-port--output:is(.workflow-node-port--output-no, .workflow-node-port--output-each) {
     top: auto !important;
-    bottom: -7px !important;
+    bottom: var(--workflow-port-inset) !important;
 }
 .workflow-node-editor #workflow-canvas .workflow-node-port--output:is(.workflow-node-port--output-yes, .workflow-node-port--output-no, .workflow-node-port--output-done, .workflow-node-port--output-each) > .workflow-node-port__label {
     left: calc(50% + 12px);
@@ -7137,17 +7145,17 @@ svg.workflow-control-icon { color: #248548 !important; }
 
 /* Loop body goes right; only its completion leaves above and feedback enters below. */
 .workflow-node-editor #workflow-canvas .workflow-node-card--loop .workflow-node-port--output-each {
-    left: auto !important; right: calc(-1 * var(--workflow-port-overhang, 7px)) !important;
+    left: auto !important; right: var(--workflow-port-inset) !important;
     top: 50% !important; bottom: auto !important;
-    width: 14px !important; height: 20px !important; transform: translateY(-50%) !important;
+    width: var(--workflow-port-depth) !important; height: 20px !important; transform: translateY(-50%) !important;
 }
 .workflow-node-editor #workflow-canvas .workflow-node-card--loop .workflow-node-port--output-done > .workflow-node-port__label,
 .workflow-node-editor #workflow-canvas .workflow-node-card--loop .workflow-node-port--output-each > .workflow-node-port__label {
     top: auto; bottom: calc(50% + 8px); left: calc(50% + 12px); transform: none;
 }
 .workflow-node-editor #workflow-canvas .workflow-node-card--loop .workflow-node-port--loop-return {
-    left: 50% !important; right: auto !important; top: auto !important; bottom: -7px !important;
-    width: 20px !important; height: 14px !important; transform: translateX(-50%) !important;
+    left: 50% !important; right: auto !important; top: auto !important; bottom: var(--workflow-port-inset) !important;
+    width: 20px !important; height: var(--workflow-port-depth) !important; transform: translateX(-50%) !important;
 }
 /* Keep the title centered, with a small canvas-colored backing over the return line. */
 .workflow-node-editor #workflow-canvas .workflow-node-card.workflow-node-card--loop > .workflow-node-card__caption {

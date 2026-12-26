@@ -323,17 +323,25 @@ test('canvas uses subtle square grid marks and keeps the ports round', () => {
     assert.match(grid,/x-bind:fill="`url\(#\$\{\$id\('workflow-grid'\)\}\)`"/);
     assert.match(grid,/x-bind:opacity="gridOpacity\(\)"/);
     assert.match(css,/\.workflow-node-port--input::before\s*\{[^}]*width:\s*10px;[^}]*height:\s*10px;[^}]*border-radius:\s*50%;/s);
-    assert.match(css,/\.workflow-node-port--input\s*\{[^}]*width:\s*14px !important;[^}]*height:\s*20px !important;/s);
-    assert.match(css,/\.workflow-node-port--output\s*\{[^}]*width:\s*14px !important;[^}]*height:\s*20px !important;/s);
     assert.match(css,/\.dark [^{]+\.workflow-node-port::before\s*\{ border-color: #c3c3c3;[^}]*\}/);
     assert.match(css,/\[data-connection-source="true"\]\.workflow-node-port--output::before/);
+});
+
+test('editor and history center the port hit areas on the same card border', () => {
+    const css = readFileSync(new URL('../../resources/css/filament-workflows.css',import.meta.url),'utf8');
+    const portRule=css.match(/#workflow-canvas \.workflow-node-port\s*\{([^}]*--workflow-port-depth:[^}]+)\}/)?.[1];
+    assert.match(portRule,/--workflow-port-depth: 14px;/);
+    assert.match(portRule,/--workflow-port-inset: calc\(\(var\(--workflow-port-depth\) \+ var\(--workflow-node-border-width\)\) \/ -2\);/);
+    assert.match(portRule,/width: var\(--workflow-port-depth\) !important;\s*height: 20px !important;/);
+    assert.match(css,/\.workflow-node-port--input\s*\{[^}]*left: var\(--workflow-port-inset\)/);
+    assert.match(css,/\.workflow-node-port--output\s*\{[^}]*right: var\(--workflow-port-inset\)/);
+    assert.match(css,/\.workflow-node-port--output-done\)\s*\{[^}]*top: var\(--workflow-port-inset\)/);
+    assert.match(css,/\.workflow-node-port--output-no,[^)]+\)\s*\{[^}]*bottom: var\(--workflow-port-inset\)/);
+    assert.match(css,/\.workflow-node-port--output-each\s*\{[^}]*right: var\(--workflow-port-inset\)/);
+    assert.match(css,/\.workflow-node-port--loop-return\s*\{[^}]*bottom: var\(--workflow-port-inset\)/);
     const buttonRule=css.match(/button\.workflow-node-port\s*\{([^}]+)\}/)?.[1];
     assert.ok(buttonRule);
-    assert.doesNotMatch(buttonRule,/(?:^|;)\s*(?:width|height):/);
-    assert.match(buttonRule,/--workflow-port-overhang:\s*9px/);
-    assert.match(css,/right:\s*calc\(-1 \* var\(--workflow-port-overhang, 7px\)\)/);
-    assert.match(css,/left:\s*calc\(-1 \* var\(--workflow-port-overhang, 7px\)\)/);
-    assert.equal(10 / 2 - 7, 14 / 2 - 9, 'larger clickable rectangles retain their old horizontal center');
+    assert.doesNotMatch(buttonRule,/(?:^|;)\s*(?:width|height|left|right|top|bottom|--workflow-port-[\w-]+):/);
 });
 
 test('interaction effects preserve node geometry and respect reduced motion', () => {
@@ -489,7 +497,7 @@ test('curve and loop bend handles snap independently without moving endpoints or
 test('connections are crisp without changing node borders or edge hit targets', () => {
     const css = readFileSync(new URL('../../resources/css/filament-workflows.css',import.meta.url),'utf8');
     assert.match(css, /\.workflow-node-edge\s*\{[^}]*stroke-width:\s*1;[^}]*vector-effect:\s*non-scaling-stroke;/s);
-    assert.match(css, /border:\s*1px solid #a5a5a5 !important;/);
+    assert.match(css, /--workflow-node-border-width: 1px;\s*border: var\(--workflow-node-border-width\) solid #a5a5a5 !important;/);
     assert.doesNotMatch(css, /border:\s*2px solid #a5a5a5/);
     assert.match(css, /\.workflow-node-card--selected\s*\{\s*outline:\s*1px solid #ff4e36/);
     assert.match(css, /\.workflow-node-edge\.is-selected\s*\{\s*stroke-width:\s*2;/);
