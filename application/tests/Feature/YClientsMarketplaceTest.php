@@ -505,7 +505,6 @@ class YClientsMarketplaceTest extends TestCase
         });
 
         Schema::create('yclients_marketplace_installations', function (Blueprint $table): void {
-            $table->unsignedBigInteger('webhook_user_id')->nullable();
             $table->id();
             $table->unsignedBigInteger('user_id')->nullable();
             $table->unsignedBigInteger('webhook_user_id')->nullable();
