@@ -552,7 +552,12 @@ function hasCodeField(fields) {
 }
 
 /** Keep the production field widgets and CSS. Only their state owner changes. */
-export function installLocalInspector(panel, boot, root, readOnly = false) {
+export function installLocalInspector(panel, boot, root, readOnly = false, shared = null) {
+    // Keep the schema map local: opening a SalesBot adds a schema to this draft.
+    const withShared = data => shared
+        ? {...shared, ...data, schemas:{...shared.schemas, ...data.schemas}}
+        : data;
+    boot = withShared(boot);
     const draft = readOnly ? null : window.workflowDraftFor(panel.$wire);
     const local = new WorkflowLocalInspector(readOnly ? null : draft?.wire || panel.$wire, boot);
     local.draft = draft;
@@ -953,7 +958,7 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
         local.sourceCache=null;
         const source=root.querySelector('[data-local-inspector-boot]')?.textContent;
         if(source && source!==local.bootSource) {
-            local.bootSource=source;local.boot=JSON.parse(source);
+            local.bootSource=source;local.boot=withShared(JSON.parse(source));
             if(local.id && local.node()) {
                 const schema=local.boot.schemas[(local.id.startsWith('trigger')?'trigger:':'action:')+local.type];
                 if(schema && !equal(local.schema,schema)) {local.schema=schema;local.render();}

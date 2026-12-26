@@ -2,6 +2,7 @@
 
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns;
 
+use App\Services\Workflows\WorkflowEditorAssets;
 use Filament\Actions\Action;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\View;
@@ -13,6 +14,22 @@ trait HasCompactWorkflowConfigurationPanels
     public array $workflowLocalInspectorDirty = [];
 
     private ?array $localInspectorBootstrap = null;
+
+    #[Locked]
+    public ?string $workflowEditorAssetsUrl = null;
+
+    #[Locked]
+    public bool $refreshSharedInspector = false;
+
+    public function mountHasCompactWorkflowConfigurationPanels(): void
+    {
+        // Direct links, replay and admin impersonation keep a self-contained page.
+        if (request()->header('X-Livewire-Navigate') === '1'
+            && !($this->workflowAdminAccess ?? false)
+            && !(method_exists($this, 'isWorkflowReplay') && $this->isWorkflowReplay())) {
+            $this->workflowEditorAssetsUrl = WorkflowEditorAssets::url();
+        }
+    }
 
     public function workflowInspectorCacheKey(): string
     {
@@ -47,36 +64,25 @@ trait HasCompactWorkflowConfigurationPanels
         if (is_array($cached)) return $this->localInspectorBootstrap=$cached;
         $registry = app(\Leek\FilamentWorkflows\Actions\ActionRegistry::class);
         $compiler = app(\App\Services\Workflows\WorkflowInspectorSchema::class);
-        $schemas = [];
-        $catalog = $this->workflowDraftCatalog();
-        foreach ($catalog['actions'] as $type => $item) {
-            // This form fetches bots from amoCRM. The graph pass below still
-            // includes it when used, even inside a branch.
-            if ($type === 'amocrm_start_salesbot') continue;
-            $schemas['action:'.$type] = $compiler->describe($this, $registry->getConfigSchema($type), $item['defaults']);
-        }
+        $preloaded = $this->workflowEditorAssetsUrl && !$this->refreshSharedInspector;
+        $shared = $preloaded ? [] : WorkflowEditorAssets::inspector($this, WorkflowEditorAssets::catalog());
+        $schemas = $shared['schemas'] ?? [];
+        // Load SalesBot's remote options only when its settings are opened.
+        // Legacy actions and the webhook URL/preview depend on the actual graph.
         foreach (\App\Services\Workflows\WorkflowGraph::nodes($this->workflowActions) as $entry) {
             $type = $entry['step']['type'];
-            if (!isset($schemas['action:'.$type]) && $registry->has($type)) $schemas['action:'.$type] = $compiler->describe($this, $registry->getConfigSchema($type), $registry->getDefaultConfig($type));
+            if ($preloaded && WorkflowEditorAssets::includesAction($type)) continue;
+            if ($registry->has($type)) {
+                $schemas['action:'.$type] ??= $compiler->describe($this, $registry->getConfigSchema($type), $registry->getDefaultConfig($type));
+            }
         }
-        $schemas['trigger:schedule'] = $compiler->describe($this, \App\Workflows\Triggers\ScheduleTrigger::configSchema(), \App\Workflows\Triggers\ScheduleTrigger::defaultConfig());
         $schemas['trigger:generic-webhook'] = $compiler->describe($this, \App\Workflows\Triggers\GenericWebhookTrigger::configSchema(), ['source'=>'webhook']);
-        $triggerReferences = \App\Services\Workflows\WorkflowTriggerReferenceCatalog::editorReferences();
-        foreach ($triggerReferences as $type => $reference) $schemas['trigger:'.$type] ??= [];
         try { $context = $this->workflowActions!==[] || $this->debugState!==[] ? $this->workflowNodeInputContext() : []; } catch (\JsonException|\InvalidArgumentException) { $context=[]; }
         $sources = \App\Services\Workflows\WorkflowExpressionCatalog::sources([...$this->workflowActions,['id'=>'__inspector_end__','type'=>'workflow_delay','config'=>[]]], '__inspector_end__', $context, null, $this->definition);
-        $with = [];
-        foreach (\App\Services\Workflows\WorkflowAmoReadCatalog::operations() as $key=>$operation) $with[$key] = \App\Services\Workflows\WorkflowAmoReadCatalog::withOptions($key);
-        $conditionFields = auth()->id() ? \App\Services\Workflows\WorkflowEditorReferenceQuery::for(\App\Models\amoCRM\Field::class)->where('user_id', auth()->id())->where('active',true)->get()->map(fn($field)=>['id'=>$field->field_id,'entity'=>$field->entity_type,'type'=>$field->type,'enums'=>$field->enums])->all() : [];
-        $this->localInspectorBootstrap = ['schemas'=>$schemas,
-            'sources'=>\App\Services\Workflows\WorkflowExpressionCatalog::forPicker($sources),
-            'triggerReferences'=>$triggerReferences,
-            'customFields'=>\App\Services\Workflows\WorkflowExpressionCatalog::customFieldSuggestions(),
-            'conditionFields'=>$conditionFields,
-            'queryOperations'=>['leads.list','contacts.list','companies.list','customers.list','tasks.list'], 'withOptions'=>$with,
-            'timezone'=>config('app.timezone'),
-            'selectUrl'=>\Filament\Support\Facades\FilamentAsset::getAlpineComponentSrc('select','filament/forms'),
-            'codeEditorUrl'=>\Filament\Support\Facades\FilamentAsset::getAlpineComponentSrc('code-editor','filament/forms')];
+        $this->localInspectorBootstrap = [
+            'schemas' => $schemas,
+            'sources' => \App\Services\Workflows\WorkflowExpressionCatalog::forPicker($sources),
+        ] + $shared;
         \Illuminate\Support\Facades\Cache::put($this->workflowInspectorCacheKey(),$this->localInspectorBootstrap,now()->addMinutes(15));
         return $this->localInspectorBootstrap;
     }

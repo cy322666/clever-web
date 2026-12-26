@@ -50,26 +50,17 @@ trait HasWorkflowPageActions
 
     public function workflowDraftCatalog(): array
     {
-        $actions = [];
-        $registry = app(ActionRegistry::class);
-        foreach ($registry->getAllWithMetadata() as $item) {
-            if (!($item['available'] ?? true) || in_array($item['type'], [...WorkflowAmoCrmActionCatalog::unsupportedWorkflowTypes(), 'run_workflow', 'workflow_filter_list'], true)) continue;
-            $actions[$item['type']] = $item + ['defaults' => $registry->getDefaultConfig($item['type']),
-                'catalog_visible' => WorkflowNodeCatalog::includesAction($item['type'])];
-        }
-        $triggers = [];
-        $registry = app(TriggerRegistry::class);
-        foreach ($registry->getAllWithMetadata() as $item) {
-            if (in_array($item['type'], ['date-condition', 'workflow-completed'], true)) continue;
-            $item['name'] = WorkflowNodeCatalog::triggerLabel($item['name']);
-            $triggers[$item['type']] = $item + ['defaults' => $registry->getDefaultConfig($item['type']),
-                'catalog_visible' => WorkflowNodeCatalog::includesTrigger($item['type'])];
-        }
+        return \App\Services\Workflows\WorkflowEditorAssets::catalog() + $this->workflowDraftGraph();
+    }
+
+    public function workflowDraftGraph(): array
+    {
         $definition = array_merge($this->definition, ['trigger' => $this->trigger, 'actions' => $this->workflowActions]);
-        return ['actions' => $actions, 'triggers' => $triggers,
-            'operations' => \App\Services\Workflows\WorkflowAmoReadCatalog::availableOperations(),
+
+        return [
             'connections' => \App\Services\Workflows\WorkflowGraph::connections($definition),
-            'names' => \App\Services\Workflows\WorkflowExpressionCatalog::referenceNames($this->workflowActions, $definition)];
+            'names' => \App\Services\Workflows\WorkflowExpressionCatalog::referenceNames($this->workflowActions, $definition),
+        ];
     }
 
     public ?string $insertActionPath = null;

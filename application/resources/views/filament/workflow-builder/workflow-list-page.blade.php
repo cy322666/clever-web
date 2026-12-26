@@ -1,6 +1,19 @@
 <x-filament-panels::page class="workflow-list-page">
     @include('filament.workflow-builder.workflow-overview-nav', ['active' => 'workflows', 'folder' => $this->workflowGroupFilter, 'launch' => $this->workflowLaunchFilter])
-    <div class="workflow-overview">
+    @php($assetsUrl = \App\Services\Workflows\WorkflowEditorAssets::url())
+    @if ($assetsUrl)
+        @foreach (['select', 'code-editor'] as $widget)
+            <link rel="modulepreload" fetchpriority="low" href="{{ \Filament\Support\Facades\FilamentAsset::getAlpineComponentSrc($widget, 'filament/forms') }}" />
+        @endforeach
+    @endif
+    <div class="workflow-overview"
+        @if ($assetsUrl)
+            data-workflow-assets="{{ $assetsUrl }}"
+            data-workflow-list="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}"
+            x-init="preloadWorkflowEditor($el.dataset.workflowAssets)"
+            x-on:click="visitWorkflowEditor($event, $el.dataset.workflowList)"
+        @endif
+    >
         <section class="workflow-overview__content">
             @if($this->workflowGroupFilter !== null || $this->workflowLaunchFilter !== null)
             <header class="workflow-overview__heading">

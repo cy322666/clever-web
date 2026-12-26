@@ -8,6 +8,7 @@ use App\Filament\App\Pages\WorkflowAdmin;
 //use App\Filament\Resources\Billing\InvoiceRequestResource;
 use App\Filament\Resources\Core\UserResource;
 use App\Filament\WorkflowBuilder\CleverWorkflowsPlugin;
+use App\Http\Controllers\WorkflowEditorAssetsController;
 use App\Http\Middleware\ApplyUserLocale;
 use App\Http\Middleware\EnsureOnboardingCompleted;
 use Exception;
@@ -46,12 +47,18 @@ class AppPanelProvider extends PanelProvider
             && class_exists(CleverWorkflowsPlugin::class)
         ) {
             $plugins[] = CleverWorkflowsPlugin::make();
+            $panel->authenticatedRoutes(fn () => Route::get('workflows/editor-assets/{scope}', WorkflowEditorAssetsController::class)
+                ->where('scope', '[a-f0-9]{64}')->name('workflows.editor-assets'));
         }
 
         return $panel
             ->id('app')
             ->default()
             ->path('panel')
+            // Mark Filament runtime scripts as navigate-once. Only links explicitly
+            // opted into navigation inside the workflow section may swap pages.
+            ->spa(fn (): bool => request()->routeIs('filament.app.resources.workflows.index', 'filament.app.resources.workflows.create', 'filament.app.resources.workflows.edit'))
+            ->spaUrlExceptions(['*'])
             ->homeUrl(fn (): string => Dashboard::getUrl())
             ->login(\App\Filament\App\Auth\Login::class)
             ->registration(\App\Filament\App\Auth\Register::class)

@@ -216,6 +216,7 @@ class ListWorkflows extends BaseListWorkflows
             $this->importWorkflowAction(),
             Action::make('create_workflow')
                 ->label('Новый сценарий')
+                ->extraAttributes(['wire:navigate' => true])
                 ->icon('heroicon-o-plus')->iconButton()->tooltip('Новый сценарий')
                 ->color('gray')
                 ->url(fn (): string => WorkflowResource::getUrl('create', [

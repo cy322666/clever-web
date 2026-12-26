@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\CreateWorkflow;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\EditWorkflow;
+use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ListWorkflows;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ReplayWorkflow;
 use App\Jobs\Workflows\SynchronizeAmoCrmWebhooks;
 use App\Models\Workflows\Workflow;
@@ -158,7 +159,7 @@ class AppServiceProvider extends ServiceProvider
         FilamentView::registerRenderHook(
             PanelsRenderHook::SCRIPTS_AFTER,
             fn(): string => $this->optionalViteAsset('resources/js/workflows.js'),
-            [CreateWorkflow::class, EditWorkflow::class, ReplayWorkflow::class],
+            [ListWorkflows::class, CreateWorkflow::class, EditWorkflow::class, ReplayWorkflow::class],
         );
 
         FilamentAsset::register([

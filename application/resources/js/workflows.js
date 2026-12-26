@@ -2,6 +2,68 @@ function workflowErrorMessage(error, fallback) {
     return typeof error?.message === 'string' && /\p{Script=Cyrillic}/u.test(error.message) ? error.message : fallback;
 }
 
+// One in-flight request per account in this tab. The response contains only
+// reusable, inert templates and form definitions, never a workflow document.
+let workflowAssets;
+function loadWorkflowAssets(url) {
+    if (!url) return Promise.resolve(null);
+    if (workflowAssets?.url === url) return workflowAssets.ready;
+    const ready = fetch(url, {headers: {Accept:'application/json'}, credentials:'same-origin'})
+        .then(async response => {
+            if (!response.ok) throw new Error('Не удалось загрузить настройки редактора.');
+            const {catalog, inspector, templates, library} = await response.json();
+            const holder = document.createElement('template');
+            holder.innerHTML = templates;
+            const cards = Array.from(holder.content.querySelectorAll('template[data-workflow-draft-template]'));
+            if (!catalog?.actions || !inspector?.schemas || !cards.length || !library) throw new Error('Не удалось загрузить редактор.');
+            const menu = document.createElement('template');
+            menu.innerHTML = library;
+            if (workflowAssets?.ready === ready) workflowAssets.loaded = true;
+            return {catalog, inspector, cards, library: menu.content};
+        }).catch(error => {
+            if (workflowAssets?.ready === ready) workflowAssets = null;
+            throw error;
+        });
+    workflowAssets = {url, ready, loaded: false};
+    return ready;
+}
+
+window.preloadWorkflowEditor = url => {
+    // Leave the table usable even if the connection drops. Opening an editor
+    // can retry the request and always reuses a still-pending download.
+    return Promise.all([
+        loadWorkflowAssets(url),
+        import('./workflow-editor-draft.mjs'),
+        import('./workflow-local-inspector.mjs'),
+    ]).catch(() => {});
+};
+
+window.visitWorkflowEditor = (event, listUrl) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[href]');
+    if (!link || link.target || !link.href.startsWith(listUrl + '/') || !/^\d+\/edit$/.test(link.href.slice(listUrl.length + 1))) return;
+    if (!window.Livewire?.navigate) return;
+    event.preventDefault();
+    window.Livewire.navigate(link.href);
+};
+
+// Livewire snapshots the outgoing DOM for back/forward. These controls are
+// created from the current draft and cannot be initialized before it exists.
+document.addEventListener('livewire:navigating', () => {
+    document.querySelector?.('[data-workflow-draft-catalog]')?.setAttribute('data-workflow-history', '');
+    const mounts = document.querySelectorAll(
+        '.workflow-inspector [data-local-inspector-fields], .workflow-inspector [data-local-inspector-input], '
+        + '.workflow-inspector [data-local-compact-picker-mount], .workflow-node-library [x-ref="sharedLibrary"]'
+    );
+    if (!mounts.length) return;
+    window.Alpine.mutateDom(() => {
+        for (const mount of mounts) {
+            for (const child of mount.children) window.Alpine.destroyTree(child);
+            mount.replaceChildren();
+        }
+    });
+});
+
 window.workflowJavascriptFormatting = (disabled = false) => ({
     formatDisabled: disabled,
     formatting: false,
@@ -224,9 +286,9 @@ window.workflowInspector = () => ({
     init() {
         this.inspectorRoot=this.$el;
         const boot = this.$el.querySelector('[data-local-inspector-boot]');
-        if (boot) this.localReady = Promise.all([import('./workflow-local-inspector.mjs'), workflowEditorDraftReady.get(this.$wire.$id)]).then(([{installLocalInspector}]) => {
-            if (this.$el.isConnected) this.local = installLocalInspector(this,JSON.parse(boot.textContent),this.$el);
-        });
+        if (boot) this.localReady = Promise.all([import('./workflow-local-inspector.mjs'), loadWorkflowAssets(boot.dataset.workflowAssets), workflowEditorDraftReady.get(this.$wire.$id)]).then(([{installLocalInspector}, assets]) => {
+            if (this.inspectorRoot.isConnected) this.local = installLocalInspector(this, JSON.parse(boot.textContent), this.inspectorRoot, false, assets?.inspector);
+        }).catch(() => false);
         this.syncCanvasSpace();
         this.positionFrame = () => this.queueInspectorPosition();
         window.addEventListener('scroll', this.positionFrame, true);
@@ -572,7 +634,10 @@ window.workflowInspector = () => ({
             while (this.desired) {
                 const target = this.desired;
                 this.desired = undefined;
-                if (this.localReady) await this.localReady;
+                if (this.localReady && await this.localReady === false) {
+                    this.error = 'Не удалось загрузить настройки. Обновите страницу.';
+                    return;
+                }
                 if (this.local) {
                     if (target.close) {
                         if (!target.save) this.local.cancel(); else this.local.flush();
@@ -632,6 +697,7 @@ window.workflowInspector = () => ({
 
 window.workflowNodeLibrary = () => ({
     open: false, mode: 'all', view: 'logic', query: '', replaceTrigger: false, anchor: null,
+    eventVariables: [],
     viewport: {width: window.innerWidth, height: window.innerHeight},
     floatingStyle() {
         if (this.mode === 'variables') return {};
@@ -662,6 +728,23 @@ window.workflowNodeLibrary = () => ({
         this.query = '';
     },
     openFor(detail = {}) {
+        // Only mount the pre-parsed menu if the user actually opens it.
+        const host = this.$refs.sharedLibrary;
+        if (host) {
+            if (detail.mode === 'variables') {
+                const masks = JSON.parse(this.$el.dataset.workflowMasks);
+                this.eventVariables = Object.entries(masks).flatMap(([group, entries]) =>
+                    Object.entries(entries).map(([value, label]) => ({value, label, group, id: null, options: []})));
+            }
+            if (!host.childElementCount) {
+                const library = window.workflowDraftFor(this.$wire)?.library;
+                if (!library) return;
+                window.Alpine.mutateDom(() => {
+                    host.append(library.cloneNode(true));
+                    window.Alpine.initTree(host);
+                });
+            }
+        }
         this.open = true;
         this.anchor = detail.anchor || null;
         this.replaceTrigger = Boolean(detail.replace);
@@ -799,6 +882,8 @@ window.workflowEditorCall = (wire, method, ...params) => {
 };
 
 window.workflowWorkbench = () => ({
+    preparingEditor: false,
+    editorLoadFailed: false,
     get hasUnsavedChanges() {
         const saved = this.$wire?.savedWorkflowEditorState;
         if (!saved) return true;
@@ -831,15 +916,29 @@ window.workflowWorkbench = () => ({
 
     initWorkbench() {
         this.$nextTick(() => this.syncEditorHeight());
-        if (this.$el.querySelector('[data-workflow-draft-catalog]')) {
+        const root = this.$el;
+        const catalog = root.querySelector('[data-workflow-draft-catalog]');
+        if (catalog) {
+            const wire = this.$wire;
+            this.preparingEditor = !!catalog.dataset.workflowAssets &&
+                !(workflowAssets?.url === catalog.dataset.workflowAssets && workflowAssets.loaded);
             workflowEditorMounted ??= window.Alpine.reactive({});
-            const ready=import('./workflow-editor-draft.mjs').then(({installWorkflowEditorDraft}) => {
-                if (!this.$el.isConnected) return;
-                const draft = installWorkflowEditorDraft(this.$wire, this.$el, () => workflowEditorCanvases.get(this.$el));
-                workflowEditorDrafts.set(this.$wire.$id, draft);
-                workflowEditorMounted[this.$wire.$id] = true;
-            }).finally(()=>workflowEditorDraftReady.delete(this.$wire.$id));
-            workflowEditorDraftReady.set(this.$wire.$id,ready);
+            const ready = Promise.all([import('./workflow-editor-draft.mjs'), loadWorkflowAssets(catalog.dataset.workflowAssets)])
+                .then(([{installWorkflowEditorDraft}, assets]) => {
+                    if (!root.isConnected) return;
+                    const draft = installWorkflowEditorDraft(wire, root, () => workflowEditorCanvases.get(root), assets);
+                    workflowEditorDrafts.set(wire.$id, draft);
+                    workflowEditorMounted[wire.$id] = true;
+                    // A cached canvas may still contain cards added or removed
+                    // locally. Reconcile it with the signed Livewire snapshot.
+                    if (catalog.hasAttribute('data-workflow-history')) draft.render();
+                }).catch(() => {
+                    if (root.isConnected) this.editorLoadFailed = true;
+                }).finally(() => {
+                    if (workflowEditorDraftReady.get(wire.$id) === ready) workflowEditorDraftReady.delete(wire.$id);
+                    this.preparingEditor = false;
+                });
+            workflowEditorDraftReady.set(wire.$id, ready);
         }
     },
 
@@ -3807,7 +3906,8 @@ window.workflowVariableBrowser = (types) => ({
     get items() {
         const rows = this.selected
             ? this.selected.options.map(option => ({id: String(option.id), value: '', label: option.name, options: []}))
-            : (types[this.type] || []);
+            : (this.type === 'Переменные' && this.eventVariables?.length
+                ? [...this.eventVariables, ...types[this.type]] : (types[this.type] || []));
         const query = this.query.trim().toLocaleLowerCase('ru');
         return rows.filter(item => {
             const text = [item.label, item.id, item.value, item.group].join(' ').toLocaleLowerCase('ru');

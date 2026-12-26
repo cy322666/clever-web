@@ -15,7 +15,7 @@
     x-on:resize.window="queueInspectorPosition()" x-bind:hidden="!opened" hidden
     x-bind:style="position" x-bind:data-placement="placement" x-bind:data-expanded="expanded && !embedded ? '' : null" x-bind:data-debug-embedded="embedded ? '' : null" x-bind:aria-busy="loading" aria-label="Настройки ноды" x-bind:aria-label="'Настройки: ' + (title || 'Нода')">
     @php($inspectorBootstrap = $this->workflowInspectorBootstrap())
-    <script type="application/json" data-local-inspector-boot>{!! json_encode($inspectorBootstrap, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR) !!}</script>
+    <script type="application/json" data-local-inspector-boot data-workflow-assets="{{ $this->workflowEditorAssetsUrl ?? null }}">{!! json_encode($inspectorBootstrap, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR) !!}</script>
     <div class="workflow-settings-actions" role="toolbar" aria-label="Действия ноды" aria-orientation="horizontal" x-bind:style="actionPosition" x-show="!embedded">
         <div class="workflow-inspector__primary-actions" wire:ignore x-bind:hidden="loading" x-cloak>
             @include('filament.workflow-builder.workflow-node-tools', ['toolbarMode' => 'inspector'])

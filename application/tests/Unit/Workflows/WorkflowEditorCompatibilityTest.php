@@ -23,17 +23,17 @@ class WorkflowEditorCompatibilityTest extends TestCase
         $this->assertSame(EditWorkflow::class, $pages['edit']->getPage());
     }
 
-    public function test_editor_script_loads_only_on_pages_with_a_workflow_canvas(): void
+    public function test_editor_script_loads_on_the_scenario_list_and_canvas_pages_only(): void
     {
         $hotFile = tempnam(sys_get_temp_dir(), 'workflow-vite-');
         try {
             file_put_contents($hotFile, 'http://localhost:5173');
             app(Vite::class)->useHotFile($hotFile);
-            foreach ([new CreateWorkflow, new EditWorkflow, new ReplayWorkflow] as $page) {
+            foreach ([new ListWorkflows, new CreateWorkflow, new EditWorkflow, new ReplayWorkflow] as $page) {
                 $scripts = FilamentView::renderHook(PanelsRenderHook::SCRIPTS_AFTER, $page->getRenderHookScopes())->toHtml();
                 $this->assertStringContainsString('/resources/js/workflows.js', $scripts);
             }
-            foreach ([[], (new ListWorkflows)->getRenderHookScopes(), (new ListWorkflowRuns)->getRenderHookScopes()] as $scopes) {
+            foreach ([[], (new ListWorkflowRuns)->getRenderHookScopes()] as $scopes) {
                 $scripts = FilamentView::renderHook(PanelsRenderHook::SCRIPTS_AFTER, $scopes)->toHtml();
                 $this->assertStringContainsString('/resources/js/app.js', $scripts);
                 $this->assertStringNotContainsString('/resources/js/workflows.js', $scripts);

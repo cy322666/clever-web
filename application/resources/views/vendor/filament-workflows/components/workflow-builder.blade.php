@@ -9,9 +9,6 @@
 @endonce
 
 @php
-    $maskGroups = \App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog::groupedConditionPickerOptions(false);
-    $systemIdGroups = \App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog::systemIdGroups();
-
     try {
         $workflowRecord = method_exists($this, 'getRecord') ? $this->getRecord() : null;
     } catch (\Throwable) {
@@ -21,16 +18,14 @@
     $isReplay = method_exists($this, 'isWorkflowReplay') && $this->isWorkflowReplay();
     $isRecordedOnly = (bool) ($this->replayRecordedOnly ?? false);
     $isReadOnly = $isReplay || $isRecordedOnly;
+    $assetsUrl = $this->workflowEditorAssetsUrl ?? null;
+    $sharedLibrary = $assetsUrl && !$this->refreshSharedInspector;
     $recordedNodes = $isReadOnly
         ? array_column(\App\Services\Workflows\WorkflowExecutionGraph::build($this->definition, $this->debugState['results'] ?? [])['nodes'], null, 'id')
         : [];
     $workflowActionItems = collect($this->workflowActions)->values();
     $workflowStarts = \App\Services\Workflows\WorkflowStartNodes::all(array_merge($this->definition, ['trigger' => $this->trigger]));
     $workflowActionsCount = $workflowActionItems->count();
-    $workflowTriggerOptions = app(\Leek\FilamentWorkflows\Triggers\TriggerRegistry::class)->getAllWithMetadata();
-    $workflowActionOptions = method_exists($this, 'getInlineWorkflowActionOptions')
-        ? $this->getInlineWorkflowActionOptions()
-        : [];
     $workflowTitle = trim((string) ($this->data['name'] ?? $workflowRecord?->name ?? '')) ?: 'Новый процесс';
     $workflowLayoutKey = 'clever.workflow.layout.v2:' . ($workflowRecord?->getKey() ?? ('draft:' . $this->getId()));
     if ($isReplay) $workflowLayoutKey = 'clever.workflow.layout.v2:replay:' . $this->replayRunId;
@@ -49,12 +44,22 @@
     ])
 >
     @unless($isReadOnly)
-        @include('filament.workflow-builder.workflow-draft-templates')
+        @php($draftCatalog = $assetsUrl ? $this->workflowDraftGraph() : $this->workflowDraftCatalog())
+        <script type="application/json" data-workflow-draft-catalog data-workflow-assets="{{ $assetsUrl }}">{!! json_encode($draftCatalog, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) !!}</script>
+        @unless ($assetsUrl)
+            @include('filament.workflow-builder.workflow-draft-templates')
+        @endunless
     {{-- Keep the poll directive mounted: Filament may update only the node modal.
          The expression sends no request while there is no active preview. --}}
     <span wire:poll.2s="$wire.nodePreviewTaskId && $wire.pollWorkflowNodePreview()" aria-hidden="true"></span>
     @endunless
-    <div class="workflow-workbench__shell" x-data="workflowDebugPanel(@if($isReplay) @js($this->getReplayNodeSettings()), true @endif)" x-init="initDebugPanel()"
+    @unless ($isReadOnly)
+        <div x-cloak x-show="preparingEditor" role="status" class="workflow-inspector__loading">Загружаем редактор…</div>
+        <div x-cloak x-show="editorLoadFailed" role="alert" class="workflow-inspector__error">
+            Не удалось загрузить редактор. <button type="button" x-on:click="window.location.reload()">Повторить</button>
+        </div>
+    @endunless
+    <div class="workflow-workbench__shell" x-bind:inert="preparingEditor || editorLoadFailed" x-data="workflowDebugPanel(@if($isReplay) @js($this->getReplayNodeSettings()), true @endif)" x-init="initDebugPanel()"
         x-on:workflow-debug-updated.window="$nextTick(() => updateDebugSelection($event.detail.state))"
         x-on:workflow-debug-select.window="selectDebugNode($event.detail.id)"
         x-on:workflow-debug-settings-dismissed.window="if ($event.detail.componentId === $wire.$id && debugTab === 'settings') setDebugTab('output')"
@@ -62,7 +67,7 @@
         <div class="workflow-workbench__toolbar">
             <div class="workflow-workbench__toolbar-layout">
                 <div class="workflow-workbench__identity">
-                    <a href="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}" class="workflow-workbench__quick-action" aria-label="Сценарии" title="К списку сценариев"><x-filament::icon icon="heroicon-o-arrow-left" class="h-5 w-5"/></a>
+                    <a href="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}" @if (!$isReadOnly && !($this->workflowAdminAccess ?? false)) wire:navigate @endif class="workflow-workbench__quick-action" aria-label="Сценарии" title="К списку сценариев"><x-filament::icon icon="heroicon-o-arrow-left" class="h-5 w-5"/></a>
                     @if($isReadOnly)
                         <div class="workflow-debug-history workflow-debug-history--toolbar workflow-debug-ui">
                             @include('filament.workflow-builder.workflow-history-picker')
@@ -137,11 +142,11 @@
             {{-- Reserve the left column for the inspector mounted outside the zoomable canvas. --}}
             <div class="workflow-trigger-dock" aria-hidden="true" hidden></div>
             <x-filament-workflows::workflows.node-library
-                :triggers="$workflowTriggerOptions"
-                :actions="$workflowActionOptions"
-                :has-trigger="(bool) $this->trigger"
-                :mask-groups="$maskGroups"
-                :system-id-groups="$systemIdGroups"
+                :shared="$sharedLibrary"
+                :triggers="$sharedLibrary ? [] : app(\Leek\FilamentWorkflows\Triggers\TriggerRegistry::class)->getAllWithMetadata()"
+                :actions="$sharedLibrary ? [] : $this->getInlineWorkflowActionOptions()"
+                :mask-groups="$sharedLibrary ? [] : \App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog::groupedConditionPickerOptions(false)"
+                :system-id-groups="$sharedLibrary ? [] : \App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog::systemIdGroups()"
                 :trigger-definition="array_merge($this->definition, ['trigger' => $this->trigger, 'actions' => $this->workflowActions])"
             />
             @endunless

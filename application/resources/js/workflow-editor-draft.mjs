@@ -477,8 +477,10 @@ export class WorkflowEditorDraft {
     updateWorkflowDescription(description) { this.wire.$set('definition.description', description.slice(0, 10000), false); }
 }
 
-export function installWorkflowEditorDraft(wire, root, canvas) {
-    const catalog = JSON.parse(root.querySelector('[data-workflow-draft-catalog]').textContent);
+export function installWorkflowEditorDraft(wire, root, canvas, assets = null) {
+    const readCatalog = source => ({...assets?.catalog, ...JSON.parse(source)});
+    let catalogSource = root.querySelector('[data-workflow-draft-catalog]').textContent;
+    const catalog = readCatalog(catalogSource);
     const announce = (name, detail = {}) => window.dispatchEvent(new CustomEvent(name, {detail}));
     const retiredCards = new Map();
     const retire = shell => {
@@ -504,7 +506,7 @@ export function installWorkflowEditorDraft(wire, root, canvas) {
             retire(shell);
             window.Alpine.mutateDom(() => { window.Alpine.destroyTree(shell); shell.remove(); });
         }
-        const templates = [...root.querySelectorAll('template[data-workflow-draft-template]')];
+        const templates = assets?.cards ?? [...root.querySelectorAll('template[data-workflow-draft-template]')];
         for (const node of nodes) {
             const trigger = node.id.startsWith('trigger');
             const shell = shells.get(node.id);
@@ -547,10 +549,10 @@ export function installWorkflowEditorDraft(wire, root, canvas) {
         announce('workflow-connections-updated');
     };
     const draft = new WorkflowEditorDraft(wire, catalog, render, announce, canvas, window.Alpine.reactive);
-    let catalogSource = root.querySelector('[data-workflow-draft-catalog]').textContent;
+    draft.library = assets?.library;
     draft.refreshCatalog = () => {
         const source = root.querySelector('[data-workflow-draft-catalog]').textContent;
-        if (source !== catalogSource) { draft.catalog = JSON.parse(source); catalogSource = source; }
+        if (source !== catalogSource) { draft.catalog = readCatalog(source); catalogSource = source; }
     };
     // Canvas geometry keeps its existing API, but pure graph methods are local.
     const localMethods = new Set(['connectWorkflowNodes', 'disconnectWorkflowNodes', 'copyWorkflowNodes', 'pasteWorkflowNodes', 'selectActionType', 'selectReadOperation', 'removeWorkflowAction']);

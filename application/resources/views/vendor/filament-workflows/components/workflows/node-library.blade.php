@@ -1,186 +1,15 @@
 @props([
     'triggers' => [],
     'actions' => [],
-    'hasTrigger' => false,
+    'shared' => false,
     'maskGroups' => [],
     'systemIdGroups' => [],
     'triggerDefinition' => [],
 ])
 
-@php
-    $actions = array_map(function (array $action): array {
-        $action['icon'] = \App\Services\Workflows\WorkflowAmoIcons::action($action['type'] ?? '', [], $action['icon'] ?? 'heroicon-o-cog-6-tooth');
-        return $action;
-    }, $actions);
-    $triggers = array_values(array_filter($triggers, fn (array $trigger): bool => \App\Services\Workflows\WorkflowNodeCatalog::includesTrigger($trigger['type'] ?? '')));
-    $triggerGroups = [
-        'system' => [
-            'title' => 'Способ запуска',
-            'description' => 'Вручную, из воронки, по расписанию или вебхуком',
-            'icon' => 'heroicon-o-play-circle',
-            'items' => [],
-        ],
-        'lead' => [
-            'title' => 'Сделка',
-            'description' => 'Создание, изменение, статус и примечания',
-            'icon' => 'heroicon-o-currency-dollar',
-            'items' => [],
-        ],
-        'contact' => [
-            'title' => 'Контакт',
-            'description' => 'Создание, изменение и примечания',
-            'icon' => 'heroicon-o-user',
-            'items' => [],
-        ],
-        'company' => [
-            'title' => 'Компания',
-            'description' => 'Создание, изменение и примечания',
-            'icon' => 'heroicon-o-building-office',
-            'items' => [],
-        ],
-        'customer' => [
-            'title' => 'Покупатель',
-            'description' => 'События по покупателям',
-            'icon' => 'heroicon-o-users',
-            'items' => [],
-        ],
-        'task' => [
-            'title' => 'Задача',
-            'description' => 'Создание, изменение и ответственный',
-            'icon' => 'heroicon-o-check-circle',
-            'items' => [],
-        ],
-        'communication' => [
-            'title' => 'Беседы',
-            'description' => 'Чаты и шаблоны сообщений',
-            'icon' => 'amocrm-imbox',
-            'items' => [],
-        ],
-        'message' => [
-            'title' => 'Сообщения',
-            'description' => 'Входящие от клиента и исходящие из amoCRM',
-            'icon' => 'heroicon-o-chat-bubble-left-right',
-            'items' => [],
-        ],
-        'unsorted' => [
-            'title' => 'Неразобранное',
-            'description' => 'Добавление, изменение, принятие и отклонение',
-            'icon' => 'heroicon-o-inbox-arrow-down',
-            'items' => [],
-        ],
-        'other' => [
-            'title' => 'Другое',
-            'description' => 'Остальные события amoCRM',
-            'icon' => 'heroicon-o-bolt',
-            'items' => [],
-        ],
-    ];
-    $systemTriggerTypes = ['manual', 'amo-button', 'amo-bulk', 'digital-pipeline', 'digital-pipeline-customer', 'schedule', 'generic-webhook'];
-
-    foreach ($triggers as $trigger) {
-        $type = (string) ($trigger['type'] ?? '');
-        $trigger['icon'] = \App\Services\Workflows\WorkflowAmoIcons::trigger($type, $trigger['icon'] ?? 'heroicon-o-bolt');
-        $group = match (true) {
-            in_array($type, $systemTriggerTypes, true) => 'system',
-            str_contains($type, '-lead') => 'lead',
-            str_contains($type, '-contact') => 'contact',
-            str_contains($type, '-company') => 'company',
-            str_contains($type, '-customer') => 'customer',
-            str_contains($type, '-task') => 'task',
-            str_ends_with($type, '-message') => 'message',
-            str_ends_with($type, '-unsorted') => 'unsorted',
-            str_contains($type, '-talk'), str_contains($type, 'chat-template-review') => 'communication',
-            default => 'other',
-        };
-
-        $trigger['display_name'] = \App\Services\Workflows\WorkflowNodeCatalog::triggerLabel($trigger['name'] ?? 'Событие');
-        $trigger['search_text'] = mb_strtolower(implode(' ', [
-            $trigger['display_name'],
-            strip_tags((string) ($trigger['description'] ?? '')),
-            $type,
-            $triggerGroups[$group]['title'],
-            $group === 'system' ? '' : 'amoCRM',
-            $type === 'amo-button' ? 'кнопка кнопкой амо amoCRM сделка' : '',
-            $type === 'amo-bulk' ? 'массовое действие список сделки контакты компании амо amoCRM' : '',
-        ]));
-        $triggerGroups[$group]['items'][] = $trigger;
-    }
-
-    $triggerGroups = array_filter($triggerGroups, static fn (array $group): bool => $group['items'] !== []);
-    foreach ($triggerGroups as $key => &$group) $group['icon'] = \App\Services\Workflows\WorkflowAmoIcons::entity($key, $group['icon']);
-    unset($group);
-
-    $mvpActionTypes = \App\Services\Workflows\WorkflowNodeCatalog::actionTypes();
-    $unsupportedActionTypes = \App\Workflows\Actions\WorkflowAmoCrmActionCatalog::unsupportedWorkflowTypes();
-    $actionEntities = [
-        'lead' => ['title' => 'Сделка', 'icon' => 'heroicon-o-currency-dollar', 'types' => ['amocrm_create_lead', 'amocrm_update_lead_fields', 'amocrm_change_lead_status'], 'items' => []],
-        'contact' => ['title' => 'Контакт', 'icon' => 'heroicon-o-user', 'types' => ['amocrm_create_contact', 'amocrm_update_contact_fields'], 'items' => []],
-        'company' => ['title' => 'Компания', 'icon' => 'heroicon-o-building-office', 'types' => ['amocrm_create_company', 'amocrm_update_company_fields'], 'items' => []],
-        'customer' => ['title' => 'Покупатель', 'icon' => 'heroicon-o-users', 'types' => [], 'items' => []],
-        'task' => ['title' => 'Задача', 'icon' => 'heroicon-o-check-circle', 'types' => ['amocrm_create_task'], 'items' => []],
-        'common' => ['title' => 'Общие', 'icon' => 'heroicon-o-rectangle-stack', 'types' => ['amocrm_add_note', 'amocrm_change_tags', 'amocrm_link_entity'], 'items' => []],
-    ];
-    $logicActions = [];
-    foreach ($actionEntities as $key => &$group) $group['icon'] = \App\Services\Workflows\WorkflowAmoIcons::entity($key, $group['icon']);
-    unset($group);
-
-    foreach ($actions as $action) {
-        $type = (string) ($action['type'] ?? '');
-
-        if ($type === ''
-            || ! in_array($type, $mvpActionTypes, true)
-            || in_array($type, $unsupportedActionTypes, true)
-            || (($action['available'] ?? true) === false)) {
-            continue;
-        }
-
-        $action['display_name'] = \App\Services\Workflows\WorkflowNodeCatalog::actionLabel($type, (string) ($action['name'] ?? ''));
-        $action['search_text'] = mb_strtolower(implode(' ', [
-            $action['name'] ?? '',
-            $action['display_name'],
-            strip_tags((string) ($action['description'] ?? '')),
-            $type,
-            'действие узел',
-        ]));
-
-        if (in_array($type, ['control-condition', 'workflow_loop', 'workflow_set_variable', 'workflow_javascript', 'workflow_delay', 'workflow_error', 'http_request'], true)) {
-            $logicActions[] = $action;
-            continue;
-        }
-
-        foreach ($actionEntities as &$entity) {
-            if (in_array($type, $entity['types'], true)) {
-                $action['search_text'] .= ' '.mb_strtolower('amoCRM '.$entity['title']);
-                $entity['items'][] = $action;
-                break;
-            }
-        }
-        unset($entity);
-    }
-
-    $readOperations = \App\Services\Workflows\WorkflowNodeCatalog::readOperations();
-    $readEntityGroups = ['Сделки' => 'lead', 'Контакты' => 'contact', 'Компании' => 'company', 'Покупатели' => 'customer', 'Задачи' => 'task'];
-    foreach ($readOperations as $operation => $item) {
-        $key = $readEntityGroups[$item['group']];
-        $item['operation'] = $operation;
-        $item['search_text'] = mb_strtolower('amoCRM '.$actionEntities[$key]['title'].' '.$item['group'].' '.$item['name'].' '.$item['path'].' '.implode(' ', $item['variants'] ?? []));
-        $actionEntities[$key]['read_items'][] = $item;
-    }
-    $actionEntities = array_filter($actionEntities, static fn (array $entity): bool => $entity['items'] !== [] || ($entity['query_items'] ?? []) !== [] || ($entity['read_items'] ?? []) !== []);
-    $entityOrder = array_flip(['lead', 'contact', 'company', 'customer', 'task', 'common']);
-    uksort($actionEntities, static fn (string $a, string $b): int => $entityOrder[$a] <=> $entityOrder[$b]);
-    foreach ($actionEntities as &$entity) {
-        $entity['count'] = count($entity['items']) + count($entity['query_items'] ?? []) + count($entity['read_items'] ?? []);
-        $entity['search_texts'] = array_column(array_merge($entity['items'], $entity['query_items'] ?? [], $entity['read_items'] ?? []), 'search_text');
-    }
-    unset($entity);
-    $triggerSearchTexts = array_merge(...array_values(array_map(static fn (array $group): array => array_column($group['items'], 'search_text'), $triggerGroups)));
-    $amoSearchTexts = array_merge(...array_column($actionEntities, 'search_texts'));
-    $actionSearchTexts = array_merge(array_column($logicActions, 'search_text'), $amoSearchTexts, ['telegram телеграм отправить сообщение']);
-@endphp
-
 <aside
     x-data="workflowNodeLibrary()"
+    @if ($shared) data-workflow-masks="{{ json_encode(\App\Services\Workflows\WorkflowTriggerReferenceCatalog::maskGroups($triggerDefinition), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) }}" @endif
     x-on:workflow-node-library-open.window="openFor($event.detail)"
     x-on:workflow-masks-open.window="open && mode === 'variables' ? closeLibrary() : openFor({ mode: 'variables' })"
     x-on:workflow-node-created.window="open = false; anchor = null"
@@ -221,6 +50,10 @@
             </label>
         </div>
         <div x-cloak x-show="workflowNodeIsAdding($wire)" class="workflow-node-library__pending" role="status" aria-live="polite"><span class="workflow-run-spinner" aria-hidden="true"></span>Добавляю…</div>
-        @include('filament.workflow-builder.workflow-node-catalog', compact('triggerGroups', 'logicActions', 'actionEntities', 'triggerSearchTexts', 'amoSearchTexts', 'actionSearchTexts', 'maskGroups', 'systemIdGroups'))
+        @if ($shared)
+            <div wire:ignore x-ref="sharedLibrary" style="display: contents"></div>
+        @else
+            @include('filament.workflow-builder.workflow-node-catalog')
+        @endif
     </div>
 </aside>

@@ -49,6 +49,8 @@ trait HasWorkflowDraftReferences
         )) {
             \Illuminate\Support\Facades\Cache::forget($this->workflowInspectorCacheKey());
             $this->localInspectorBootstrap=null;
+            \App\Services\Workflows\WorkflowEditorAssets::invalidate();
+            $this->refreshSharedInspector = true;
         }
     }
 
