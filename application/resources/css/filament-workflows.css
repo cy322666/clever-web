@@ -5272,6 +5272,22 @@ body:has(.workflow-list-page) .fi-main {
     padding-block: 0 !important;
 }
 
+/* Keep the account controls and tabs above the scrolling list, even when the header wraps. */
+.workflow-list-page:has(.workflow-overview) .fi-page-header-main-ctn {
+    height: calc(100dvh - var(--clever-topbar-height));
+}
+
+.workflow-list-page:has(.workflow-overview) :is(.fi-page-main, .fi-page-content) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.workflow-list-page :is(.fi-header, .workflow-overview-nav) {
+    flex-shrink: 0;
+}
+
 .workflow-list-page .fi-header {
     min-height: 4.5rem;
     padding: 1rem 1.5rem;
@@ -5285,10 +5301,16 @@ body:has(.workflow-list-page) .fi-main {
 
 .workflow-overview {
     display: flex;
+    flex: 1;
     flex-direction: column;
     align-items: center;
-    min-height: calc(100dvh - 8.5rem);
+    min-height: 0;
     background: #fff;
+}
+
+.workflow-list-page .fi-page-content > .workflow-overview {
+    overflow: auto;
+    overscroll-behavior-y: contain;
 }
 
 .workflow-overview__heading {
@@ -5800,9 +5822,6 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
 .dark .workflow-history-page .workflow-workbench__quick-action:is(:hover, :focus-visible) { background: var(--workflow-dark-hover) !important; color: var(--workflow-dark-text) !important; }
 .workflow-history-page .workflow-workbench__quick-action:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .workflow-history-page > .workflow-overview-nav { flex: 0 0 auto; }
-.workflow-account-history-page .fi-page-header-main-ctn { height: calc(100dvh - var(--clever-topbar-height)); }
-.workflow-account-history-page .fi-header { flex-shrink: 0; }
-.workflow-account-history-page :is(.fi-page-main, .fi-page-content) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .workflow-account-history-page .workflow-history-page { height: auto; flex: 1; }
 .workflow-execution-note { padding: 0.375rem 0.875rem; border-bottom: 1px solid #d9d9d9; color: #868686; font-size: 0.6875rem; }
 .workflow-expression-picker { margin-bottom: 0.75rem; border-bottom: 1px solid #dadada; padding-bottom: 0.5rem; font-size: 0.75rem; }
@@ -6528,8 +6547,6 @@ svg.workflow-control-icon { color: #248548 !important; }
 
 /* Account-wide history: scan runs first, open the canvas only for one run. */
 .workflow-account-history-overview {
-    flex: 1;
-    min-height: 0;
     overflow: hidden;
 }
 .workflow-account-history-list {
