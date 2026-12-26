@@ -8,6 +8,7 @@ use App\Services\Integrations\AmoCrmDisconnectService;
 use App\Services\Workflows\WorkflowAmoCrmInstallationContext;
 use App\Services\Workflows\WorkflowAmoCrmWebhookService;
 use App\Services\Workflows\WorkflowConnectionAccess;
+use App\Services\Workflows\WorkflowEditorAssets;
 use App\Services\Workflows\WorkflowFolders;
 use App\Services\Workflows\WorkflowSidebar;
 use App\Support\Crm\CrmProvider;
@@ -27,6 +28,8 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Validation\ValidationException;
 use Leek\FilamentWorkflows\Resources\WorkflowResource\Pages\ListWorkflows as BaseListWorkflows;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 
 class ListWorkflows extends BaseListWorkflows
@@ -44,6 +47,54 @@ class ListWorkflows extends BaseListWorkflows
 
     #[Url(as: 'launch')]
     public ?string $workflowLaunchFilter = null;
+
+    #[Locked]
+    public ?string $workflowListVersion = null;
+
+    #[Computed]
+    public function workflowAssetsUrl(): ?string
+    {
+        return WorkflowEditorAssets::url();
+    }
+
+    public function rendered(): void
+    {
+        $this->workflowListVersion = $this->listVersion();
+    }
+
+    public function refreshWorkflowList(): void
+    {
+        if ($this->workflowListVersion !== null && ! $this->mountedActions && $this->workflowListVersion === $this->listVersion()) {
+            $this->skipRender();
+        }
+    }
+
+    private function listVersion(): ?string
+    {
+        if (! $this->workflowAssetsUrl) {
+            return null;
+        }
+
+        // Filament reuses these records for rendering. Only a digest goes into
+        // the snapshot. Refresh relative dates even when no records change.
+        $hash = hash_init('xxh128');
+        hash_update($hash, serialize([
+            $this->workflowAssetsUrl, $this->workflowGroupFilter, $this->workflowLaunchFilter,
+            $this->tableSearch, $this->tableSort, intdiv(now()->timestamp, 60),
+        ]));
+        foreach ($this->getTableRecords() as $record) {
+            $run = $record->latestRun;
+            hash_update($hash, serialize([
+                $record->getKey(), $record->name, $record->is_active, $record->group_name,
+                $record->getRawOriginal('updated_at'), $record->getRawOriginal('trigger_type'),
+                $record->queued_runs_count, $run?->getKey(), $run?->getRawOriginal('status'),
+                $run?->getRawOriginal('started_at'), $run?->getRawOriginal('created_at'),
+            ]));
+            hash_update($hash, (string) $record->getRawOriginal('definition'));
+        }
+
+        return hash_final($hash);
+    }
 
     public function getBreadcrumbs(): array
     {

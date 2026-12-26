@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Workflows;
 
+use App\Filament\WorkflowBuilder\Resources\WorkflowResource;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ListWorkflows;
 use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource;
 use App\Models\User;
@@ -53,6 +54,41 @@ class WorkflowIndexFiltersTest extends TestCase
             ->assertDontSee('amoCRM: сменился статус')
             ->assertSee('Ручной запуск');
         $this->assertSame('Сменился статус', WorkflowRunResource::triggerDescription(WorkflowRun::findOrFail(1)));
+    }
+
+    public function test_editor_binding_keeps_the_owner_scope_and_omits_list_statistics(): void
+    {
+        $this->assertNull(WorkflowResource::resolveRecordRouteBinding(4));
+        $record = WorkflowResource::resolveRecordRouteBinding(1);
+        $this->assertSame('Сценарий 1', $record->name);
+        $this->assertFalse($record->relationLoaded('latestRun'));
+        $this->assertFalse($record->relationLoaded('owner'));
+        $this->assertArrayNotHasKey('runs_count', $record->getAttributes());
+        $this->assertArrayNotHasKey('queued_runs_count', $record->getAttributes());
+    }
+
+    public function test_background_checks_only_render_changed_rows_or_expired_relative_dates(): void
+    {
+        $this->freezeTime();
+        $page = Livewire::test(ListWorkflows::class)
+            ->assertSee('wire:poll.5s="refreshWorkflowList"', false)
+            ->call('refreshWorkflowList')->assertRenderSkipped();
+
+        Workflow::whereKey(4)->update(['name' => 'Другой аккаунт']);
+        $page->call('refreshWorkflowList')->assertRenderSkipped();
+
+        Workflow::whereKey(1)->update(['name' => 'Сохранённый сценарий']);
+        $page->call('refreshWorkflowList')->assertRenderNotSkipped()->assertSee('Сохранённый сценарий')
+            ->call('refreshWorkflowList')->assertRenderSkipped();
+
+        DB::table('workflow_runs')->where('workflow_id', 1)->update(['status' => 'pending']);
+        $page->call('refreshWorkflowList')->assertRenderNotSkipped()->assertSee('В очереди 2');
+        $page->set('tableSearch', 'Сценарий 2')->assertDontSee('Сохранённый сценарий')
+            ->call('refreshWorkflowList')->assertRenderSkipped();
+
+        $this->travel(1)->minute();
+        $page->call('refreshWorkflowList')->assertRenderNotSkipped()->assertSee('Сценарий 2')
+            ->assertDontSee('Сохранённый сценарий');
     }
 
     public function test_native_search_finds_scenarios_and_preserves_activation(): void

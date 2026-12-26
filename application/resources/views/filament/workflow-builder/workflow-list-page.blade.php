@@ -1,16 +1,17 @@
 <x-filament-panels::page class="workflow-list-page">
     @include('filament.workflow-builder.workflow-overview-nav', ['active' => 'workflows', 'folder' => $this->workflowGroupFilter, 'launch' => $this->workflowLaunchFilter])
-    @php($assetsUrl = \App\Services\Workflows\WorkflowEditorAssets::url())
+    @php($assetsUrl = $this->workflowAssetsUrl)
     @if ($assetsUrl)
         @foreach (['select', 'code-editor'] as $widget)
             <link rel="modulepreload" fetchpriority="low" href="{{ \Filament\Support\Facades\FilamentAsset::getAlpineComponentSrc($widget, 'filament/forms') }}" />
         @endforeach
     @endif
-    <div class="workflow-overview"
+    <div class="workflow-overview" wire:poll.5s="{{ $assetsUrl ? 'refreshWorkflowList' : '$refresh' }}"
         @if ($assetsUrl)
+            wire:navigate:scroll
             data-workflow-assets="{{ $assetsUrl }}"
             data-workflow-list="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}"
-            x-init="preloadWorkflowEditor($el.dataset.workflowAssets)"
+            x-init="preloadWorkflowEditor($el.dataset.workflowAssets, $el, $wire)"
             x-on:click="visitWorkflowEditor($event, $el.dataset.workflowList)"
         @endif
     >

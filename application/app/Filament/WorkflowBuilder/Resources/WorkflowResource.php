@@ -38,12 +38,22 @@ class WorkflowResource extends BaseWorkflowResource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['latestRun', 'owner.accounts'])
+            ->with('latestRun')
+            ->when(auth()->user()?->is_root, fn (Builder $query) => $query->with('owner.accounts'))
             ->withCount([
                 'runs',
                 'runs as queued_runs_count' => fn (Builder $query): Builder => $query
                     ->where('status', RunStatus::PENDING->value),
             ]);
+    }
+
+    public static function getRecordRouteBindingEloquentQuery(): Builder
+    {
+        // Keep the resource's tenant scopes, but omit the list-only joins and
+        // run counts when resolving an individual workflow for the editor.
+        return parent::getRecordRouteBindingEloquentQuery()
+            ->without(['latestRun', 'owner', 'owner.accounts'])
+            ->select('workflows.*');
     }
 
     public static function form(Schema $schema): Schema
@@ -77,8 +87,7 @@ class WorkflowResource extends BaseWorkflowResource
 
                         return new HtmlString($name.'<span class="workflow-queue-inline-badge">В очереди '.$queued.'</span>');
                     })
-                    ->html()
-                    ->url(fn (Workflow $record): string => static::getUrl('edit', ['record' => $record])),
+                    ->html(),
 
                 TextColumn::make('trigger_type')
                     ->label('Тип запуска')
@@ -118,10 +127,12 @@ class WorkflowResource extends BaseWorkflowResource
             ])
             ->stackedOnMobile()
             ->recordUrl(fn (Workflow $record): string => static::getUrl('edit', ['record' => $record]))
+            // Start the request on press. Hovering across rows must not fetch
+            // unrelated editors or leave stale graphs waiting for a later click.
+            ->extraRecordLinkAttributes(fn (): array => auth()->user()?->is_root ? [] : ['wire:navigate' => true])
             ->defaultSort('updated_at', 'desc')
             ->filters([])
             ->hiddenFilterIndicators()
-            ->poll('5s')
             ->paginated(fn (): bool|array => (bool) auth()->user()?->is_root ? [25, 50, 100] : false)
             ->defaultPaginationPageOption(fn (): ?int => (bool) auth()->user()?->is_root ? 50 : null)
             ->searchPlaceholder('Поиск сценариев…')

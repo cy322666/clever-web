@@ -75,6 +75,72 @@ test('list navigation handles only plain same-list editor clicks', () => {
     assert.deepEqual(visits, [path]);
 });
 
+test('only an editor opened from this list and account can use the fast return', async () => {
+    const {window, document, requests, listeners, visits, load} = editor();
+    const base = 'https://example.test/panel/workflows';
+    const edit = base + '/2/edit';
+    const list = {
+        dataset: {workflowAssets: '/shared', workflowList: base}, isConnected: true,
+        setAttribute(name) { assert.equal(name, 'data-workflow-restore'); },
+    };
+    const click = {button: 0, currentTarget: {href: base}, preventDefault() {}};
+    let backs = 0, swap;
+    window.history = {state: {alpine: {snapshotIdx: 'editor'}}, back: () => backs++};
+    window.location = {href: edit};
+    window.returnToWorkflowList(click); // Deep link
+    assert.deepEqual(visits, [base]);
+
+    const shared = load('/shared');
+    requests[0].resolve(response);
+    await shared;
+    document.querySelector = selector => selector === '[data-workflow-list]' ? list : null;
+    document.querySelectorAll = () => [];
+    listeners['livewire:navigate']({detail: {history: false, url: {href: edit}}});
+    listeners['livewire:navigating']({detail: {onSwap: callback => swap = callback}});
+    list.isConnected = false;
+    document.querySelector = selector => selector === '[data-workflow-draft-catalog]' ? {dataset: {workflowAssets: '/shared'}} : null;
+    swap();
+    window.returnToWorkflowList({...click, metaKey: true});
+    assert.equal(backs, 0);
+    window.returnToWorkflowList(click);
+    window.returnToWorkflowList(click);
+    assert.equal(backs, 1);
+    assert.deepEqual(visits, [base]);
+    window.history.state.alpine.snapshotIdx = 'other';
+    window.returnToWorkflowList(click);
+    window.history.state.alpine.snapshotIdx = 'editor';
+    const other = load('/other-account');
+    requests[1].resolve(response);
+    await other;
+    window.returnToWorkflowList(click);
+    assert.equal(backs, 1);
+    assert.deepEqual(visits, [base, base, base]);
+});
+
+test('a restored list refreshes once after paint unless the user already left', () => {
+    const {window} = editor();
+    const timers = [];
+    let refreshes = 0, restored = true;
+    window.setTimeout = callback => timers.push(callback);
+    const list = {
+        isConnected: true,
+        hasAttribute: key => key === 'data-workflow-restore' && restored,
+        removeAttribute: () => restored = false,
+    };
+    const init = () => window.preloadWorkflowEditor('', list, {refreshWorkflowList: () => refreshes++});
+    init();
+    init();
+    assert.equal(refreshes, 0);
+    assert.equal(timers.length, 1);
+    timers.shift()();
+    assert.equal(refreshes, 1);
+    restored = true;
+    init();
+    list.isConnected = false;
+    timers.shift()();
+    assert.equal(refreshes, 1);
+});
+
 test('the browser history snapshot excludes dynamically mounted controls', () => {
     const {window, document, listeners} = editor();
     const destroyed = [];

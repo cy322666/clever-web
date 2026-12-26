@@ -28,7 +28,15 @@ function loadWorkflowAssets(url) {
     return ready;
 }
 
-window.preloadWorkflowEditor = url => {
+window.preloadWorkflowEditor = (url, list, wire) => {
+    // A restored table already has rows, filters and scroll position. Let it
+    // paint before asking Livewire for changed names, statuses and run times.
+    if (list?.hasAttribute('data-workflow-restore')) {
+        list.removeAttribute('data-workflow-restore');
+        window.setTimeout(() => {
+            if (list.isConnected && !document.hidden) wire.refreshWorkflowList();
+        }, 250);
+    }
     // Leave the table usable even if the connection drops. Opening an editor
     // can retry the request and always reuses a still-pending download.
     return Promise.all([
@@ -38,8 +46,12 @@ window.preloadWorkflowEditor = url => {
     ]).catch(() => {});
 };
 
+function plainWorkflowClick(event) {
+    return !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+}
+
 window.visitWorkflowEditor = (event, listUrl) => {
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!plainWorkflowClick(event)) return;
     const link = event.target.closest('a[href]');
     if (!link || link.target || !link.href.startsWith(listUrl + '/') || !/^\d+\/edit$/.test(link.href.slice(listUrl.length + 1))) return;
     if (!window.Livewire?.navigate) return;
@@ -47,9 +59,45 @@ window.visitWorkflowEditor = (event, listUrl) => {
     window.Livewire.navigate(link.href);
 };
 
+// Only go back for an entry pushed from this tab's own list. A deep link,
+// redirect, different account or another history entry must use the real URL.
+let workflowListOrigin, workflowReturnEntry;
+document.addEventListener('livewire:navigate', ({detail}) => {
+    const list = !detail.history && document.querySelector('[data-workflow-list]');
+    workflowListOrigin = list ? {list, destination: detail.url.href} : null;
+});
+
+window.returnToWorkflowList = event => {
+    if (!plainWorkflowClick(event) || !window.Livewire?.navigate) return;
+    event.preventDefault();
+    const entry = workflowReturnEntry;
+    if (entry && entry.index === window.history.state?.alpine?.snapshotIdx &&
+        entry.destination === window.location.href && entry.url === event.currentTarget.href &&
+        entry.scope === workflowAssets?.url) {
+        if (entry.returning) return;
+        entry.returning = true;
+        window.history.back();
+        return;
+    }
+    window.Livewire.navigate(event.currentTarget.href);
+};
+
 // Livewire snapshots the outgoing DOM for back/forward. These controls are
 // created from the current draft and cannot be initialized before it exists.
-document.addEventListener('livewire:navigating', () => {
+document.addEventListener('livewire:navigating', event => {
+    const origin = workflowListOrigin;
+    workflowListOrigin = workflowReturnEntry = null;
+    if (origin?.list.isConnected) {
+        const {workflowAssets: scope, workflowList: url} = origin.list.dataset;
+        origin.list.setAttribute('data-workflow-restore', '');
+        event.detail.onSwap(() => {
+            const index = window.history.state?.alpine?.snapshotIdx;
+            const catalog = document.querySelector('[data-workflow-draft-catalog]');
+            if (index && scope && scope === catalog?.dataset.workflowAssets && origin.destination === window.location.href) {
+                workflowReturnEntry = {index, scope, url, destination: origin.destination};
+            }
+        });
+    }
     document.querySelector?.('[data-workflow-draft-catalog]')?.setAttribute('data-workflow-history', '');
     const mounts = document.querySelectorAll(
         '.workflow-inspector [data-local-inspector-fields], .workflow-inspector [data-local-inspector-input], '

@@ -50,7 +50,9 @@ class WorkflowEditorAssetsTest extends TestCase
     {
         $list = $this->get('/panel/workflows')->assertOk()->assertSee('preloadWorkflowEditor', false);
         $url = WorkflowEditorAssets::url();
-        $list->assertSee($url, false)->assertDontSee('data-workflow-draft-template=', false);
+        $list->assertSee($url, false)->assertSee('wire:navigate:scroll', false)
+            ->assertDontSee('data-workflow-draft-template=', false);
+        $this->assertMatchesRegularExpression('~<a\b(?=[^>]*href="[^"]*/panel/workflows/1/edit")(?=[^>]*\bwire:navigate(?!\.))~', $list->getContent());
         $response = $this->getJson($url)->assertOk()->assertDontSee('Личный триггер')->assertDontSee('Своя пауза');
         $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
         $assets = $response->json();
@@ -63,6 +65,7 @@ class WorkflowEditorAssetsTest extends TestCase
 
         $path = '/panel/workflows/1/edit';
         $warm = $this->get($path, self::NAVIGATE)->assertOk()->assertSee($url, false)
+            ->assertSee('returnToWorkflowList($event)', false)
             ->assertSee('Личный триггер')->assertSee('Своя пауза')
             ->assertDontSee('data-workflow-draft-template=', false)->assertDontSee('workflow-node-library__catalog', false);
         $cold = $this->get($path)->assertOk()->assertSee('data-workflow-draft-template=', false)

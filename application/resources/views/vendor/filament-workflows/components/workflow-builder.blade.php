@@ -67,7 +67,7 @@
         <div class="workflow-workbench__toolbar">
             <div class="workflow-workbench__toolbar-layout">
                 <div class="workflow-workbench__identity">
-                    <a href="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}" @if (!$isReadOnly && !($this->workflowAdminAccess ?? false)) wire:navigate @endif class="workflow-workbench__quick-action" aria-label="Сценарии" title="К списку сценариев"><x-filament::icon icon="heroicon-o-arrow-left" class="h-5 w-5"/></a>
+                    <a href="{{ \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index') }}" @if (!$isReadOnly && !($this->workflowAdminAccess ?? false)) x-on:click="returnToWorkflowList($event)" @endif class="workflow-workbench__quick-action" aria-label="Сценарии" title="К списку сценариев"><x-filament::icon icon="heroicon-o-arrow-left" class="h-5 w-5"/></a>
                     @if($isReadOnly)
                         <div class="workflow-debug-history workflow-debug-history--toolbar workflow-debug-ui">
                             @include('filament.workflow-builder.workflow-history-picker')
