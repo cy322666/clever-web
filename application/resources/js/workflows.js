@@ -217,7 +217,7 @@ window.workflowNodeActionsPlacement = (anchor, bounds, width = workflowNodeToolb
 
 window.workflowInspector = () => ({
     opened: false, loading: false, title: '', tab: 'settings', error: '', position: {}, placement: null,
-    actionPosition: {visibility:'hidden'}, selectedNodeDisabled: false, testMenu: false,
+    actionPosition: {visibility:'hidden'}, selectedNodeDisabled: false,
     desired: undefined, processing: false, currentId: null, opener: null, dismissed: false,
     embedded: false, debugSlotId: null, local: null, localReady: null, inspectorRoot: null,
     expanded: false, triggerFullHeight: false, anchorId: null, panelFrame: null, runningTest: null, testResults: {}, deleting: false,
@@ -373,7 +373,6 @@ window.workflowInspector = () => ({
     toggleInspectorNode() {
         if (!this.opened || !this.currentId || this.currentId !== this.anchorId || this.embedded
             || this.loading || this.processing || this.deleting || this.runningTest) return;
-        this.testMenu = false;
         this.local?.flush();
         window.dispatchEvent(new CustomEvent('workflow-node-toggle', {
             detail:{componentId:this.$wire.$id,nodeId:this.currentId},
@@ -382,19 +381,17 @@ window.workflowInspector = () => ({
     },
     copyInspectorNode() {
         if (!this.opened || !this.currentId || this.currentId !== this.anchorId || this.embedded || this.loading || this.processing || this.deleting) return;
-        this.testMenu = false;
         this.local?.flush();
         window.dispatchEvent(new CustomEvent('workflow-node-copy', {
             detail:{componentId:this.$wire.$id,nodeId:this.currentId},
         }));
     },
     testAvailable() {
-        return Boolean(this.local?.id?.startsWith('action:') && !this.local.node()?.disabled && !this.embedded);
-    },
-    toggleTestMenu() {
-        if (!this.testAvailable() || this.runningTest || window.workflowNodeIsRunning(this.$wire)) return;
-        this.testMenu = !this.testMenu;
-        if (this.testMenu) this.$nextTick(() => this.$refs.simulateButton.focus({preventScroll:true}));
+        const id = this.local?.id;
+        if (!this.opened || this.embedded || this.$wire.debugOpen || !id?.startsWith('action:')
+            || id !== this.anchorId || id !== this.currentId) return false;
+        const node = this.local.node();
+        return Boolean(node && !node.disabled);
     },
     testSummary() {
         const id = this.local?.id;
@@ -406,32 +403,24 @@ window.workflowInspector = () => ({
         const result = state.result;
         if (!result) return null;
         if (['error','failed','validation_error'].includes(result.status)) return {text:result.error || 'Не удалось выполнить ноду.', error:true};
-        const prefix = result.real === false || result.status === 'simulated' ? 'Симуляция завершена' : 'Тест выполнен';
+        if (result.real === false || result.status === 'simulated') return {text:'Действие не выполнено',error:true};
         const detail = typeof result.condition_result === 'boolean' ? (result.condition_result ? 'Да' : 'Нет')
             : Number.isInteger(result.display_count) ? 'Строк: ' + result.display_count : '';
-        return {text:detail ? prefix + ' · ' + detail : prefix, error:false};
+        return {text:detail ? 'Тест выполнен · ' + detail : 'Тест выполнен', error:false};
     },
-    async runInspectorTest(real = false) {
-        if (!this.testAvailable() || this.runningTest || window.workflowNodeIsRunning(this.$wire)) return;
+    async runInspectorTest() {
+        if (!this.testAvailable() || this.deleting || this.runningTest || window.workflowNodeIsRunning(this.$wire)) return;
         const id = this.local.id;
         this.local.sourceCache = null;
         if (window.workflowCompactMissingInput(this.local.sources(), this.local.config)) {
             this.testResults[id] = {error:'Нет данных из предыдущей ноды'};
             return;
         }
-        if (real) {
-            const warning = this.local.type === 'run_workflow'
-                ? 'Этот тест запустит дочерний сценарий со всеми его действиями. Продолжить?'
-                : this.local.type === 'workflow_loop'
-                    ? 'Этот тест может выполнить вложенные ноды цикла и изменить внешние данные. Продолжить?'
-                    : 'Выполнить ноду реально? Тест может изменить CRM или отправить запрос во внешний сервис.';
-            if (!window.confirm(warning)) return;
-        }
         this.local.flush();
         this.runningTest = id;
         this.testResults[id] = {};
         try {
-            const result = await this.$wire.runWorkflowCanvasNode(id.slice(7), real);
+            const result = await this.$wire.runWorkflowCanvasNode(id.slice(7), true);
             this.testResults[id] = result ? {result}
                 : {error:'Результат теста недоступен. Проверьте настройки ноды.'};
         } catch {
@@ -483,7 +472,6 @@ window.workflowInspector = () => ({
         this.$nextTick(() => this.inspectorElement().querySelector('[role=tab][aria-selected=true]')?.focus());
     },
     openInspector(detail) {
-        this.testMenu = false;
         if (this.$wire.debugOpen && !detail.embedded) {
             window.dispatchEvent(new CustomEvent('workflow-debug-settings-request', {detail: {...detail, componentId:this.$wire.$id}}));
             return;
@@ -499,7 +487,7 @@ window.workflowInspector = () => ({
         this.anchorId = detail.nodeId;
         if (detail.nodeId === this.currentId && this.opened && !this.processing && !embeddingChanged &&
             (!this.local || this.local.type === this.local.node(detail.nodeId)?.type)) {
-            if (detail.testMenu) this.toggleTestMenu();
+            if (detail.runTest === true) return this.runInspectorTest();
             return;
         }
         this.opener = document.activeElement;
@@ -512,7 +500,7 @@ window.workflowInspector = () => ({
         this.queueInspectorPosition();
         // Outside clicks only hide the panel. Reuse its mounted draft, even if
         // incomplete, without validation, a request or a flash of loading.
-        if (detail.nodeId === this.currentId && !this.processing && this.$wire.mountedActions?.length) return;
+        if (detail.nodeId === this.currentId && !this.processing && this.$wire.mountedActions?.length && !detail.runTest) return;
         this.desired = detail;
         return this.flushInspector();
     },
@@ -528,7 +516,6 @@ window.workflowInspector = () => ({
         this.hideInspector();
     },
     hideInspector() {
-        this.testMenu = false;
         this.local?.flush();
         this.local?.extraSettings?.setOpen(false);
         this.inspectorElement().dispatchEvent?.(new CustomEvent('workflow-compact-picker-dismiss',{bubbles:true}));
@@ -555,7 +542,6 @@ window.workflowInspector = () => ({
     async deleteInspectorNode() {
         const id = this.currentId;
         if (!id || this.embedded || this.loading || this.processing || this.deleting || this.runningTest) return;
-        this.testMenu = false;
         const localId = this.local?.id;
         this.deleting = true;
         this.error = '';
@@ -576,7 +562,6 @@ window.workflowInspector = () => ({
         }
     },
     closeInspector(save = true) {
-        this.testMenu = false;
         this.desired = {close: true, save};
         return this.flushInspector();
     },
@@ -603,8 +588,8 @@ window.workflowInspector = () => ({
                         else wire.$set('editingTriggerNodeId',target.nodeId,false);
                         this.local.render();
                         this.local.renderInput();
-                        // The canvas play button opens the same choices as the inspector, without running the node.
-                        if (target.testMenu && this.opened && this.anchorId === target.nodeId) this.toggleTestMenu();
+                        // Only an explicit play click may run the freshly prepared draft.
+                        if (target.runTest === true && !this.desired) return this.runInspectorTest();
                     }
                     continue;
                 }

@@ -1,13 +1,13 @@
 {{-- Keep the same controls and order for the canvas and the floating editor. --}}
 <button type="button" class="workflow-inspector__action" aria-label="Тест"
     @if($toolbarMode === 'inspector')
-        x-on:click.stop="toggleTestMenu()" x-ref="testButton" aria-controls="workflow-test-options-{{ $this->getId() }}"
-        x-bind:aria-expanded="testMenu" x-bind:disabled="!testAvailable() || runningTest !== null || workflowNodeIsRunning($wire)"
-        x-bind:title="currentId?.startsWith('trigger') ? 'Тест доступен для действий' : inspectorNodeDisabled() ? 'Сначала включите ноду' : 'Тест'"
+        x-on:click.stop="runInspectorTest()"
+        x-bind:disabled="!testAvailable() || deleting || runningTest !== null || workflowNodeIsRunning($wire)"
+        x-bind:title="currentId?.startsWith('trigger') ? 'Тест доступен для действий' : inspectorNodeDisabled() ? 'Сначала включите ноду' : 'Тест сразу выполнит действие ноды'"
     @elseif($toolbarMode === 'action')
-        x-on:click.stop="$dispatch('workflow-inspector-open', { componentId: $wire.$id, nodeId: 'action:' + @js($actionId), name: nodeName, testMenu: true })"
+        x-on:click.stop="$dispatch('workflow-inspector-open', { componentId: $wire.$id, nodeId: 'action:' + @js($actionId), name: nodeName, runTest: true })"
         x-bind:disabled="!!canvasAction(@js($actionId))?.disabled || workflowNodeIsRunning($wire) || $wire.debugOpen"
-        x-bind:title="canvasAction(@js($actionId))?.disabled ? 'Сначала включите ноду' : 'Тест'"
+        x-bind:title="canvasAction(@js($actionId))?.disabled ? 'Сначала включите ноду' : 'Тест сразу выполнит действие ноды'"
     @else
         disabled title="Тест доступен для действий"
     @endif

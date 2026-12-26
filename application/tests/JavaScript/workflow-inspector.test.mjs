@@ -307,31 +307,40 @@ test('on a phone the event panel fills the canvas without a toolbar over the fie
     assert.equal(panel.actionPosition.visibility,'hidden');
 });
 
-test('an inline test handles missing data and keeps simulation separate from real execution', async () => {
-    const {window,panel}=fixture();
-    const calls=[];
-    window.confirm=()=>false;
-    panel.$wire.nodeRunResults={};
-    panel.$wire.runWorkflowCanvasNode=async (id,real)=>{
-        calls.push([id,real]);return {status:'success',real,display_count:1};
+function nodeTestFixture() {
+    const {panel,window} = fixture();
+    const calls = [];
+    window.confirm = () => assert.fail('Play should not prompt for a second click');
+    panel.$wire.$set = () => {};
+    panel.$wire.runWorkflowCanvasNode = async (id,real) => {
+        calls.push([id,real]);
+        return {status:'completed',real,display_count:1};
     };
+    panel.local = {
+        config:{},sources:()=>[],prepareWidgets(){},begin(id){this.id=id;},
+        node(){return {disabled:this.id==='action:off'};},
+        render(){},renderInput(){},flush(){},
+    };
+    return {panel,calls};
+}
+
+test('the inspector runs one real test using the draft only when dependencies are available', async () => {
+    const {panel,calls} = nodeTestFixture();
+    await panel.openInspector({nodeId:'action:a'});
     const expression='{{ $("Контакты").id }}';
-    panel.local={id:'action:a',node:()=>({}),config:{contact_id:expression},sources:()=>[{id:'upstream',available:false,fields:[{expression}]}],flush(){},renderInput(){}};
-    await panel.runInspectorTest(false);
+    panel.local.config = {contact_id:expression};
+    panel.local.sources = ()=>[{id:'upstream',available:false,fields:[{expression}]}];
+    await panel.runInspectorTest();
     assert.equal(panel.testSummary().text,'Нет данных из предыдущей ноды');
     assert.deepEqual(calls,[]);
-    panel.local.sources=()=>[{id:'upstream',available:true,fields:[{expression}]}];
-    await panel.runInspectorTest(false);
-    assert.deepEqual(calls,[['a',false]]);
-    assert.equal(panel.testSummary().text,'Симуляция завершена · Строк: 1');
-    await panel.runInspectorTest(true);
-    assert.equal(calls.length,1);
-    window.confirm=()=>true;
-    await panel.runInspectorTest(true);
-    assert.deepEqual(calls,[['a',false],['a',true]]);
-    panel.$wire.nodeRunResults.a={status:'success',real:true,display_count:42};
+    panel.local.sources = ()=>[{id:'upstream',available:true,fields:[{expression}]}];
+    panel.local.flush = ()=>calls.push('flush');
+    await panel.runInspectorTest();
+    assert.deepEqual(calls,['flush',['a',true]]);
+    assert.equal(panel.testSummary().text,'Тест выполнен · Строк: 1');
+    panel.$wire.nodeRunResults = {a:{status:'success',real:true,display_count:42}};
     panel.$wire.runWorkflowCanvasNode=async()=>null;
-    await panel.runInspectorTest(true);
+    await panel.runInspectorTest();
     assert.match(panel.testSummary().text,/недоступен/);
 });
 
@@ -354,12 +363,24 @@ test('missing-data check covers interpolated tokens, optional paths and first or
     assert.equal(window.workflowCompactMissingInput(sources,{javascript_code:'{{ $("Список").items }}'}),false);
 });
 
-test('real nested-workflow test explicitly warns that the child workflow will run', async () => {
-    const {window,panel}=fixture();
-    panel.local={id:'action:a',type:'run_workflow',node:()=>({}),config:{},sources:()=>[]};
-    window.confirm=message=>{assert.match(message,/дочерний сценарий со всеми его действиями/);return false;};
-    panel.$wire.runWorkflowCanvasNode=()=>assert.fail('Cancelled real test must not run');
-    await panel.runInspectorTest(true);
+test('a pending test blocks repeat clicks and another node cannot reuse its request', async () => {
+    const {panel,calls} = nodeTestFixture();
+    let finish;
+    panel.$wire.runWorkflowCanvasNode = (id,real) => {
+        calls.push([id,real]);
+        return new Promise(resolve=>finish=resolve);
+    };
+    const run = panel.openInspector({nodeId:'action:child',runTest:true});
+    await Promise.resolve();
+    assert.equal(panel.testSummary().text,'Тест выполняется…');
+    await panel.runInspectorTest();
+    await panel.openInspector({nodeId:'action:another',runTest:true});
+    assert.deepEqual(calls,[['child',true]]);
+    finish({status:'completed',real:true});
+    await run;
+    assert.equal(panel.currentId,'action:another');
+    assert.equal(panel.testSummary(),null);
+    assert.equal(panel.testResults['action:child'].result.status,'completed');
 });
 
 test('closing node settings immediately clears the visibility marker', () => {
@@ -467,33 +488,49 @@ test('hover and editing use one row of outlined test, copy, power and delete ico
     assert.match(view,/workflow-node-tools/);
     assert.deepEqual(tools.match(/heroicon-[\w-]+/g),['heroicon-o-play','heroicon-o-document-duplicate','heroicon-o-power','heroicon-o-trash']);
     assert.doesNotMatch(tools,/Применить|closeInspector\(|type="submit"/);
-    for (const name of ['toggleTestMenu','copyInspectorNode','toggleInspectorNode','deleteInspectorNode']) assert.ok(tools.includes(name+'()'));
-    assert.match(view,/runInspectorTest\(false\)/);
-    assert.match(view,/runInspectorTest\(true\)/);
+    for (const name of ['runInspectorTest','copyInspectorNode','toggleInspectorNode','deleteInspectorNode']) assert.ok(tools.includes(name+'()'));
+    assert.match(tools,/runTest: true/);
+    assert.doesNotMatch(view+tools,/testMenu|workflow-test-options|Симуляция|Реальный тест/);
     assert.match(view,/class="workflow-settings-actions" role="toolbar"/);
     assert.doesNotMatch(view,/<header|data-inspector-icon|workflow-inspector__header/);
 });
 
-test('hover test opens choices on the correct node, never runs a test and closes on switching',async()=>{
-    const {panel}=fixture();
-    const focused=[];
-    panel.$refs={simulateButton:{focus:()=>focused.push(panel.currentId)}};
-    panel.$wire.$set=()=>{};
-    panel.$wire.runWorkflowCanvasNode=()=>assert.fail('Select a mode first');
-    panel.local={prepareWidgets(){},begin(id){this.id=id;},node(){return {disabled:this.id==='action:off'};},render(){},renderInput(){},flush(){}};
-    await panel.openInspector({nodeId:'action:a',testMenu:true});
-    assert.equal(panel.testMenu,true);
-    assert.deepEqual(focused,['action:a']);
+test('only clicking play runs the requested action, including on a reopened inspector', async () => {
+    const {panel,calls} = nodeTestFixture();
+    await panel.openInspector({nodeId:'action:a'});
     await panel.openInspector({nodeId:'action:b'});
-    assert.equal(panel.testMenu,false);
-    panel.toggleTestMenu();
-    assert.deepEqual(focused,['action:a','action:b']);
+    assert.deepEqual(calls,[]);
+    await panel.openInspector({nodeId:'action:a',runTest:true});
+    assert.deepEqual(calls,[['a',true]]);
+    await panel.openInspector({nodeId:'action:a',runTest:true});
+    assert.equal(calls.length,2);
     panel.hideInspector();
-    assert.equal(panel.testMenu,false);
-    for (const nodeId of ['trigger','action:off']) {
-        await panel.openInspector({nodeId,testMenu:true});
-        assert.equal(panel.testMenu,false);
-    }
+    await panel.runInspectorTest();
+    assert.equal(calls.length,2);
+    panel.$wire.mountedActions=[{name:'configureWorkflowAction'}];
+    await panel.openInspector({nodeId:'action:a',runTest:true});
+    assert.equal(calls.length,3);
+    for (const nodeId of ['trigger','action:off']) await panel.openInspector({nodeId,runTest:true});
+    await panel.openInspector({nodeId:'action:debug',embedded:true,runTest:true});
+    panel.$wire.debugOpen = true;
+    await panel.openInspector({nodeId:'action:debug',runTest:true});
+    assert.deepEqual(calls,[['a',true],['a',true],['a',true]]);
+});
+
+test('switching nodes or closing settings while widgets load cancels the play request', async () => {
+    const {panel,calls} = nodeTestFixture();
+    let ready;
+    panel.local.prepareWidgets = id => id === 'action:slow' ? new Promise(resolve=>ready=resolve) : undefined;
+    const first = panel.openInspector({nodeId:'action:slow',runTest:true});
+    panel.openInspector({nodeId:'action:next'});
+    ready();
+    await first;
+    assert.equal(panel.currentId,'action:next');
+    const second = panel.openInspector({nodeId:'action:slow',runTest:true});
+    panel.hideInspector();
+    ready();
+    await second;
+    assert.deepEqual(calls,[]);
 });
 
 test('the inspector copy control targets its open node and owning canvas', () => {

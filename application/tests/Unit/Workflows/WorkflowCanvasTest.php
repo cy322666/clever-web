@@ -82,7 +82,8 @@ class WorkflowCanvasTest extends TestCase
             $isAction = ! str_contains($toolbar->parentNode->getAttribute('class'), 'workflow-trigger-card');
             $this->assertSame('Тест', $buttons[0]->getAttribute('aria-label'));
             if ($isAction) {
-                $this->assertStringContainsString('testMenu: true', $buttons[0]->getAttribute('x-on:click.stop'));
+                $this->assertStringContainsString('runTest: true', $buttons[0]->getAttribute('x-on:click.stop'));
+                $this->assertStringNotContainsString('runTest', $toolbar->parentNode->getAttribute('x-on:click'));
                 $this->assertStringContainsString('disabled', $buttons[0]->getAttribute('x-bind:disabled'));
             } else {
                 $this->assertTrue($buttons[0]->hasAttribute('disabled'));

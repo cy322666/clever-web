@@ -7081,7 +7081,6 @@ svg.workflow-control-icon { color: #248548 !important; }
 .workflow-node-settings__parameters .fi-input-wrp,
 .workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(.fi-input-wrp, .fi-select-input, .fi-select-input-btn, .fi-input-wrp-content-ctn, input, select, textarea),
 .workflow-inspector .workflow-node-settings__parameters :is(.fi-input-wrp, input, select, textarea),
-.workflow-inspector__test-menu > div,
 .workflow-node-library__search,
 .workflow-node-library__item,
 .workflow-node-library__category,

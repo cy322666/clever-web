@@ -17,15 +17,8 @@
     @php($inspectorBootstrap = $this->workflowInspectorBootstrap())
     <script type="application/json" data-local-inspector-boot>{!! json_encode($inspectorBootstrap, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR) !!}</script>
     <div class="workflow-settings-actions" role="toolbar" aria-label="Действия ноды" aria-orientation="horizontal" x-bind:style="actionPosition" x-show="!embedded">
-        <div class="workflow-inspector__primary-actions" wire:ignore x-bind:hidden="loading" x-cloak
-            x-on:pointerdown.outside="testMenu = false"
-            x-on:keydown.escape.prevent.stop="if (testMenu) { testMenu = false; $refs.testButton.focus() } else hideInspector()">
+        <div class="workflow-inspector__primary-actions" wire:ignore x-bind:hidden="loading" x-cloak>
             @include('filament.workflow-builder.workflow-node-tools', ['toolbarMode' => 'inspector'])
-            <div class="workflow-inspector__test-menu" id="workflow-test-options-{{ $this->getId() }}" x-bind:hidden="!testMenu || !testAvailable()" hidden aria-label="Режим теста">
-                <button type="button" x-ref="simulateButton" x-on:click="testMenu = false; $refs.testButton.focus(); runInspectorTest(false)"
-                    title="Не меняет CRM; Read-ноды могут читать данные">Симуляция</button>
-                <button type="button" x-on:click="testMenu = false; $refs.testButton.focus(); runInspectorTest(true)">Реальный тест…</button>
-            </div>
         </div>
     </div>
     <nav x-show="expanded || embedded" class="workflow-inspector__tabs" role="tablist" aria-label="Данные ноды">

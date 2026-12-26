@@ -15,7 +15,6 @@
     font-size: 13px;
 }
 .workflow-inspector__primary-actions[hidden],
-.workflow-inspector__test-menu[hidden],
 .workflow-inspector[hidden] { display: none !important; }
 .workflow-inspector__header { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 18px; }
 .workflow-inspector__header strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
@@ -51,13 +50,11 @@ body:has(#workflow-canvas [data-workflow-inspector-selected="true"]:hover) .work
 body:has(#workflow-canvas [data-workflow-inspector-selected="true"]:focus-visible) .workflow-settings-actions,
 body:has(#workflow-canvas [data-workflow-inspector-selected="true"] :focus-visible) .workflow-settings-actions,
 .workflow-settings-actions:hover,
-.workflow-settings-actions:has(:focus-visible),
-.workflow-settings-actions:has([aria-expanded="true"]) {
+.workflow-settings-actions:has(:focus-visible) {
     opacity: 1;
     pointer-events: auto;
 }
 .workflow-inspector > .workflow-settings-actions { right: auto; top: -37px; }
-.workflow-settings-actions .workflow-inspector__test-menu button:focus-visible { outline: 1px solid currentColor; outline-offset: 2px; }
 .workflow-inspector:not([data-debug-embedded]) { min-height: 116px; overflow: visible; }
 .workflow-inspector[data-debug-embedded] > .workflow-settings-actions { display: none; }
 .workflow-inspector__tabs { display: flex; padding: 0 18px; gap: 14px; border-bottom: 1px solid #d9d9d9; font-size: 12px; }
@@ -243,22 +240,6 @@ body:has(#workflow-canvas [data-workflow-inspector-selected="true"] :focus-visib
     color: inherit;
 }
 .workflow-inspector:not([data-debug-embedded]) .workflow-inspector__footer button:hover { background: var(--inspector-hover); }
-.workflow-inspector__test-menu {
-    position: absolute;
-    z-index: 2;
-    top: calc(100% + 8px);
-    left: 0;
-    display: grid;
-    gap: 4px;
-    min-width: 140px;
-    padding: 4px;
-    border: 1px solid var(--inspector-border);
-    border-radius: 8px;
-    background: var(--inspector-surface);
-    box-shadow: 0 5px 18px rgb(23 33 47 / .15);
-}
-.workflow-inspector__test-menu > button { display: flex; width: 100%; min-height: 30px; padding: 5px 8px; justify-content: flex-start; text-align: left; font-size: 12px; white-space: nowrap; }
-.workflow-inspector__test-menu > button:hover { background: var(--inspector-hover); }
 .workflow-inspector__test-result {
     min-width: 0;
     color: var(--inspector-muted, currentColor);
