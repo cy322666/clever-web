@@ -5360,7 +5360,7 @@ body:has(.workflow-list-page) .fi-main {
     }
     .workflow-overview > .workflow-overview__content .fi-ta-row {
         min-height: 0;
-        height: 2.75rem;
+        height: 3.75rem;
     }
     .workflow-overview > .workflow-overview__content .fi-ta-cell {
         padding-block: 0.375rem;
