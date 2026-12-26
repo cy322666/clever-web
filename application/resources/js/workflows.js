@@ -204,7 +204,8 @@ window.workflowCompactMissingInput = (sources, config) => {
 };
 
 // Keep the node controls in viewport pixels while the graph pans and zooms.
-window.workflowNodeActionsPlacement = (anchor, bounds, width = 88, height = 28, toolbarTop) => {
+const workflowNodeToolbarWidth = 4 * 28 + 3 * 2;
+window.workflowNodeActionsPlacement = (anchor, bounds, width = workflowNodeToolbarWidth, height = 28, toolbarTop) => {
     if (!anchor) return null;
     const pin = (value, min, max) => Math.max(min, Math.min(value, Math.max(min, max)));
     return {
@@ -215,7 +216,7 @@ window.workflowNodeActionsPlacement = (anchor, bounds, width = 88, height = 28, 
 
 window.workflowInspector = () => ({
     opened: false, loading: false, title: '', tab: 'settings', error: '', position: {}, placement: null,
-    actionPosition: {visibility:'hidden'}, selectedNodeDisabled: false,
+    actionPosition: {visibility:'hidden'}, selectedNodeDisabled: false, testMenu: false,
     desired: undefined, processing: false, currentId: null, opener: null, dismissed: false,
     embedded: false, debugSlotId: null, local: null, localReady: null, inspectorRoot: null,
     expanded: false, triggerFullHeight: false, anchorId: null, panelFrame: null, runningTest: null, testResults: {}, deleting: false,
@@ -312,9 +313,9 @@ window.workflowInspector = () => ({
         this.paintInspectorAnchor(card);
         const anchor = card?.getBoundingClientRect();
         const controls = panel.querySelector('.workflow-settings-actions')?.getBoundingClientRect?.();
-        const controlsWidth = controls?.width || (this.testAvailable() ? 88 : 58);
-        const controlsHeight = controls?.height || 28;
         const toolbar = card?.querySelector?.('.workflow-node-card__tools')?.getBoundingClientRect?.();
+        const controlsWidth = controls?.width || toolbar?.width || workflowNodeToolbarWidth;
+        const controlsHeight = controls?.height || 28;
         const actions = window.workflowNodeActionsPlacement(anchor, bounds, controlsWidth, controlsHeight, toolbar?.height ? toolbar.top : undefined);
         const controlsBox = actions ? {...actions,right:actions.left+controlsWidth,bottom:actions.top+controlsHeight} : null;
         const caption = card?.querySelector?.('.workflow-node-card__caption')?.getBoundingClientRect?.();
@@ -351,6 +352,7 @@ window.workflowInspector = () => ({
     toggleInspectorNode() {
         if (!this.opened || !this.currentId || this.currentId !== this.anchorId || this.embedded
             || this.loading || this.processing || this.deleting || this.runningTest) return;
+        this.testMenu = false;
         this.local?.flush();
         window.dispatchEvent(new CustomEvent('workflow-node-toggle', {
             detail:{componentId:this.$wire.$id,nodeId:this.currentId},
@@ -359,12 +361,19 @@ window.workflowInspector = () => ({
     },
     copyInspectorNode() {
         if (!this.opened || !this.currentId || this.currentId !== this.anchorId || this.embedded || this.loading || this.processing || this.deleting) return;
+        this.testMenu = false;
+        this.local?.flush();
         window.dispatchEvent(new CustomEvent('workflow-node-copy', {
             detail:{componentId:this.$wire.$id,nodeId:this.currentId},
         }));
     },
     testAvailable() {
         return Boolean(this.local?.id?.startsWith('action:') && !this.local.node()?.disabled && !this.embedded);
+    },
+    toggleTestMenu() {
+        if (!this.testAvailable() || this.runningTest || window.workflowNodeIsRunning(this.$wire)) return;
+        this.testMenu = !this.testMenu;
+        if (this.testMenu) this.$nextTick(() => this.$refs.simulateButton.focus({preventScroll:true}));
     },
     testSummary() {
         const id = this.local?.id;
@@ -453,6 +462,7 @@ window.workflowInspector = () => ({
         this.$nextTick(() => this.inspectorElement().querySelector('[role=tab][aria-selected=true]')?.focus());
     },
     openInspector(detail) {
+        this.testMenu = false;
         if (this.$wire.debugOpen && !detail.embedded) {
             window.dispatchEvent(new CustomEvent('workflow-debug-settings-request', {detail: {...detail, componentId:this.$wire.$id}}));
             return;
@@ -466,7 +476,10 @@ window.workflowInspector = () => ({
         }
         this.anchorId = detail.nodeId;
         if (detail.nodeId === this.currentId && this.opened && !this.processing &&
-            (!this.local || this.local.type === this.local.node(detail.nodeId)?.type)) return;
+            (!this.local || this.local.type === this.local.node(detail.nodeId)?.type)) {
+            if (detail.testMenu) this.toggleTestMenu();
+            return;
+        }
         this.opener = document.activeElement;
         this.dismissed = false;
         this.opened = true;
@@ -491,6 +504,7 @@ window.workflowInspector = () => ({
         this.hideInspector();
     },
     hideInspector() {
+        this.testMenu = false;
         this.local?.flush();
         this.local?.extraSettings?.setOpen(false);
         this.inspectorElement().dispatchEvent?.(new CustomEvent('workflow-compact-picker-dismiss',{bubbles:true}));
@@ -517,6 +531,7 @@ window.workflowInspector = () => ({
     async deleteInspectorNode() {
         const id = this.currentId;
         if (!id || this.embedded || this.loading || this.processing || this.deleting || this.runningTest) return;
+        this.testMenu = false;
         const localId = this.local?.id;
         this.deleting = true;
         this.error = '';
@@ -537,6 +552,7 @@ window.workflowInspector = () => ({
         }
     },
     closeInspector(save = true) {
+        this.testMenu = false;
         this.desired = {close: true, save};
         return this.flushInspector();
     },
@@ -562,6 +578,8 @@ window.workflowInspector = () => ({
                         else wire.$set('editingTriggerNodeId',target.nodeId,false);
                         this.local.render();
                         this.local.renderInput();
+                        // The canvas play button opens the same choices as the inspector, without running the node.
+                        if (target.testMenu && this.opened && this.anchorId === target.nodeId) this.toggleTestMenu();
                     }
                     continue;
                 }

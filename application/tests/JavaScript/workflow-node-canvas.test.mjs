@@ -363,6 +363,7 @@ test('node hover toolbar keeps the inspector button, icon and spacing sizes at e
     const css = readFileSync(new URL('../../resources/css/filament-workflows.css', import.meta.url), 'utf8');
     assert.match(css, /\.workflow-node-card__tools > button,\s*\.workflow-settings-actions \.workflow-inspector__action\s*\{[^}]*width: 28px;[^}]*border: 0;[^}]*background: transparent;/);
     assert.match(css, /#workflow-canvas \.workflow-node-card__tools\s*\{[^}]*transform: translateX\(-50%\) scale\(var\(--workflow-canvas-inverse-scale, 1\)\);[^}]*transform-origin: center bottom;/);
+    assert.match(css, /\.workflow-settings-actions \.workflow-inspector__action\) svg\s*\{[^}]*width: 16px;[^}]*height: 16px;[^}]*stroke-width: 2\.25;/);
     for (const zoom of [0.35, 0.75, 1, 1.25, 1.7, 2]) {
         canvas.scale = zoom;
         const inverse = Number(canvas.stageStyle().match(/--workflow-canvas-inverse-scale: ([^;]+);/)[1]);
@@ -782,7 +783,9 @@ test('the copy button writes exactly the clicked node to the browser clipboard',
     assert.deepEqual(writes, ['Clever node']);
     assert.deepEqual(f.canvas.selectedNodeIds, ['action:other']);
     const card = readFileSync(new URL('../../resources/views/vendor/filament-workflows/components/workflows/action-card.blade.php',import.meta.url),'utf8');
-    assert.match(card, /copyCanvasNode\('action:' \+ @js\(\$actionId\)\)/);
+    assert.match(card, /workflow-node-tools/);
+    const tools = readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-node-tools.blade.php',import.meta.url),'utf8');
+    assert.match(tools, /copyCanvasNode\('action:' \+ @js\(\$actionId\)\)/);
 });
 
 test('native paste centers copied nodes on any canvas and leaves text fields and unrelated clipboard data alone', async () => {

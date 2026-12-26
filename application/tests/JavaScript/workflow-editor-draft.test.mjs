@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WorkflowEditorDraft} from '../../resources/js/workflow-editor-draft.mjs';
+import {WorkflowLocalInspector} from '../../resources/js/workflow-local-inspector.mjs';
 import {clone, setPath} from '../../resources/js/workflow-browser-document.mjs';
 
 function fixture() {
@@ -91,6 +92,44 @@ test('only an action that needs the draft receives a snapshot, and acknowledges 
     assert.equal(wire.workflowActions[0].config.true_actions[0].config.seconds, '1');
     assert.deepEqual(Object.keys(wire.workflowLocalInspectorDirty), ['action:b']);
 });
+test('flow save and create include the open node without applying or closing it', async () => {
+    for (const method of ['save', 'create']) {
+        const {draft, remote, definition, writes} = fixture();
+        const local = new WorkflowLocalInspector(draft.wire, {schemas:{'action:workflow_delay':[]}});
+        local.draft = draft;
+        draft.flushInspector = () => local.flush();
+        let intercept;
+        remote.$interceptMessage = callback => { intercept = callback; };
+        draft.attachTransport(remote);
+        local.begin('action:a');
+        local.set('seconds', 12);
+        await Promise.resolve();
+        local.set('seconds', 27);
+        const payload = {calls:[{method}], updates:{}};
+        const request = {payload:{components:[payload]}, options:{}};
+        intercept({message:{payload, request, component:{canonical:remote}}, onSuccess() {}});
+        const {updates} = JSON.parse(request.options.body).components[0];
+        assert.equal(updates.definition.actions[0].config.true_actions[0].config.seconds, 27);
+        assert.deepEqual(updates.workflowActions, updates.definition.actions);
+        assert.deepEqual(updates.workflowLocalInspectorDirty, {'action:a': true});
+        assert.equal(local.id, 'action:a');
+        assert.deepEqual(remote.definition, definition);
+        assert.deepEqual(writes, []);
+    }
+});
+
+test('returning to the initial value before flow save drops the intermediate edit', async () => {
+    const {draft} = fixture();
+    const local = new WorkflowLocalInspector(draft.wire, {schemas:{'action:workflow_delay':[]}});
+    local.draft = draft;
+    local.begin('action:a');
+    local.set('seconds', 12);
+    await Promise.resolve();
+    local.set('seconds', 1);
+    local.flush();
+    assert.equal(local.node().config.seconds, 1);
+});
+
 test('insertion splits the chosen edge locally without flattening existing nodes', () => {
     const {draft, wire, events} = fixture();
     wire.insertConnection = {sourceId: 'action:a', sourcePort: 'output', targetId: 'action:b'};

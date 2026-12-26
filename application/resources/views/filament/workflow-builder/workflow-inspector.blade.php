@@ -15,25 +15,15 @@
     @php($inspectorBootstrap = $this->workflowInspectorBootstrap())
     <script type="application/json" data-local-inspector-boot>{!! json_encode($inspectorBootstrap, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR) !!}</script>
     <div class="workflow-settings-actions" role="toolbar" aria-label="Действия ноды" aria-orientation="horizontal" x-bind:style="actionPosition" x-show="!embedded">
-        <div class="workflow-inspector__primary-actions" wire:ignore x-show="!loading" x-cloak>
-            <div class="workflow-inspector__test-menu" x-data="{ menu: false }" x-show="testAvailable()"
-                x-on:click.outside="menu = false" x-on:keydown.escape.prevent.stop="if (menu) { menu = false; $refs.testButton.focus() } else hideInspector()">
-                <button type="button" class="workflow-inspector__action" x-ref="testButton" x-on:click="menu = !menu; if (menu) $nextTick(() => $refs.simulateButton.focus())" aria-controls="workflow-test-options-{{ $this->getId() }}"
-                    aria-label="Тест" title="Тест" x-bind:aria-expanded="menu" x-bind:disabled="Boolean(runningTest) || workflowNodeIsRunning($wire)">
-                    <x-filament::icon icon="heroicon-s-play" class="h-4 w-4"/>
-                </button>
-                <div id="workflow-test-options-{{ $this->getId() }}" x-show="menu" x-cloak aria-label="Режим теста">
-                    <button type="button" x-ref="simulateButton" x-on:click="menu = false; $refs.testButton.focus(); runInspectorTest(false)"
-                        title="Не меняет CRM; Read-ноды могут читать данные">Симуляция</button>
-                    <button type="button" x-on:click="menu = false; $refs.testButton.focus(); runInspectorTest(true)">Реальный тест…</button>
-                </div>
+        <div class="workflow-inspector__primary-actions" wire:ignore x-bind:hidden="loading" x-cloak
+            x-on:pointerdown.outside="testMenu = false"
+            x-on:keydown.escape.prevent.stop="if (testMenu) { testMenu = false; $refs.testButton.focus() } else hideInspector()">
+            @include('filament.workflow-builder.workflow-node-tools', ['toolbarMode' => 'inspector'])
+            <div class="workflow-inspector__test-menu" id="workflow-test-options-{{ $this->getId() }}" x-bind:hidden="!testMenu || !testAvailable()" hidden aria-label="Режим теста">
+                <button type="button" x-ref="simulateButton" x-on:click="testMenu = false; $refs.testButton.focus(); runInspectorTest(false)"
+                    title="Не меняет CRM; Read-ноды могут читать данные">Симуляция</button>
+                <button type="button" x-on:click="testMenu = false; $refs.testButton.focus(); runInspectorTest(true)">Реальный тест…</button>
             </div>
-            <button type="button" class="workflow-inspector__action" x-on:click="copyInspectorNode()" aria-label="Скопировать ноду" title="Скопировать ноду">
-                <x-filament::icon icon="heroicon-o-document-duplicate" class="h-4 w-4"/>
-            </button>
-            <button type="button" class="workflow-inspector__action workflow-inspector__apply" x-on:click="closeInspector()" aria-label="Применить" title="Применить">
-                <x-filament::icon icon="heroicon-o-check" class="h-4 w-4"/>
-            </button>
         </div>
     </div>
     <nav x-show="expanded || embedded" class="workflow-inspector__tabs" role="tablist" aria-label="Данные ноды">

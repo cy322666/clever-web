@@ -7440,6 +7440,11 @@ svg.workflow-control-icon { color: #248548 !important; }
     width: 16px;
     height: 16px;
     flex: none;
+    stroke-width: 2.25;
+}
+:is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action):disabled {
+    opacity: .4;
+    cursor: not-allowed;
 }
 :is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action):is(:hover, :focus-visible):not(:disabled) {
     background-color: rgb(0 0 0 / .07);

@@ -231,15 +231,17 @@ test('event tree uses the canvas height, adapts to resizing and returns to the c
     assert.equal(panel.position.top,'110px');
     assert.equal(panel.position.maxHeight,'850px');
     assert.equal(panel.position.width,'392px');
-    assert.equal(panel.position.left,'546px');
+    // Four buttons are wider than the card. Keep the form clear of the outermost button.
+    const center = (435 + 531) / 2, halfToolbar = (4 * 28 + 3 * 2) / 2;
+    assert.equal(parseFloat(panel.position.left), center + halfToolbar + 15);
     assert.equal(panel.expanded,false,'The general inspector tabs stay closed');
 
     bounds.right=860;
     bounds.bottom=750;
     panel.positionInspector();
-    assert.equal(panel.position.width,'360px');
+    assert.equal(parseFloat(panel.position.width), center - halfToolbar - 15 - (bounds.left + 10));
     assert.equal(panel.position.maxHeight,'630px');
-    assert.ok(parseFloat(panel.position.left)+360<=435-15);
+    assert.ok(parseFloat(panel.position.left) + parseFloat(panel.position.width) <= center - halfToolbar - 15);
 
     bounds.right=1250;
     bounds.bottom=970;
@@ -415,25 +417,49 @@ test('opening and copying from references preserves the mounted unsaved settings
     assert.match(builder,/data-workflow-reference-toggle/);
 });
 
-test('Escape hides without a roundtrip and the side controls have Apply with no close button', () => {
+test('Escape hides without a roundtrip and the node has no separate apply button', () => {
     const {panel}=fixture();panel.opened=true;panel.currentId='action:a';panel.$wire.mountedActions=[{name:'configureWorkflowAction'}];
     panel.$wire.callMountedAction=()=>assert.fail('Close must be immediate');
     panel.hideInspector();assert.equal(panel.opened,false);assert.equal(panel.currentId,'action:a');
     const view=readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-inspector.blade.php',import.meta.url),'utf8');
     assert.doesNotMatch(view,/aria-label="Закрыть настройки"/);
-    assert.match(view,/x-on:click="closeInspector\(\)" aria-label="Применить"/);
+    assert.doesNotMatch(view,/Применить|workflow-inspector__apply|heroicon-o-check/);
     assert.match(view,/keydown.escape.stop="if \(!\$event.defaultPrevented\) hideInspector\(\)"/);
 });
 
-test('active inspector controls offer play, copy and apply', () => {
+test('hover and editing use one row of outlined test, copy, power and delete icons', () => {
     const view=readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-inspector.blade.php',import.meta.url),'utf8');
-    assert.match(view,/heroicon-s-play/);
-    assert.match(view,/x-on:click="copyInspectorNode\(\)" aria-label="Скопировать ноду"/);
-    assert.doesNotMatch(view,/heroicon-o-beaker|heroicon-o-arrows-pointing-out|x-on:click="toggleExpanded\(\)"/);
-    assert.match(view,/x-on:click="closeInspector\(\)"/);
-    assert.doesNotMatch(view,/toggleInspectorNode\(\)|deleteInspectorNode\(\)|heroicon-o-power|heroicon-o-trash/);
+    const tools=readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-node-tools.blade.php',import.meta.url),'utf8');
+    assert.match(view,/workflow-node-tools/);
+    assert.deepEqual(tools.match(/heroicon-[\w-]+/g),['heroicon-o-play','heroicon-o-document-duplicate','heroicon-o-power','heroicon-o-trash']);
+    assert.doesNotMatch(tools,/Применить|closeInspector\(|type="submit"/);
+    for (const name of ['toggleTestMenu','copyInspectorNode','toggleInspectorNode','deleteInspectorNode']) assert.ok(tools.includes(name+'()'));
+    assert.match(view,/runInspectorTest\(false\)/);
+    assert.match(view,/runInspectorTest\(true\)/);
     assert.match(view,/class="workflow-settings-actions" role="toolbar"/);
     assert.doesNotMatch(view,/<header|data-inspector-icon|workflow-inspector__header/);
+});
+
+test('hover test opens choices on the correct node, never runs a test and closes on switching',async()=>{
+    const {panel}=fixture();
+    const focused=[];
+    panel.$refs={simulateButton:{focus:()=>focused.push(panel.currentId)}};
+    panel.$wire.$set=()=>{};
+    panel.$wire.runWorkflowCanvasNode=()=>assert.fail('Select a mode first');
+    panel.local={begin(id){this.id=id;},node(){return {disabled:this.id==='action:off'};},render(){},renderInput(){},flush(){}};
+    await panel.openInspector({nodeId:'action:a',testMenu:true});
+    assert.equal(panel.testMenu,true);
+    assert.deepEqual(focused,['action:a']);
+    await panel.openInspector({nodeId:'action:b'});
+    assert.equal(panel.testMenu,false);
+    panel.toggleTestMenu();
+    assert.deepEqual(focused,['action:a','action:b']);
+    panel.hideInspector();
+    assert.equal(panel.testMenu,false);
+    for (const nodeId of ['trigger','action:off']) {
+        await panel.openInspector({nodeId,testMenu:true});
+        assert.equal(panel.testMenu,false);
+    }
 });
 
 test('the inspector copy control targets its open node and owning canvas', () => {
@@ -568,7 +594,8 @@ test('editing controls stay centered at the hover toolbar height above branch la
     for (const zoom of [0.5,1,2]) {
         const anchor={left:400-48*zoom,right:400+48*zoom,top:500};
         const toolbarTop=anchor.top-36-24*zoom;
-        for (const width of [58,88]) {
+        assert.equal(window.workflowNodeActionsPlacement(anchor,bounds).left,341);
+        for (const width of [118,119]) {
             const actions=window.workflowNodeActionsPlacement(anchor,bounds,width,28,toolbarTop);
             assert.equal(actions.left+width/2,400);
             assert.equal(actions.top,toolbarTop);

@@ -111,6 +111,8 @@ export class WorkflowLocalInspector {
         }
         this.controls.clear();
         this.revision++;
+        this.flushedConfig = clone(this.config);
+        this.flushedRevision = this.revision;
         return this;
     }
     defaults(fields, indexes = []) {
@@ -211,9 +213,8 @@ export class WorkflowLocalInspector {
     }
     flush() {
         if (!this.id) return;
-        // Merely opening a form must not add defaults or alter a secret/config.
-        if (this.flushedRevision === this.revision || equal(this.config, this.openConfig)) return;
-        if (!this.openConfig) { this.openConfig = clone(this.config); this.flushedRevision = this.revision; return; }
+        // A user can edit a field and then restore its opening value before saving the flow.
+        if (this.flushedRevision === this.revision || equal(this.config, this.flushedConfig)) return;
         const config = this.cleanConfig();
         const definition = clone(this.wire.definition);
         if (this.id.startsWith('action:')) {
@@ -232,6 +233,7 @@ export class WorkflowLocalInspector {
             start.config = config;
         }
         this.wire.$set('definition', definition, false);
+        this.flushedConfig = clone(this.config);
         this.flushedRevision = this.revision;
         if (this.draft) this.draft.inspectorChanged(this.id);
         else this.wire.$set('workflowLocalInspectorDirty', {...this.wire.workflowLocalInspectorDirty,[this.id]:true}, false);
@@ -240,8 +242,6 @@ export class WorkflowLocalInspector {
         this.open(id);
         this.sections.delete(id + ':compact-advanced');
         this.sourceCache = null;
-        this.openConfig = clone(this.config);
-        this.flushedRevision = this.revision;
         this.names = this.referenceNames();
     }
     cancel() {
@@ -369,7 +369,7 @@ export class WorkflowLocalInspector {
         if (Object.keys(names).length) {
             this.base=remapReferences(this.base,names);
             this.config=remapReferences(this.config,names);
-            this.openConfig=remapReferences(this.openConfig,names);
+            this.flushedConfig=remapReferences(this.flushedConfig,names);
         }
         this.names=currentNames;
         this.sourceCache=null;
