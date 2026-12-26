@@ -340,6 +340,7 @@ class RecordClientRelationTest extends TestCase
 
     public function test_prune_records_command_deletes_only_records_older_than_retention(): void
     {
+        config(['cache.yclients_lock_store' => 'array', 'queue.default' => 'sync']);
         $oldRecord = Record::query()->create([
             'record_id' => 1001,
             'status' => Record::STATUS_SUCCESS,
@@ -584,7 +585,6 @@ class RecordClientRelationTest extends TestCase
 
         DB::purge('sqlite');
         DB::reconnect('sqlite');
-
         (require database_path('migrations/2026_11_11_210000_create_yclients_record_events_table.php'))->up();
 
         Schema::create('users', function (Blueprint $table) {

@@ -145,6 +145,7 @@ class ListSchedule extends Page
         $strategy = match ((string)($queue['strategy'] ?? '')) {
             DistributionSetting::STRATEGY_ROTATION => 'по очереди',
             DistributionSetting::STRATEGY_RANDOM => 'вразброс',
+            DistributionSetting::STRATEGY_PERCENTAGE => 'по процентам',
             DistributionSetting::STRATEGY_SCHEDULE => 'по графику',
             default => null,
         };

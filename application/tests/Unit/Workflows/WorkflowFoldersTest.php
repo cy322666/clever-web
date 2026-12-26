@@ -95,20 +95,24 @@ class WorkflowFoldersTest extends TestCase
         $this->assertSame([], WorkflowFolders::options());
     }
 
-    public function test_list_creates_empty_folders_filters_and_moves_workflows(): void
+    public function test_list_manages_folders_without_a_move_action_in_the_workflow_menu(): void
     {
         $record = $this->workflow('Входящие заявки');
         $page = Livewire::test(ListWorkflows::class)
             ->assertStatus(200)->assertSee('Входящие заявки')
             ->assertDontSee('workflow-metrics', false)
+            ->assertTableActionDoesNotExist('move_workflow')
+            ->assertTableActionVisible('rename_workflow', $record)
+            ->assertTableActionVisible('workflow_history', $record)
+            ->assertTableActionVisible('duplicate_workflow', $record)
+            ->assertTableActionVisible('delete', $record)
             ->callAction('createFolder', ['name' => 'Новая папка'])
             ->assertHasNoActionErrors()
             ->assertSet('workflowGroupFilter', 'Новая папка')
             ->assertSee('Новая папка')->assertDontSee('Входящие заявки')
-            ->call('selectFolder', null)
-            ->callTableAction('move_workflow', $record, ['group_name' => 'Новая папка'])
-            ->assertHasNoTableActionErrors()
-            ->call('selectFolder', 'Новая папка')
+            ->call('selectFolder', null);
+        WorkflowFolders::move($record, 'Новая папка');
+        $page->call('selectFolder', 'Новая папка')
             ->assertSee('Входящие заявки')
             ->callAction('renameFolder', ['name' => 'Переименованная'])
             ->assertHasNoActionErrors()->assertSet('workflowGroupFilter', 'Переименованная')

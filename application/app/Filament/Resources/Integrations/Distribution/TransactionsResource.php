@@ -50,6 +50,7 @@ class TransactionsResource extends Resource
                             Setting::STRATEGY_SCHEDULE => 'График',
                             Setting::STRATEGY_ROTATION => 'По очереди',
                             Setting::STRATEGY_RANDOM   => 'Вразброс',
+                            Setting::STRATEGY_PERCENTAGE => 'По процентам',
                         };
                     }),
 

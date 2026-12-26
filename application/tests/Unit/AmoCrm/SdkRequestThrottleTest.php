@@ -102,6 +102,20 @@ class SdkRequestThrottleTest extends TestCase
         ], $this->throttle->events);
     }
 
+    public function test_yclients_sdk_releases_on_first_429_instead_of_inline_retries(): void
+    {
+        $query = $this->scriptedQuery($this->client(), [429, 200]);
+        $query->setMethod('POST');
+        try {
+            \App\Services\YClients\RecordSyncContext::run(fn () => $query->execute());
+            $this->fail('Expected queue deferral.');
+        } catch (\App\Services\amoCRM\RequestDeferredException $error) {
+            $this->assertSame(429, $error->getCode());
+        }
+        $this->assertSame(1, $query->sends);
+        $this->assertFalse(\App\Services\YClients\RecordSyncContext::active());
+    }
+
     #[DataProvider('ambiguousOrPermanentResponses')]
     public function test_sdk_does_not_replay_a_write_without_an_explicit_rate_limit(int $status): void
     {

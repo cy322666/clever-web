@@ -350,6 +350,17 @@ function gridGeometry(canvas) {
     return {pitch:canvas.gridSpacing*scale, x:x+(dx+canvas.gridSpacing/2)*scale, y:y+(dy+canvas.gridSpacing/2)*scale};
 }
 
+test('node hover toolbar keeps the inspector button, icon and spacing sizes at every zoom', () => {
+    const {canvas} = fixture();
+    const css = readFileSync(new URL('../../resources/css/filament-workflows.css', import.meta.url), 'utf8');
+    assert.match(css, /#workflow-canvas \.workflow-node-card__tools\s*\{[^}]*transform: translateX\(-50%\) scale\(var\(--workflow-canvas-inverse-scale, 1\)\);[^}]*transform-origin: center bottom;/);
+    for (const zoom of [0.35, 0.75, 1, 1.25, 1.7, 2]) {
+        canvas.scale = zoom;
+        const inverse = Number(canvas.stageStyle().match(/--workflow-canvas-inverse-scale: ([^;]+);/)[1]);
+        for (const size of [28, 16, 6]) assert.ok(Math.abs(size * zoom * inverse - size) < 0.00001);
+    }
+});
+
 test('grid marks stay on the same world coordinates through fractional zoom, pan and native scroll', () => {
     const {canvas} = fixture();
     const view = readFileSync(new URL('../../resources/views/vendor/filament-workflows/components/workflow-builder.blade.php', import.meta.url), 'utf8');

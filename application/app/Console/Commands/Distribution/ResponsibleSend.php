@@ -81,6 +81,6 @@ class ResponsibleSend extends Command
         $transaction->staff_id = $staff->id ?? null;
         $transaction->staff_name = $staff->name ?? null;
         $transaction->staff_amocrm_id = $staffId;
-        $transaction->save();
+        $strategy->saveAssignment();
     }
 }

@@ -7,11 +7,18 @@ use App\Models\Core\Account;
 use App\Models\Integrations\YClients\Record;
 use App\Models\Integrations\YClients\Setting;
 use App\Services\YClients\RecordSyncLock;
+use App\Services\YClients\RequestDeferredException;
 use App\Services\YClients\UnconfirmedCreateException;
+use App\Services\YClients\YClientsRequestThrottle;
 use Exception;
+use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Contracts\Queue\Job as QueueJob;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -81,6 +88,121 @@ class RecordSendTransportRetryTest extends TestCase
         $record->refresh();
         $this->assertSame(Record::STATUS_PENDING, $record->status);
         $this->assertNull($record->error_message);
+    }
+
+    public function test_sixty_rate_limits_remain_pending_without_consuming_transport_attempts(): void
+    {
+        $record = $this->record(42);
+        $error = new RequestException(new Response(new PsrResponse(429, ['Retry-After' => '600'])));
+        Artisan::shouldReceive('call')->times(60)->andThrow($error);
+        $minimums = [];
+        $this->mock(YClientsRequestThrottle::class)->shouldReceive('retryDelay')->times(60)
+            ->andReturnUsing(function ($exception, $minimum) use ($error, &$minimums) {
+                $this->assertSame($error, $exception);
+                $minimums[] = $minimum;
+                return 600;
+            });
+        $queue = $this->createMock(QueueJob::class);
+        $queue->expects($this->exactly(60))->method('release')->with(600);
+        $queue->expects($this->never())->method('fail');
+        $job = $this->job($record);
+        $this->assertSame(0, $job->tries);
+        $payload = serialize($job);
+        for ($i = 0; $i < 60; $i++) {
+            $job = unserialize($payload);
+            $job->setJob($queue);
+            $job->handle();
+            $this->assertSame(Record::STATUS_PENDING, $record->fresh()->status);
+            $this->assertNull($record->fresh()->error_message);
+        }
+        $this->assertSame([30, 60, 120, 240, 300, 300], array_slice($minimums, 0, 6));
+        $this->assertSame(42, (int) $record->fresh()->lead_id);
+        $this->assertNull(Cache::store('database')->get('yclients:record-transport:'.$job->attemptKey));
+    }
+
+    public function test_admission_deferred_before_http_is_not_an_export_error(): void
+    {
+        $record = $this->record(null);
+        $error = new RequestDeferredException('Request not sent.', 120);
+        Artisan::shouldReceive('call')->once()->andThrow($error);
+        $this->mock(YClientsRequestThrottle::class)->shouldReceive('retryDelay')->once()->with($error, 30)->andReturn(120);
+        $queue = $this->createMock(QueueJob::class);
+        $queue->expects($this->once())->method('release')->with(120);
+        $queue->expects($this->never())->method('fail');
+        $job = $this->job($record);
+        $job->setJob($queue);
+        $job->handle();
+        $this->assertSame(Record::STATUS_PENDING, $record->fresh()->status);
+        $this->assertNull($record->fresh()->error_message);
+    }
+
+    public function test_sync_rate_limit_is_rethrown_without_marking_failed(): void
+    {
+        $record = $this->record(42);
+        $error = new RequestException(new Response(new PsrResponse(429)));
+        Artisan::shouldReceive('call')->once()->andThrow($error);
+        try {
+            $this->job($record)->handle();
+            $this->fail('Synchronous caller must handle the deferred request.');
+        } catch (RequestException $exception) {
+            $this->assertSame($error, $exception);
+            $this->assertSame(Record::STATUS_PENDING, $record->fresh()->status);
+            $this->assertNull($record->fresh()->error_message);
+        }
+    }
+
+    public function test_post_sync_rate_limit_retains_lead_and_success_clears_retry_counter(): void
+    {
+        $record = $this->record(42);
+        $error = new RequestException(new Response(new PsrResponse(429)));
+        Artisan::shouldReceive('call')->withArgs(fn ($command) => $command === 'yc:send-record')->twice()->andReturn(0);
+        Artisan::shouldReceive('call')->withArgs(fn ($command) => $command === 'yc:update-entities')->once()->andThrow($error)->ordered();
+        Artisan::shouldReceive('call')->withArgs(fn ($command) => $command === 'yc:update-entities')->once()->andReturn(0)->ordered();
+        $this->mock(YClientsRequestThrottle::class)->shouldReceive('retryDelay')->once()->andReturn(45);
+        $queue = $this->createMock(QueueJob::class);
+        $queue->expects($this->once())->method('release')->with(45);
+        $queue->expects($this->never())->method('fail');
+        $job = $this->job($record);
+        $payload = serialize($job);
+        $job->setJob($queue);
+        $job->handle();
+        $this->assertSame(Record::STATUS_PENDING, $record->fresh()->status);
+        $job = unserialize($payload);
+        $job->setJob($queue);
+        $job->handle();
+        $this->assertSame(Record::STATUS_SUCCESS, $record->fresh()->status);
+        $this->assertSame(42, (int) $record->fresh()->lead_id);
+        $this->assertNull(Cache::store('database')->get('yclients:record-rate-limit:'.$job->attemptKey));
+    }
+
+    public function test_legacy_max_attempts_payload_is_replaced_by_a_delayed_unlimited_job(): void
+    {
+        Bus::fake();
+        $record = $this->record(42);
+        $this->mock(YClientsRequestThrottle::class)->shouldReceive('retryDelay')->once()->with(null, 60)->andReturn(90);
+        $job = $this->job($record);
+        $job->tries = 50;
+        $job->createNote = false;
+        $job->failed(new MaxAttemptsExceededException('Legacy payload attempts exhausted.'));
+        Bus::assertDispatched(RecordSend::class, fn ($retry) => $retry->tries === 0
+            && $retry->record->id === $record->id && !$retry->createNote
+            && $retry->delay->greaterThan(now()->addSeconds(85)));
+        $this->assertSame(Record::STATUS_PENDING, $record->fresh()->status);
+        $this->assertNull($record->fresh()->error_message);
+    }
+
+    public function test_non_rate_limit_http_error_still_fails(): void
+    {
+        $record = $this->record(null);
+        $error = new RequestException(new Response(new PsrResponse(403)));
+        Artisan::shouldReceive('call')->once()->andThrow($error);
+        $queue = $this->createMock(QueueJob::class);
+        $queue->expects($this->never())->method('release');
+        $queue->expects($this->once())->method('fail')->with($error);
+        $job = $this->job($record);
+        $job->setJob($queue);
+        $job->handle();
+        $this->assertSame(Record::STATUS_FAILED, $record->fresh()->status);
     }
 
     public function test_final_transport_attempt_remains_failed(): void

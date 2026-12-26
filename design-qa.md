@@ -69,3 +69,15 @@ Removed the remaining top debug toolbar and its styles. The node selector, separ
 Verified the real page on an isolated local fixture at 1280 x 720: settings still open through their tab, the bottom launch button executes the fixture, and history can be selected again. No browser warnings or errors were recorded. All 299 JavaScript tests, 22 focused PHP tests (217 assertions), the asset build and diff whitespace checks passed. No production deployment was performed.
 
 Screenshot: `/Users/integrator/.codex/visualizations/2026/10/12/01a13132-ac49-7fe1-a440-d1d4a8136e38/workflow-debugger-implementation/cleanup-2026-10-30.jpg`.
+
+## Reference dock, option 2
+
+final result: passed
+
+Compared the selected design (`exec-3fb8e480-8060-44dc-919c-fc0d3557d6bb.png`) and the rendered dock together: desktop at 1536 x 1024, dark theme, pipeline stages open. The right half docks under the editor toolbar, categories remain visible beside the results, and all four stage names and IDs are readable without opening detail cards. The existing editor toolbar, typeface, canvas, icons and help link are preserved. No new raster assets were needed.
+
+At 390 x 844, one category was initially partly hidden. After enabling wrapping, all categories and four stage rows fit with no horizontal overflow. Also verified the light layout on desktop.
+
+Browser checks covered filtering to a single stage ID, reading the copied ID, copying a field expression separately from its ID, drilling into field options, and keeping an unsaved node value intact across dock interactions. The editor console showed no warnings or errors during those checks. The preview uses fixture SQLite data; live amoCRM refresh was not exercised.
+
+All 387 JavaScript tests, 12 focused PHP tests and the asset build passed. Production was not changed.

@@ -7,16 +7,20 @@ use App\Helpers\Traits\SettingResource;
 use App\Helpers\Traits\TenantResource;
 use App\Models\amoCRM\Staff;
 use App\Models\Integrations\Distribution;
+use App\Services\Distribution\PercentageShares;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ViewField;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Table;
@@ -40,6 +44,9 @@ class DistributionResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
+        $staffNames = Staff::query()->where('user_id', Auth::id())->pluck('name', 'staff_id')->all();
+        $byPercentage = fn (Get $get): bool => $get('strategy') === Distribution\Setting::STRATEGY_PERCENTAGE;
+
         $queues = Repeater::make('settings');
 
         return $schema
@@ -83,7 +90,9 @@ class DistributionResource extends Resource
                                     ->options([
                                         Distribution\Setting::STRATEGY_ROTATION => 'По очереди',
                                         Distribution\Setting::STRATEGY_RANDOM   => 'Вразброс',
+                                        Distribution\Setting::STRATEGY_PERCENTAGE => 'По процентам',
                                     ])
+                                    ->live()
                                     ->required(),
 
                                 Radio::make('schedule')
@@ -121,12 +130,31 @@ class DistributionResource extends Resource
                                 Select::make('staffs')
                                     ->label('Сотрудники')
                                     ->multiple()
-                                    ->options(
-                                        Staff::query()
-                                            ->where('user_id', Auth::id())
-                                            ->get()
-                                            ->pluck('name', 'staff_id')
-                                    )->searchable()
+                                    ->options($staffNames)
+                                    ->searchable()
+                                    ->live()
+                                    ->required($byPercentage),
+
+                                ViewField::make('percentages')
+                                    ->label('Доли сотрудников')
+                                    ->visible(fn (Get $get): bool => $byPercentage($get) && filled($get('staffs')))
+                                    ->view('filament.integrations.distribution.percentages', fn (Get $get) => [
+                                        'names' => $staffNames,
+                                        'ids' => $get->array('staffs'),
+                                    ])
+                                    ->default([])
+                                    ->formatStateUsing(fn ($state): array => is_array($state) ? $state : [])
+                                    ->required()
+                                    ->validationMessages(['required' => 'Укажите долю каждого сотрудника.'])
+                                    ->rule(fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                        if (PercentageShares::weights($get->array('staffs'), $value) === null) {
+                                            $fail('Укажите долю каждого сотрудника от 0 до 100%. Сумма должна быть 100%.');
+                                        }
+                                    })
+                                    ->dehydrateStateUsing(fn (Get $get, mixed $state): array => array_map(
+                                        fn (int $weight) => $weight / 100,
+                                        PercentageShares::weights($get->array('staffs'), $state) ?? [],
+                                    )),
                             ])
                             ->columns()
                             ->itemLabel(function (array $state, int $index): string {

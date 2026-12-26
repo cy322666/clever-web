@@ -63,6 +63,11 @@ class BaseStrategy
         $this->exclusions[$reason->value] = $reason;
     }
 
+    public function saveAssignment(): void
+    {
+        $this->transaction->save();
+    }
+
     protected function onShift(Staff $staff, Carbon $now, string $timezone): bool
     {
         $settings = $this->scheduleSettingsForStaff($staff);
@@ -136,7 +141,8 @@ class BaseStrategy
         $this->exclusions = [];
         foreach ($ids as $id) {
             $staff = $staffs->get($id);
-            if ($id <= 0 || ($staff && !$staff->active) || ($useSchedule && !$staff)) {
+            if ($id <= 0 || ($staff && !$staff->active)
+                || (($useSchedule || $this->type === Setting::STRATEGY_PERCENTAGE) && !$staff)) {
                 $this->exclude(DistributionOutcome::Inactive);
                 continue;
             }

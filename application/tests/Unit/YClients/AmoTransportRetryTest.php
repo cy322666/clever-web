@@ -69,6 +69,19 @@ class AmoTransportRetryTest extends TestCase
         Sleep::assertNeverSlept();
     }
 
+    public function test_native_http_errors_are_classified_without_retrying_permanent_or_unknown_errors(): void
+    {
+        foreach ([408, 500, 502, 503, 504] as $code) {
+            $error = new \Illuminate\Http\Client\RequestException(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response($code)));
+            $this->assertTrue(AmoTransportRetry::isTransportError($error), (string) $code);
+        }
+        foreach ([400, 401, 403, 404, 422, 429, 501] as $code) {
+            $error = new \Illuminate\Http\Client\RequestException(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response($code)));
+            $this->assertFalse(AmoTransportRetry::isTransportError($error), (string) $code);
+        }
+        $this->assertFalse(AmoTransportRetry::isTransportError(new \RuntimeException('Unknown programming error')));
+    }
+
     public function test_code_zero_retries_twice_with_delays_without_error_logging(): void
     {
         $attempts = [];

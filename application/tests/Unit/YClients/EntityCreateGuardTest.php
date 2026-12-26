@@ -135,4 +135,22 @@ class EntityCreateGuardTest extends TestCase
     {
         return new Record($extra + ['account_id' => 1, 'company_id' => 10, 'record_id' => 1000]);
     }
+
+    public function test_deferred_before_send_and_confirmed_http_429_allow_retry_but_503_does_not(): void
+    {
+        $errors = [new \App\Services\amoCRM\RequestDeferredException('Not sent', 90),
+            new \Illuminate\Http\Client\RequestException(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(429)))];
+        foreach ($errors as $index => $error) {
+            $guard = EntityCreateGuard::forLead($this->record(['record_id' => 100 + $index]));
+            try { $guard->create(fn () => throw $error); } catch (\Throwable) {}
+            $this->assertFalse($guard->exists());
+            $this->assertSame(42, $guard->create(fn () => (object) ['id' => 42])->id);
+        }
+        $guard = EntityCreateGuard::forLead($this->record(['record_id' => 999]));
+        $error = new \Illuminate\Http\Client\RequestException(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(503)));
+        try { $guard->create(fn () => throw $error); } catch (UnconfirmedCreateException) {}
+        $this->assertTrue($guard->exists());
+        $this->expectException(UnconfirmedCreateException::class);
+        $guard->create(fn () => $this->fail('A lost write must not be posted again.'));
+    }
 }

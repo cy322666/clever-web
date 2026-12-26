@@ -183,6 +183,20 @@ export function compactPickerPosition(anchor, viewport) {
         : {left, width, bottom: above, maxHeight: Math.min(360, aboveRoom)};
 }
 
+export function copyCompactPickerIcons(picker, canvas, colorFor = icon => getComputedStyle(icon).color) {
+    if (!picker || !canvas) return;
+    const nodes = new Map([...canvas.querySelectorAll('[data-workflow-node-id]')].map(node => [node.dataset.workflowNodeId, node]));
+    for (const slot of picker.querySelectorAll('[data-workflow-picker-node-icon]')) {
+        const id = slot.dataset.workflowPickerNodeIcon;
+        const canvasId = id === 'trigger' || id.startsWith('trigger:') ? id : 'action:' + id;
+        const icon = nodes.get(canvasId)?.querySelector(':scope > [data-workflow-node-card] > .workflow-node-card__icon');
+        const glyph = icon?.firstElementChild;
+        if (!glyph) continue;
+        slot.replaceChildren(glyph.cloneNode(true));
+        slot.style.color = colorFor(icon);
+    }
+}
+
 export const workflowCompactFieldPicker = () => ({
     pickerOpen: false, pickerEditExpression: null, pickerGroups: [], pickerSourceId: null,
     pickerSelectedId: null, pickerTarget: {}, pickerBranchState: {},
@@ -212,7 +226,7 @@ export const workflowCompactFieldPicker = () => ({
             if (!this.pickerSelectedField) this.pickerSelectedId = null;
         } else this.pickerSelectedId = row.id;
     },
-    openCompactPicker({anchor, sources, onSelect, onEditExpression, collectionOnly, allowStructured = false, target = {}}) {
+    openCompactPicker({anchor, canvas, sources, onSelect, onEditExpression, collectionOnly, allowStructured = false, target = {}}) {
         if (!anchor?.isConnected || !anchor.getClientRects().length || typeof onSelect !== 'function') return;
         if (this.pickerOpen && this.pickerAnchor === anchor) {
             this.closeCompactPicker(true);
@@ -229,6 +243,7 @@ export const workflowCompactFieldPicker = () => ({
         anchor.setAttribute('aria-expanded', 'true');
         this.$nextTick(() => {
             if (!this.pickerOpen || this.pickerAnchor !== anchor) return;
+            copyCompactPickerIcons(this.$refs.compactPicker, canvas);
             const first = this.$refs.compactPicker?.querySelector('[data-workflow-picker-source]') ?? this.$refs.compactPicker;
             first?.focus({preventScroll: true});
         });

@@ -185,7 +185,7 @@
 <aside
     x-data="workflowNodeLibrary()"
     x-on:workflow-node-library-open.window="openFor($event.detail)"
-    x-on:workflow-masks-open.window="openFor({ mode: 'variables', anchor: $event.detail?.anchor })"
+    x-on:workflow-masks-open.window="open && mode === 'variables' ? closeLibrary() : openFor({ mode: 'variables' })"
     x-on:workflow-node-created.window="open = false; anchor = null"
     x-on:workflow-node-inserted.window="open = false; anchor = null"
     x-on:workflow-node-replaced.window="open = false; anchor = null"
@@ -203,8 +203,8 @@
             <div class="workflow-node-library__heading">
                 <h2 x-show="!workflowNodeIsAdding($wire) && mode !== 'action'" x-text="mode === 'variables' ? 'Справочники' : mode === 'trigger' ? 'Выбрать событие' : 'Добавить ноду'"></h2>
             </div>
-            <button x-cloak x-show="mode === 'variables'" type="button" wire:click="refreshWorkflowReference" wire:loading.attr="disabled"
-                    class="workflow-node-library__close workflow-node-library__refresh" aria-label="Обновить переменные" title="Обновить переменные">
+            <button x-cloak x-show="mode === 'variables'" type="button" wire:click="refreshWorkflowReference" wire:loading.attr="disabled" wire:target="refreshWorkflowReference"
+                    class="workflow-node-library__close workflow-node-library__refresh" aria-label="Обновить справочники" title="Обновить справочники">
                 <x-filament::icon icon="heroicon-o-arrow-path" class="h-4 w-4"/>
             </button>
             <button type="button" x-on:click="closeLibrary()" class="workflow-node-library__close" aria-label="Закрыть каталог" title="Закрыть">

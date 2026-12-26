@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compactPickerFields, compactPickerGroups, compactPickerPosition, compactPickerTree, workflowCompactFieldPicker} from '../../resources/js/workflow-compact-field-picker.mjs';
+import {compactPickerFields, compactPickerGroups, compactPickerPosition, compactPickerTree, copyCompactPickerIcons, workflowCompactFieldPicker} from '../../resources/js/workflow-compact-field-picker.mjs';
 import {WorkflowLocalInspector, inspectorSource} from '../../resources/js/workflow-local-inspector.mjs';
 
 const source = {
@@ -35,6 +35,35 @@ test('popup stays aligned to the field and uses available height, not the popup 
     // The old layout jumped to the left when "All fields" enlarged the menu here.
     assert.deepEqual(compactPickerPosition({top:313,bottom:347,right:1112},screen), {left:732,width:380,top:355,maxHeight:357});
     assert.deepEqual(compactPickerPosition({top:520,bottom:554,right:336},{width:360,height:640}), {left:8,width:344,bottom:128,maxHeight:360});
+});
+
+test('picker clones the actual canvas glyph and color for each source id', () => {
+    const node = (id, name, color) => {
+        const icon = {firstElementChild: {cloneNode: deep => ({name, deep})}, color};
+        return {
+            dataset: {workflowNodeId: id},
+            querySelector(selector) {
+                assert.equal(selector, ':scope > [data-workflow-node-card] > .workflow-node-card__icon');
+                return icon;
+            },
+        };
+    };
+    const slot = id => ({
+        dataset: {workflowPickerNodeIcon: id},
+        style: {},
+        replaceChildren(glyph) { this.glyph = glyph; },
+    });
+    const slots = ['action-id', 'trigger:amo', 'missing'].map(slot);
+    const canvas = {querySelectorAll: () => [
+        node('trigger:amo', 'briefcase', 'salmon'),
+        node('action:action-id', 'JS', 'gold'),
+    ]};
+    copyCompactPickerIcons({querySelectorAll: () => slots}, canvas, icon => icon.color);
+    assert.deepEqual(slots.map(({glyph, style}) => [glyph, style.color]), [
+        [{name: 'JS', deep: true}, 'gold'],
+        [{name: 'briefcase', deep: true}, 'salmon'],
+        [undefined, undefined],
+    ]);
 });
 
 test('business entity hints give IDs and names meaningful labels without guessing unrelated operations', async () => {

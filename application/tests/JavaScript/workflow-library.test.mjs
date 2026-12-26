@@ -32,14 +32,17 @@ test('catalog browsing is entirely client side and insertion state is reset only
     assert.match(catalog, /workflowEditorCall\(\$wire, 'selectTriggerType', @js\(\$trigger\['type'\]\), !replaceTrigger\)/);
 });
 
-test('references open beside the visible inspector and stay on screen on narrow viewports', () => {
-    const {state}=fixture({left:1000,top:100});
+test('references use the CSS dock rather than the floating node catalog position', () => {
+    const {state,changes}=fixture({left:1000,top:100});
+    let focused = false;
+    state.$refs.panel.querySelector = () => ({focus: () => { focused = true; }});
     state.openFor({mode:'variables',anchor:{x:1400,y:880}});
-    assert.equal(state.floatingStyle().left,'668px');
-    assert.equal(state.floatingStyle().top,'112px');
+    assert.deepEqual(Object.keys(state.floatingStyle()), []);
+    assert.equal(focused, true);
     state.viewport={width:375,height:400};
-    assert.equal(state.floatingStyle().left,'43px');
-    assert.equal(state.floatingStyle().top,'12px');
+    assert.deepEqual(Object.keys(state.floatingStyle()), []);
+    state.closeLibrary();
+    assert.deepEqual(changes, []);
     assert.match(source,/x-bind:data-workflow-reference-panel/);
     assert.match(source,/dismissLibrary\(\$event\)/);
 });

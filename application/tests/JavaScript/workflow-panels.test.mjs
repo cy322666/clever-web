@@ -218,15 +218,14 @@ test('reference browser keeps one scrollable list, filters, and drills into fiel
     const browser = components().workflowVariableBrowser({Fields: Array.from({length: 45}, (_, i) => ({
         label: 'Поле ' + i, value: String(i), options: [{id: 100 + i, name: 'Вариант ' + i}],
     }))});
-    assert.equal(browser.items.length, 0);
-    browser.type = 'Fields';
-    assert.equal(browser.visibleItems.length, 45);
+    assert.equal(browser.type, 'Fields');
+    assert.equal(browser.items.length, 45);
     assert.equal('pageCount' in browser, false);
     browser.showOptions(browser.items[0]);
-    assert.equal(browser.visibleItems[0].id, '100');
-    browser.reset();
+    assert.equal(browser.items[0].id, '100');
+    browser.showOptions(null);
     assert.equal(browser.items.length, 45);
     browser.query = 'поле 44';
-    assert.equal(browser.visibleItems.length, 1);
-    assert.equal(browser.visibleItems[0].value, '44');
+    assert.equal(browser.items.length, 1);
+    assert.equal(browser.items[0].value, '44');
 });

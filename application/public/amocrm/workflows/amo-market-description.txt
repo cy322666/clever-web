@@ -27,5 +27,5 @@ tech@blackclever.ru
 
 Файлы для формы amoCRM
 Иконка интеграции 400x272: manual-buttons/images/logo_main.png
-Галерея 1188x616: manual-buttons/images/tour_1_ru.png
+Галерея 1188x616: manual-buttons/images/tour_1_ru.png, manual-buttons/images/tour_2_ru.png, manual-buttons/images/tour_3_ru.png
 Логотип после установки 108x108: manual-buttons/images/clever_mini_logo.png

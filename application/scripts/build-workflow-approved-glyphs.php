@@ -62,7 +62,7 @@ foreach ($windows as $name => [$left, $top]) {
 unset($image);
 $svg .= '</svg>';
 $filename = 'approved-glyphs-'.substr(hash('sha256', $svg), 0, 12).'.svg';
-$destination = $argv[2] ?? $root.'/public/images/workflows';
+$destination = $argv[2] ?? $root.'/storage/app/workflow-artwork';
 if (! is_dir($destination)) mkdir($destination, 0775, true);
 file_put_contents($destination.'/'.$filename, $svg);
 echo json_encode(['asset' => $filename, 'bytes' => strlen($svg), 'source_sha256' => $sourceHash, 'glyphs' => $statistics], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES).PHP_EOL;

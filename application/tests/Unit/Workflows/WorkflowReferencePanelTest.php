@@ -106,33 +106,29 @@ class WorkflowReferencePanelTest extends TestCase
             'value' => '',
             'id' => '77',
             'label' => 'Продажи',
+            'group' => '',
             'options' => [
                 ['id' => '103', 'name' => 'Новая заявка'],
                 ['id' => '104', 'name' => 'Переговоры'],
             ],
         ]], $reference['Воронки']);
-        $dealEntries = array_column($reference['Сделка'], null, 'value');
+        $dealEntries = array_column($reference['Поля'], null, 'value');
         $this->assertSame('1781099', $dealEntries['{{lead.cf(1781099)}}']['id']);
         $this->assertSame([['id' => '11', 'name' => 'Сайт']], $dealEntries['{{lead.cf(1781099)}}']['options']);
-        $this->assertArrayNotHasKey('Поля', $reference);
+        $this->assertSame('Сделка', $dealEntries['{{lead.cf(1781099)}}']['group']);
         $this->assertSame(1, substr_count($html, '{{lead.id}}'));
-        $this->assertStringContainsString('<option value="Воронки">Воронки</option>', $html);
 
         $this->assertStringContainsString('Модификаторы', $html);
         $this->assertStringContainsString('lead.tasks_count', $html);
-        $this->assertStringContainsString('Тип переменной', $html);
-        $this->assertStringContainsString('x-model="type"', $html);
-        $this->assertStringNotContainsString('x-text="item.value"', $html);
+        $this->assertStringContainsString('Категории справочника', $html);
+        $this->assertStringContainsString('Поиск по названию или ID', $html);
         $this->assertStringContainsString('x-text="item.label"', $html);
-        $this->assertStringContainsString('x-text="item.id ? \'ID \' + item.id : \'\'"', $html);
-        $this->assertStringContainsString('x-text="active?.id"', $html);
-        $this->assertStringContainsString('x-on:click="showOptions(active)"', $html);
-        $this->assertStringContainsString('Показать этапы', $html);
-        $this->assertStringContainsString('Показать значения поля', $html);
-        $this->assertStringContainsString('x-on:click="showDetails(item)"', $html);
-        $this->assertStringContainsString('x-on:click="copy(active.id)"', $html);
-        $this->assertStringContainsString('x-on:click="copy(active.value)"', $html);
-        $this->assertStringContainsString('<span>Переменная</span>', $html);
+        $this->assertStringContainsString('x-on:click="showOptions(item)"', $html);
+        $this->assertStringContainsString('x-on:click="copy(item.id,', $html);
+        $this->assertStringContainsString('x-on:click="copy(item.value)"', $html);
+        $this->assertStringContainsString('>Воронки</span>', $html);
+        $this->assertStringContainsString('>Переменные</span>', $html);
+        $this->assertStringNotContainsString('workflow-variable-browser__details', $html);
     }
 
     public function test_custom_fields_show_ids_and_keep_distinct_copy_expressions(): void
@@ -152,8 +148,8 @@ class WorkflowReferencePanelTest extends TestCase
         }
         $this->assertStringContainsString('ID 42', $html); // Part of the actual name is not removed.
         $this->assertStringContainsString('Email', $html);
-        $this->assertStringContainsString('aria-label="Копировать ID" x-on:click="copy(active.id)"', $html);
-        $this->assertStringContainsString('aria-label="Копировать переменную" x-on:click="copy(active.value)"', $html);
+        $this->assertStringContainsString('title="Копировать ID"', $html);
+        $this->assertStringContainsString('title="Копировать переменную"', $html);
         $this->assertStringNotContainsString('workflow-variable-browser__pages', $html);
     }
 }

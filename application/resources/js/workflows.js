@@ -223,6 +223,8 @@ window.workflowInspector = () => ({
         if (typeof ResizeObserver !== 'undefined') {
             this.inspectorResize = new ResizeObserver(this.positionFrame);
             this.inspectorResize.observe(this.inspectorElement());
+            const viewport = this.editorPage()?.querySelector('.workflow-node-editor');
+            if (viewport) this.inspectorResize.observe(viewport);
             const actions = this.inspectorElement().querySelector('.workflow-settings-actions');
             if (actions) this.inspectorResize.observe(actions);
             for (const pane of this.inspectorElement().querySelectorAll?.('.workflow-inspector__pane') || []) this.inspectorResize.observe(pane);
@@ -285,7 +287,7 @@ window.workflowInspector = () => ({
         if (!this.opened) return;
         const panel = this.inspectorElement();
         const canvas = this.editorPage()?.querySelector?.('.workflow-workbench__main') || document.querySelector('.workflow-node-editor');
-        const area = canvas?.getBoundingClientRect();
+        const area = (canvas?.querySelector?.('.workflow-node-editor') || canvas)?.getBoundingClientRect();
         const viewportWidth = window.innerWidth || 1280;
         const bounds = {left:Math.max(0, area?.left ?? 0), right:Math.min(viewportWidth, area?.right ?? viewportWidth),
             top:Math.max(0, area?.top ?? 0), bottom:Math.min(window.innerHeight, area?.bottom ?? window.innerHeight)};
@@ -584,21 +586,10 @@ window.workflowNodeLibrary = () => ({
     open: false, mode: 'all', view: 'logic', query: '', replaceTrigger: false, anchor: null,
     viewport: {width: window.innerWidth, height: window.innerHeight},
     floatingStyle() {
-        const width = Math.min(this.mode === 'variables' ? 320 : 530, this.viewport.width - 24);
-        const height = Math.min(this.mode === 'variables' ? 470 : 360, this.viewport.height - 24);
-        let anchor = this.anchor || {x: (this.viewport.width - width) / 2, y: Math.max(100, (this.viewport.height - height) / 2)};
-        if (this.mode === 'variables' && this.anchor?.placement === 'above') {
-            const button = document.querySelector('[data-workflow-reference-toggle]')?.getBoundingClientRect();
-            const top = button?.top ?? this.anchor.y;
-            const left = button?.left ?? this.anchor.x;
-            const bottom = Math.max(12, Math.min(this.viewport.height - 12, this.viewport.height - top + 8));
-            return {position: 'fixed', left: Math.max(12, Math.min(left, this.viewport.width - width - 12)) + 'px',
-                top: 'auto', bottom: bottom + 'px', width: width + 'px',
-                maxHeight: Math.max(1, Math.min(470, this.viewport.height - bottom - 12)) + 'px'};
-        }
-        // Other reference entry points can still open beside the draft.
-        const inspector = this.mode === 'variables' ? document.querySelector('.workflow-inspector:not([hidden])')?.getBoundingClientRect() : null;
-        if (inspector && inspector.left >= width + 24) anchor = {x: inspector.left - width - 12, y: inspector.top + 12};
+        if (this.mode === 'variables') return {};
+        const width = Math.min(530, this.viewport.width - 24);
+        const height = Math.min(360, this.viewport.height - 24);
+        const anchor = this.anchor || {x: (this.viewport.width - width) / 2, y: Math.max(100, (this.viewport.height - height) / 2)};
         return {position: 'fixed', left: `${Math.max(12, Math.min(anchor.x, this.viewport.width-width-12))}px`, top: `${Math.max(12, Math.min(anchor.y, this.viewport.height-height-12))}px`, width: `${width}px`, maxHeight: `${height}px`};
     },
     normalize(value) { return String(value ?? '').toLocaleLowerCase('ru-RU').trim(); },
@@ -627,12 +618,16 @@ window.workflowNodeLibrary = () => ({
         this.anchor = detail.anchor || null;
         this.replaceTrigger = Boolean(detail.replace);
         this.resetView(detail.mode || 'all');
-        this.$nextTick(() => { if (this.mode !== 'variables') this.$refs.search?.focus(); });
+        this.$nextTick(() => {
+            if (this.mode === 'variables') this.$refs.panel.querySelector?.('[data-workflow-reference-search]')?.focus();
+            else this.$refs.search?.focus();
+        });
     },
     closeLibrary() {
         this.open = false;
         this.anchor = null;
         window.dispatchEvent(new CustomEvent('workflow-node-library-closed'));
+        if (this.mode === 'variables') return;
         // Keep the insertion context while browsing categories and searching.
         ['insertConnection', 'insertActionPath', 'insertActionIndex', 'targetPath'].forEach(key => window.workflowEditorWire(this.$wire).$set(key, null, false));
     },
@@ -1976,7 +1971,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
 
     stageStyle() {
         // Keep the SVG in the vector paint path instead of caching a 3D bitmap.
-        return `transform: translate(${this.translateX}px, ${this.translateY}px) scale(${this.scale});`;
+        return `transform: translate(${this.translateX}px, ${this.translateY}px) scale(${this.scale}); --workflow-canvas-inverse-scale: ${1 / this.scale};`;
     },
 
     saveViewport() {
@@ -3760,22 +3755,38 @@ window.workflowValueField = (state, filterItemsPath = null, collectionRulesPath 
 });
 
 window.workflowVariableBrowser = (types) => ({
-    types, type: '', query: '', copied: '', selected: null, active: null,
+    type: Object.keys(types)[0] || '', query: '', copied: '', copyError: false, copySequence: 0, selected: null,
     get items() {
         const rows = this.selected
             ? this.selected.options.map(option => ({id: String(option.id), value: '', label: option.name, options: []}))
-            : (this.types[this.type] || []);
-        return rows.filter(item => (item.label + ' ' + (item.id || '') + ' ' + (item.value || '')).toLocaleLowerCase('ru').includes(this.query.toLocaleLowerCase('ru')));
+            : (types[this.type] || []);
+        const query = this.query.trim().toLocaleLowerCase('ru');
+        return rows.filter(item => {
+            const text = [item.label, item.id, item.value, item.group].join(' ').toLocaleLowerCase('ru');
+            return query.split(/\s+/).every(token => text.includes(token));
+        });
     },
-    get visibleItems() { return this.items; },
-    reset() { this.selected = null; this.active = null; this.query = ''; this.copied = ''; },
-    showDetails(item) { this.active = item; },
-    showOptions(item) { this.selected = item; this.active = null; this.query = ''; },
-    async copy(value) {
+    selectType(type) { this.type = type; this.showOptions(null); },
+    showOptions(item) {
+        this.selected = item;
+        this.query = '';
+        this.copied = '';
+        this.copyError = false;
+        this.copySequence++;
+        if (this.$refs?.items) this.$refs.items.scrollTop = 0;
+    },
+    async copy(value, key = value) {
+        if (!value) return;
+        const sequence = ++this.copySequence;
+        this.copied = '';
+        this.copyError = false;
         try {
             await navigator.clipboard.writeText(value);
-            this.copied = value;
-            window.setTimeout(() => { if (this.copied === value) this.copied = ''; }, 1400);
-        } catch { this.copied = ''; }
+            if (sequence !== this.copySequence) return;
+            this.copied = key;
+            window.setTimeout(() => { if (sequence === this.copySequence) this.copied = ''; }, 1400);
+        } catch {
+            if (sequence === this.copySequence) this.copyError = true;
+        }
     },
 });

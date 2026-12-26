@@ -211,6 +211,36 @@ class YClientsMarketplaceTest extends TestCase
         $this->assertDatabaseHas('yclients_marketplace_installations', ['salon_id' => 775848, 'user_id' => 7]);
     }
 
+    public function test_active_transfer_keeps_its_registered_webhook_owner(): void
+    {
+        $user = $this->prepareUserForActivation();
+        DB::table('yclients_marketplace_installations')->insert([
+            'user_id' => 7, 'setting_id' => 30, 'webhook_user_id' => 8,
+            'salon_id' => 775848, 'application_id' => 123, 'status' => MarketplaceInstallation::STATUS_ACTIVE,
+        ]);
+        Http::fake();
+
+        $installation = app(YClientsMarketplaceService::class)->activateForUser($user, ['salon_id' => 775848]);
+
+        $this->assertSame(8, (int) $installation->webhook_user_id);
+        Http::assertNothingSent();
+    }
+
+    public function test_reinstallation_clears_the_previous_webhook_owner(): void
+    {
+        $user = $this->prepareUserForActivation();
+        DB::table('yclients_marketplace_installations')->insert([
+            'user_id' => 7, 'setting_id' => 30, 'webhook_user_id' => 8,
+            'salon_id' => 775848, 'application_id' => 123, 'status' => MarketplaceInstallation::STATUS_UNINSTALLED,
+        ]);
+        Http::fake(['https://api.yclients.ru/*' => Http::response([], 201)]);
+
+        $installation = app(YClientsMarketplaceService::class)->activateForUser($user, ['salon_id' => 775848]);
+
+        $this->assertNull($installation->webhook_user_id);
+        Http::assertSentCount(1);
+    }
+
     public function test_multi_salon_activation_does_not_take_over_another_users_installation(): void
     {
         $user = $this->prepareUserForActivation();
@@ -475,6 +505,7 @@ class YClientsMarketplaceTest extends TestCase
         });
 
         Schema::create('yclients_marketplace_installations', function (Blueprint $table): void {
+            $table->unsignedBigInteger('webhook_user_id')->nullable();
             $table->id();
             $table->unsignedBigInteger('user_id')->nullable();
             $table->unsignedBigInteger('webhook_user_id')->nullable();

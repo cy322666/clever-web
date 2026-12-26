@@ -31,6 +31,7 @@ class WorkflowRunReplayTest extends TestCase
         Schema::table('workflow_runs', function ($table): void {
             $table->timestamp('started_at')->nullable();
             $table->timestamp('completed_at')->nullable();
+            $table->text('error_message')->nullable();
             $table->json('context_data')->nullable();
         });
         (require database_path('migrations/2026_06_09_160734_create_workflow_run_steps_table.php'))->up();
@@ -63,14 +64,44 @@ class WorkflowRunReplayTest extends TestCase
         ]);
     }
 
+    public function test_run_menu_filters_by_status_and_moscow_day_before_the_limit(): void
+    {
+        DB::table('workflow_runs')->where('id', 1)->update([
+            'status' => 'failed', 'started_at' => '2026-11-20 23:59:59',
+        ]);
+        DB::table('workflow_runs')->whereIn('id', [2, 3])->update([
+            'status' => 'failed', 'started_at' => '2026-11-20 12:00:00',
+        ]);
+        DB::table('workflow_runs')->insert([
+            ['id' => 4, 'user_id' => 1, 'workflow_id' => 1, 'status' => 'completed', 'started_at' => null, 'created_at' => '2026-11-20 00:00:00'],
+            ['id' => 5, 'user_id' => 1, 'workflow_id' => 1, 'status' => 'failed', 'started_at' => '2026-11-21 00:00:00', 'created_at' => '2026-11-20 23:59:58'],
+            ['id' => 6, 'user_id' => 2, 'workflow_id' => 1, 'status' => 'failed', 'started_at' => '2026-11-20 12:00:00', 'created_at' => '2026-11-20 12:00:00'],
+        ]);
+        foreach (range(7, 32) as $id) {
+            DB::table('workflow_runs')->insert(['id' => $id, 'user_id' => 1, 'workflow_id' => 1, 'status' => 'completed', 'started_at' => '2026-11-25 12:00:00']);
+        }
+
+        $page = Livewire::test(ReplayWorkflow::class, ['run' => 1]);
+        $this->assertArrayNotHasKey(1, $page->instance()->recentDebugRuns(true));
+        $this->assertSame([5, 1], array_keys($page->instance()->recentDebugRuns(true, 'failed')));
+        $this->assertSame([4, 1], array_keys($page->instance()->recentDebugRuns(true, null, '2026-11-20')));
+        $this->assertSame([1], array_keys($page->instance()->recentDebugRuns(true, 'failed', '2026-11-20')));
+        $this->assertSame([4], array_keys($page->instance()->recentDebugRuns(true, 'completed', '2026-11-20')));
+        $page->call('recentDebugRuns', true, 'failed', '2026-11-20')->assertHasNoErrors();
+        $page->call('recentDebugRuns', true, 'unknown', '2026-02-30')->assertHasErrors(['status', 'date']);
+        Http::assertNothingSent();
+    }
+
+
     public function test_history_reports_failed_runs_with_recorded_tenths_without_inventing_old_precision(): void
     {
+        $run = \App\Models\Workflows\WorkflowRun::findOrFail(1);
         $start = now()->startOfSecond()->addMilliseconds(235);
-        DB::table('workflow_runs')->where('id', 1)->update([
-            'status' => 'failed',
-            'started_at' => $start->format('Y-m-d H:i:s.u'),
-            'completed_at' => $start->copy()->addMilliseconds(1244)->format('Y-m-d H:i:s.u'),
-        ]);
+        $this->travelTo($start, fn () => $run->markRunning());
+        $this->travelTo($start->copy()->addMilliseconds(1244), fn () => $run->markFailed('test failure'));
+        $run->refresh();
+        $this->assertSame(235000, $run->started_at->micro);
+        $this->assertSame(479000, $run->completed_at->micro);
 
         $page = Livewire::test(ReplayWorkflow::class, ['run' => 1]);
         $page->call('recentDebugRuns', true)->assertStatus(200);

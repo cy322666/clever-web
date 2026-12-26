@@ -10,6 +10,7 @@ use App\Workflows\Actions\TelegramSendMessageAction;
 use App\Workflows\FailureStrategies;
 use Exception;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Leek\FilamentWorkflows\Actions\ActionRegistry;
@@ -48,7 +49,19 @@ class WorkflowExecutor extends BaseWorkflowExecutor
     ): WorkflowRun {
         app(WorkflowSubscriptionAccess::class)->assertCanExecute($this->workflowUserId($workflow));
 
-        return parent::start($workflow, $triggerModel, $triggerSource, $triggeredBy);
+        return DB::transaction(function () use ($workflow, $triggerModel, $triggerSource, $triggeredBy): WorkflowRun {
+            $run = parent::start($workflow, $triggerModel, $triggerSource, $triggeredBy);
+            $context = (new AppWorkflowContext)
+                ->setWorkflowId($run->workflow_id)
+                ->setWorkflowRunId($run->id)
+                ->setTriggerSource($this->scalarValue($run->trigger_source))
+                ->setTriggeredBy($run->triggered_by)
+                ->setTriggerModel($triggerModel);
+            $this->captureDefinition($context, $workflow);
+            $run->update(['context_data' => $context->toArray()]);
+
+            return $run;
+        });
     }
 
     public function execute(WorkflowRun $run): WorkflowRun
@@ -465,10 +478,10 @@ class WorkflowExecutor extends BaseWorkflowExecutor
                 ->setTriggerModel($triggerModel);
         }
 
-        if ((int) $context->getVariable('_snapshot_workflow_id') !== (int) $run->workflow_id) {
-            $context->setVariable('_definition_snapshot', $run->workflow->definition);
-            $context->setVariable('_snapshot_workflow_id', $run->workflow_id);
-            $context->setVariable('_node_names', \App\Services\Workflows\WorkflowExpressionCatalog::nodeNames($run->workflow->definition['actions'] ?? [], $run->workflow->definition));
+        if ((int) $context->getVariable('_snapshot_workflow_id') !== (int) $run->workflow_id
+            || !is_array($context->getVariable('_definition_snapshot'))) {
+            // Runs already queued before snapshotting was introduced still need to execute.
+            $this->captureDefinition($context, $run->workflow);
             $run->update(['context_data' => $context->toArray()]);
         }
 
@@ -486,10 +499,20 @@ class WorkflowExecutor extends BaseWorkflowExecutor
         if (is_array($snapshot)) {
             $workflow = clone $run->workflow;
             $workflow->definition = $snapshot;
+            $workflow->failure_strategy = $context->getVariable('_snapshot_failure_strategy', $workflow->failure_strategy);
             $run->setRelation('workflow', $workflow);
         }
 
         return $context;
+    }
+
+    private function captureDefinition(WorkflowContext $context, BaseWorkflow $workflow): void
+    {
+        $definition = $workflow->definition;
+        $context->setVariable('_definition_snapshot', $definition);
+        $context->setVariable('_snapshot_workflow_id', $workflow->getKey());
+        $context->setVariable('_snapshot_failure_strategy', $this->scalarValue($workflow->failure_strategy ?? FailureStrategies::STOP));
+        $context->setVariable('_node_names', \App\Services\Workflows\WorkflowExpressionCatalog::nodeNames($definition['actions'] ?? [], $definition));
     }
 
     /**

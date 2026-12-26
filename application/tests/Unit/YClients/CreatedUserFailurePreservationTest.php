@@ -116,6 +116,21 @@ class CreatedUserFailurePreservationTest extends TestCase
         Setting::YCGetFields($this->client('getClient', 503), $this->record());
     }
 
+    public function test_queue_context_retries_transient_optional_reads_instead_of_reporting_success(): void
+    {
+        $this->expectException(RequestException::class);
+        \App\Services\YClients\RecordSyncContext::run(fn () => Setting::YCGetFields($this->client('getRecord', 503), $this->record()));
+    }
+
+    public function test_event_snapshot_overrides_later_api_state_for_fields(): void
+    {
+        $record = $this->record();
+        $record->syncSourceSnapshot = ['client' => ['paid' => 111], 'finance_transactions' => [['id' => 1, 'record_id' => 777, 'amount' => 222]]];
+        $fields = Setting::YCGetFields($this->client(), $record);
+        $this->assertSame(111, $fields['paid']);
+        $this->assertSame(222.0, $fields['record_paid']);
+    }
+
     public function test_native_failure_result_preserves_existing_actor_values_in_real_sdk_payload(): void
     {
         $fields = Setting::YCGetFields($this->client('getUserRoles', 403), $this->record());

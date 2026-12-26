@@ -3,6 +3,8 @@
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns;
 
 use App\Models\Workflows\WorkflowRun;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Leek\FilamentWorkflows\Enums\RunStatus;
 use Livewire\Attributes\Locked;
@@ -26,7 +28,7 @@ trait HasWorkflowDebugInput
     }
 
     #[\Livewire\Attributes\Renderless]
-    public function recentDebugRuns(bool $includeDetails = false): array
+    public function recentDebugRuns(bool $includeDetails = false, ?string $status = null, ?string $date = null): array
     {
         $record = method_exists($this, 'getRecord') ? $this->getRecord() : null;
         if (!$record?->exists || !auth()->id()) return [];
@@ -34,7 +36,23 @@ trait HasWorkflowDebugInput
         $columns = ['id', 'status', 'started_at', 'created_at'];
         if ($includeDetails) $columns[] = 'completed_at';
 
-        return WorkflowRun::query()->where('user_id', auth()->id())->where('workflow_id', $record->getKey())
+        Validator::make(['status' => $status, 'date' => $date], [
+            'status' => 'nullable|in:failed,completed',
+            'date' => 'nullable|date_format:Y-m-d',
+        ])->validate();
+
+        $query = WorkflowRun::query()->where('user_id', auth()->id())->where('workflow_id', $record->getKey());
+        if ($status) $query->where('status', $status);
+        if ($date) {
+            $day = Carbon::createFromFormat('!Y-m-d', $date, 'Europe/Moscow');
+            $from = $day->copy()->timezone(config('app.timezone'));
+            $until = $day->copy()->addDay()->timezone(config('app.timezone'));
+            $query->where(fn ($runs) => $runs
+                ->where(fn ($run) => $run->where('started_at', '>=', $from)->where('started_at', '<', $until))
+                ->orWhere(fn ($run) => $run->whereNull('started_at')->where('created_at', '>=', $from)->where('created_at', '<', $until)));
+        }
+
+        return $query
             ->latest('id')->limit(25)->get($columns)->mapWithKeys(function (WorkflowRun $run) use ($includeDetails): array {
                 $label = ($run->started_at ?? $run->created_at)?->timezone('Europe/Moscow')->format('d.m.Y H:i:s')
                     .' · '.($run->status?->getLabel() ?? 'Запуск');

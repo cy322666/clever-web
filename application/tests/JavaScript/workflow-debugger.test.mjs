@@ -301,11 +301,31 @@ test('history loads detailed runs once on demand and record navigation stays loc
     assert.equal(calls,2);
 });
 
-test('history menu shows failed rows and durations without a search field', () => {
+test('history menu filters stay separate from the input run picker', async () => {
+    const {panel} = fixture();
+    const calls = [];
+    panel.$wire.recentDebugRuns = async (...args) => {
+        calls.push(args);
+        return args.length > 1 ? {10: {label: 'Ошибка', failed: true}} : {11: {label: 'Завершён'}};
+    };
+    await panel.loadDebugHistory();
+    panel.historyStatus = 'failed';
+    panel.historyDate = '2026-11-20';
+    await panel.loadDebugHistory(true, true);
+    assert.deepEqual(calls, [[true], [true, 'failed', '2026-11-20']]);
+    assert.equal(panel.historyMenuRuns()[0].id, 10);
+    assert.equal(panel.historyOptions[0].id, 11);
+    panel.historyStatus = panel.historyDate = '';
+    assert.equal(panel.historyMenuRuns()[0].id, 11);
+});
+
+test('history menu shows status and date controls without a search field', () => {
     const view = readFileSync(new URL('../../resources/views/filament/workflow-builder/workflow-history-picker.blade.php', import.meta.url), 'utf8');
     const css = readFileSync(new URL('../../resources/css/workflow-debugger.css', import.meta.url), 'utf8');
     assert.doesNotMatch(view, /type="search"|historyQuery|filteredDebugHistory/);
-    assert.match(view, /loadDebugHistory\(true\)/);
+    assert.match(view, /loadDebugHistory\(true, true\)/);
+    assert.match(view, /value="failed"/);
+    assert.match(view, /type="date"/);
     assert.match(view, /'is-failed': run\.failed/);
     assert.match(view, /run\.duration/);
     assert.match(css, /\.workflow-debug-history__run\.is-failed\s*\{\s*color:/);

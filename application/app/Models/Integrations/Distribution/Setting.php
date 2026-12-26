@@ -31,6 +31,7 @@ class Setting extends Model
     public const STRATEGY_SCHEDULE = 'schedule';
     public const STRATEGY_ROTATION = 'rotation';
     public const STRATEGY_RANDOM = 'random';
+    public const STRATEGY_PERCENTAGE = 'percentage';
 
     /** @return array<string, array{index: int, template: array}> */
     public function pipelineQueues(): array

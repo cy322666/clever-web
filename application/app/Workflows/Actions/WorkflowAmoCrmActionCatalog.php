@@ -237,6 +237,7 @@ class WorkflowAmoCrmActionCatalog
         $strategy = match ((string)($queue['strategy'] ?? '')) {
             DistributionSetting::STRATEGY_ROTATION => 'по очереди',
             DistributionSetting::STRATEGY_RANDOM => 'вразброс',
+            DistributionSetting::STRATEGY_PERCENTAGE => 'по процентам',
             default => null,
         };
 

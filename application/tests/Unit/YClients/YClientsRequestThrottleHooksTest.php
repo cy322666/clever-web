@@ -125,6 +125,16 @@ class YClientsRequestThrottleHooksTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_json_only_wait_is_published_without_inline_retry(): void
+    {
+        $message = "\u{0447}\u{0435}\u{0440}\u{0435}\u{0437} 91 \u{0441}\u{0435}\u{043A}\u{0443}\u{043D}\u{0434}\u{0443}.";
+        $this->fake(fn () => Http::response(['meta' => ['message' => $message]], 429));
+        try { $this->client()->getRecord('10', '20'); $this->fail('Expected original429.'); }
+        catch (RequestException $error) { $this->assertSame(429, $error->response->status()); }
+        $this->assertSame([['acquire'], ['send'], ['cooldown', '91']], $this->events);
+        Http::assertSentCount(1);
+    }
+
     public function test_admission_failure_is_fail_closed_before_any_http_request(): void
     {
         $this->throttle->failAcquire = true;

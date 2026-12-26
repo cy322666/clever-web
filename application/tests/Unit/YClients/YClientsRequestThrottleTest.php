@@ -3,6 +3,10 @@
 namespace Tests\Unit\YClients;
 
 use App\Services\YClients\YClientsRequestThrottle;
+use App\Services\YClients\RequestDeferredException;
+use GuzzleHttp\Psr7\Response as PsrResponse;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\Redis;
@@ -46,6 +50,18 @@ class YClientsRequestThrottleTest extends TestCase
             $this->assertSame($limiter->keys(), $call[1]);
             $this->assertSame([350], $call[2]);
         }
+    }
+
+    public function test_queue_context_defers_cooldown_without_sleeping_but_keeps_normal_pacing(): void
+    {
+        $limiter = $this->limiter([350, 5000]);
+        try {
+            \App\Services\YClients\RecordSyncContext::run(fn () => $limiter->acquire());
+            $this->fail('Expected cooldown deferral.');
+        } catch (RequestDeferredException $error) {
+            $this->assertSame(5, $error->retryAfterSeconds);
+        }
+        $this->assertSame([350], $limiter->sleeps);
     }
 
     public function test_long_shared_cooldown_fails_before_http_instead_of_ignoring_the_budget(): void
@@ -124,6 +140,76 @@ class YClientsRequestThrottleTest extends TestCase
         $this->limiter(['1x'])->cooldown('10');
     }
 
+    public function test_retry_reserves_a_job_slot_and_retains_retry_after_without_publishing_a_cooldown(): void
+    {
+        $limiter = $this->limiter([3600]);
+        $error = new RequestException(new Response(new PsrResponse(429, ['Retry-After' => '3600'])));
+        $this->assertSame(3600, $limiter->retryDelay($error, 60));
+        $this->assertSame([[YClientsRequestThrottle::RETRY_SCRIPT,
+            ['yclients:throttle:{outbound-ip}:retry-next', $limiter->keys()[1]],
+            [60000, 3600000, 0, 2000],
+        ]], $limiter->evaluations);
+    }
+
+    public function test_waiting_does_not_extend_the_shared_cooldown_again(): void
+    {
+        $limiter = $this->limiter([120]);
+        $this->assertSame(120, $limiter->retryDelay(new RequestDeferredException('waiting', 120)));
+        $this->assertSame([120000, 2000, 0, 2000], $limiter->evaluations[0][2]);
+    }
+
+    public function test_failed_scheduler_retains_retry_after_and_admission_remains_fail_closed(): void
+    {
+        $limiter = $this->limiter([]);
+        $error = new RequestException(new Response(new PsrResponse(429, ['Retry-After' => '3600'])));
+        $this->assertSame(3600, $limiter->retryDelay($error));
+        $this->assertTrue(YClientsRequestThrottle::shouldDefer(new RequestDeferredException('not sent')));
+        $this->assertTrue(YClientsRequestThrottle::shouldDefer($error));
+        $this->assertTrue(YClientsRequestThrottle::shouldDefer(new RuntimeException('SDK rate limit', 429)));
+        $this->assertFalse(YClientsRequestThrottle::shouldDefer(new RuntimeException('Invalid settings')));
+        $this->assertFalse(YClientsRequestThrottle::shouldDefer(new RequestException(new Response(new PsrResponse(403)))));
+    }
+
+    public function test_http_date_is_retained_by_the_retry_scheduler(): void
+    {
+        $limiter = $this->limiter([120]);
+        $error = new RequestException(new Response(new PsrResponse(429, ['Retry-After' => 'Tue, 01 Jan 2030 00:00:00 GMT'])));
+        $limiter->retryDelay($error);
+        $this->assertSame([30000, 1893456000000, 1, 2000], $limiter->evaluations[0][2]);
+    }
+
+    public function test_json_wait_is_used_by_both_http_cooldown_and_job_retry(): void
+    {
+        $message = "\u{0447}\u{0435}\u{0440}\u{0435}\u{0437} 91 \u{0441}\u{0435}\u{043A}\u{0443}\u{043D}\u{0434}\u{0443}.";
+        $response = new Response(new PsrResponse(429, [], json_encode(['meta' => ['message' => $message]])));
+        $limiter = $this->limiter([1, 91]);
+
+        $this->assertSame('91', $limiter->responseRetryAfter($response));
+        $limiter->cooldown($limiter->responseRetryAfter($response));
+        $this->assertSame(91, $limiter->retryDelay(new RequestException($response)));
+        $this->assertSame([91000, 0], $limiter->evaluations[0][2]);
+        $this->assertSame([30000, 91000, 0, 2000], $limiter->evaluations[1][2]);
+    }
+
+    public function test_retry_after_header_has_precedence_over_json_message(): void
+    {
+        $message = "\u{0447}\u{0435}\u{0440}\u{0435}\u{0437} 91 \u{0441}\u{0435}\u{043A}\u{0443}\u{043D}\u{0434}";
+        $response = new Response(new PsrResponse(429, ['Retry-After' => '120'], json_encode(['meta' => ['message' => $message]])));
+        $this->assertSame('120', $this->limiter([])->responseRetryAfter($response));
+    }
+
+    public function test_unrecognized_or_non_rate_limit_json_does_not_invent_a_wait(): void
+    {
+        $limiter = $this->limiter([]);
+        foreach ([['message' => 'invalid'], ['message' => ['seconds' => 91]], []] as $meta) {
+            $response = new Response(new PsrResponse(429, [], json_encode(['meta' => $meta])));
+            $this->assertNull($limiter->responseRetryAfter($response));
+        }
+        $this->assertNull($limiter->responseRetryAfter(new Response(new PsrResponse(429, [], '<html>busy</html>'))));
+        $message = "\u{0447}\u{0435}\u{0440}\u{0435}\u{0437} 91 \u{0441}\u{0435}\u{043A}\u{0443}\u{043D}\u{0434}";
+        $this->assertNull($limiter->responseRetryAfter(new Response(new PsrResponse(403, [], json_encode(['meta' => ['message' => $message]])))));
+    }
+
     private function limiter(array $results): YClientsRequestThrottle
     {
         return new class($results) extends YClientsRequestThrottle
@@ -133,6 +219,11 @@ class YClientsRequestThrottleTest extends TestCase
             private int $clock = 0;
 
             public function __construct(private array $results) {}
+
+            protected function jitterSeconds(): int
+            {
+                return 0;
+            }
 
             protected function evaluate(string $script, array $keys, array $arguments): mixed
             {

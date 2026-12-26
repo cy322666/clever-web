@@ -13,7 +13,6 @@ use App\Workflows\Triggers\WorkflowCompletedTrigger;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
@@ -65,6 +64,7 @@ class WorkflowResource extends BaseWorkflowResource
                     ->label('Сценарий')
                     ->searchable()
                     ->sortable()
+                    ->wrap()
                     ->weight('medium')
                     ->formatStateUsing(function (mixed $state, Workflow $record): HtmlString {
                         $name = e((string) $state);
@@ -77,34 +77,32 @@ class WorkflowResource extends BaseWorkflowResource
                         return new HtmlString($name.'<span class="workflow-queue-inline-badge">В очереди '.$queued.'</span>');
                     })
                     ->html()
-                    ->icon(fn (Workflow $record): string => static::triggerIcon($record))
-                    ->iconColor(fn (Workflow $record): string|array => static::triggerIcon($record) === 'amocrm-digital-pipeline'
-                        ? \Filament\Support\Colors\Color::hex('#339dc7') : 'gray')
-                    ->description(fn (Workflow $record): string => static::triggerLabel($record).' · Изменён '.($record->updated_at?->diffForHumans() ?? 'только что'))
                     ->url(fn (Workflow $record): string => static::getUrl('edit', ['record' => $record])),
 
-                TextColumn::make('latestRun.status')
+                TextColumn::make('trigger_type')
+                    ->label('Тип запуска')
+                    ->state(fn (Workflow $record): string => static::triggerLabel($record))
+                    ->wrap()
+                    ->icon(fn (Workflow $record): string => static::triggerIcon($record))
+                    ->iconColor(fn (Workflow $record): string|array => static::triggerIcon($record) === 'amocrm-digital-pipeline'
+                        ? \Filament\Support\Colors\Color::hex('#339dc7') : 'gray'),
+
+                TextColumn::make('updated_at')
+                    ->label('Изменён')
+                    ->since()
+                    ->dateTimeTooltip('d.m.Y H:i', 'Europe/Moscow')
+                    ->placeholder('только что')
+                    ->sortable(),
+
+                TextColumn::make('latest_run')
                     ->label('Последний запуск')
                     ->alignStart()
-                    ->badge()
                     ->placeholder('Не запускался')
-                    ->formatStateUsing(fn ($state): string => $state instanceof \Leek\FilamentWorkflows\Enums\RunStatus ? $state->getLabel() : (string) $state)
-                    ->color(fn ($state): string => match ($state instanceof \BackedEnum ? $state->value : $state) {
-                        'completed' => 'success', 'failed' => 'danger', 'running' => 'info',
-                        'pending', 'paused' => 'warning', default => 'gray',
-                    })
-                    ->description(function (Workflow $record): ?string {
-                        $run = $record->latestRun;
-                        if (! $run) {
-                            return null;
-                        }
-                        $date = ($run->started_at ?? $run->created_at)?->timezone('Europe/Moscow')->format('d.m H:i');
-                        $duration = $run->started_at && $run->completed_at
-                            ? ' · '.round(abs($run->completed_at->diffInMilliseconds($run->started_at)) / 1000, 1).' с' : '';
-
-                        return $date.$duration;
-                    })
-                    ->tooltip(fn (Workflow $record): ?string => $record->latestRun ? 'Открыть этот запуск в отладке' : null)
+                    ->state(fn (Workflow $record): ?string => $record->latestRun
+                        ? WorkflowRunResource::startedDescription($record->latestRun) : null)
+                    ->icon(fn (Workflow $record): ?string => $record->latestRun?->status?->getIcon())
+                    ->iconColor(fn (Workflow $record): ?string => $record->latestRun?->status?->getColor())
+                    ->tooltip(fn (Workflow $record): ?string => $record->latestRun?->status?->getLabel())
                     ->url(fn (Workflow $record): ?string => $record->latestRun
                         ? WorkflowRunResource::debugUrl($record->latestRun) : null),
 
@@ -117,6 +115,7 @@ class WorkflowResource extends BaseWorkflowResource
                     ->updateStateUsing(fn (Workflow $record, mixed $state): bool => static::updateWorkflowActivation($record, (bool) $state))
                     ->visible(fn (): bool => ! (bool) auth()->user()?->is_root),
             ])
+            ->stackedOnMobile()
             ->recordUrl(fn (Workflow $record): string => static::getUrl('edit', ['record' => $record]))
             ->defaultSort('updated_at', 'desc')
             ->filters([])
@@ -134,21 +133,6 @@ class WorkflowResource extends BaseWorkflowResource
                         ->fillForm(fn (Workflow $record): array => ['name' => $record->name])
                         ->schema([TextInput::make('name')->label('Название')->required()->maxLength(255)])
                         ->action(fn (Workflow $record, array $data) => $record->forceFill(['name' => trim($data['name'])])->saveQuietly())
-                        ->visible(fn (): bool => ! (bool) auth()->user()?->is_root),
-
-                    Action::make('move_workflow')
-                        ->label('Переместить в папку')
-                        ->icon('heroicon-o-folder-arrow-down')
-                        ->modalHeading('Переместить сценарий')
-                        ->modalWidth('sm')
-                        ->modalSubmitActionLabel('Переместить')
-                        ->fillForm(fn (Workflow $record): array => ['group_name' => $record->group_name])
-                        ->schema([Select::make('group_name')->label('Папка')->placeholder('Без папки')
-                            ->options(fn (): array => WorkflowFolders::options())->searchable()])
-                        ->action(function (Workflow $record, array $data): void {
-                            WorkflowFolders::move($record, $data['group_name'] ?? null);
-                            Notification::make()->title('Сценарий перемещён')->success()->send();
-                        })
                         ->visible(fn (): bool => ! (bool) auth()->user()?->is_root),
 
                     Action::make('workflow_history')

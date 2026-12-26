@@ -11,7 +11,12 @@
                         <button type="button" class="workflow-compact-picker__source-toggle" data-workflow-picker-source
                             :aria-expanded="source.id === pickerSourceId" :aria-controls="$id('picker-source', source.id)" x-on:click="togglePickerSource(source.id)">
                             <x-filament::icon icon="heroicon-m-chevron-right" class="workflow-compact-picker__chevron h-4 w-4"/>
-                            <x-filament::icon icon="heroicon-o-rectangle-group" class="workflow-compact-picker__source-icon h-4 w-4"/>
+                            <template x-if="source.id === '$vars'">
+                                <x-filament::icon icon="heroicon-o-variable" class="workflow-compact-picker__source-icon"/>
+                            </template>
+                            <template x-if="source.id !== '$vars'">
+                                <span class="workflow-compact-picker__source-icon" :data-workflow-picker-node-icon="source.id" aria-hidden="true"></span>
+                            </template>
                             <span class="workflow-compact-picker__source-name" x-text="source.name" :title="source.name"></span>
                         </button>
                         <template x-if="source.id === pickerSourceId">

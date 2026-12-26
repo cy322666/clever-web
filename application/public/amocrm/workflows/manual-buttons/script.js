@@ -3,7 +3,7 @@ define(['jquery'], function ($) {
     var SETUP_URL = 'https://clevercrm.pro/docs/flows';
     var BLOCK_ID = 'clever-workflow-buttons';
     var BULK_MODAL_ID = 'clever-workflow-bulk-modal';
-    var VERSION = '1.0.56';
+    var VERSION = '1.0.57';
     var CAPTION_LOGO_FILE = 'images/clever_mini_logo.png?v=' + VERSION;
 
     var Widget = function () {
@@ -109,9 +109,14 @@ define(['jquery'], function ($) {
                 '.clever-workflow-theme-dark .clever-workflow-card__status--ok{color:#6ee7a8!important}' +
                 '.clever-workflow-theme-dark .clever-workflow-card__status--error{color:#ffb199!important}' +
                 '.clever-workflow-theme-dark .clever-workflow-card__loader:before{border-color:rgba(246,251,255,.22)!important;border-top-color:#f17822!important}' +
-                '.clever-workflow-dp{margin-top:8px}' +
-                '.clever-workflow-dp__select{width:100%;height:40px;border:1px solid #d7dadd;background:#fff;color:#313942;padding:0 10px;font-size:14px;outline:none}' +
-                '.clever-workflow-dp__select:focus{border-color:#f17822}' +
+                '.clever-workflow-dp{position:relative;min-width:0;margin:8px 20px 12px 0}' +
+                '.clever-workflow-dp__select{display:block;box-sizing:border-box;width:100%;min-width:0;height:36px;margin:0;padding:0 32px 0 8px;' +
+                'border:1px solid rgba(127,127,127,.25);border-bottom-width:2px;border-radius:4px;background:transparent;color:inherit;' +
+                'font:inherit;font-size:14px;-webkit-appearance:none;appearance:none;cursor:pointer}' +
+                '.clever-workflow-dp:after{content:"";position:absolute;top:14px;right:13px;width:7px;height:7px;box-sizing:border-box;' +
+                'border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);pointer-events:none}' +
+                '.clever-workflow-dp__select:disabled{cursor:default}' +
+                '.clever-workflow-dp__select:focus-visible{outline:2px solid #4c8bf5;outline-offset:1px}' +
                 '.clever-workflow-dp__hint{margin-top:7px;color:#7a7068;font-size:12px;line-height:1.35}' +
                 '.clever-workflow-dp__hint--error{color:#d1453b}' +
                 '.clever-workflow-bulk{position:fixed;inset:0;z-index:999999;background:rgba(24,20,17,.38);display:flex;align-items:center;justify-content:center;padding:24px;font-family:inherit}' +

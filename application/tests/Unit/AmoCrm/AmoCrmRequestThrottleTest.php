@@ -94,6 +94,23 @@ class AmoCrmRequestThrottleTest extends TestCase
         }
     }
 
+    public function test_yclients_context_defers_a_shared_cooldown_without_waiting_inside_worker(): void
+    {
+        $limiter = new class extends AmoCrmRequestThrottle {
+            public array $waits = [];
+            protected function evaluate(string $script, array $keys, array $arguments): mixed { return 90000; }
+            protected function sleepMilliseconds(int $milliseconds): void { $this->waits[] = $milliseconds; }
+        };
+        try {
+            \App\Services\YClients\RecordSyncContext::run(fn () => $limiter->acquire($this->account()));
+            $this->fail('Expected queue deferral.');
+        } catch (\App\Services\amoCRM\RequestDeferredException $error) {
+            $this->assertSame(90, $error->retryAfterSeconds);
+            $this->assertTrue(\App\Services\YClients\YClientsRequestThrottle::shouldDefer($error));
+        }
+        $this->assertSame([], $limiter->waits);
+    }
+
     public function test_two_hundred_admissions_are_paced_without_dropping_requests(): void
     {
         $limiter = new ClockedThrottle;

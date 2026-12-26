@@ -135,7 +135,7 @@ function widget(selected, area = 'clist', pathname = '/contacts/list/', settings
 test('package supports the SDK deal and contact/company list locations', () => {
     assert.ok(manifest.locations.includes('llist-0'));
     assert.ok(manifest.locations.includes('clist-0'));
-    assert.equal(manifest.widget.version, '1.0.56');
+    assert.equal(manifest.widget.version, '1.0.57');
     assert.ok(source.includes("var VERSION = '" + manifest.widget.version + "'"));
 });
 

@@ -21,7 +21,11 @@
 .workflow-debug-history__navigation { margin-left: auto; display: flex; gap: 6px; }
 .workflow-debug-history__navigation button { width: 28px; min-height: 28px; padding: 5px; }
 .workflow-debug-history__menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 48; width: min(370px, calc(100vw - 40px)); max-height: 370px; overflow: auto; background: var(--debug-bg); border: 1px solid var(--debug-line); box-shadow: 0 10px 30px rgb(26 41 62 / .13); border-radius: 8px; padding: 8px; }
-.workflow-debug-history__actions { display: flex; justify-content: flex-end; position: sticky; top: 0; background: var(--debug-bg); padding-bottom: 6px; }
+.workflow-debug-history__actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; align-items: end; gap: 6px; position: sticky; top: 0; z-index: 1; background: var(--debug-bg); padding-bottom: 6px; }
+.workflow-debug-history__actions label { display: grid; min-width: 0; gap: 2px; color: var(--debug-muted); font-size: 11px; }
+.workflow-debug-history__actions :is(select, input[type=date]) { width: 100%; min-width: 0; min-height: 34px; padding: 4px 6px; border: 1px solid var(--debug-line); background-color: var(--debug-input); color: var(--debug-text); font: inherit; font-size: 12px; }
+.dark .workflow-debug-history__actions input[type=date] { color-scheme: dark; }
+.workflow-debug-history__actions > .workflow-debug-history__reset { grid-column: 1 / -1; justify-self: end; min-height: 24px; padding: 2px 5px; border: 0; font-size: 11px; }
 .workflow-debug-history__menu p { padding: 10px; color: var(--debug-muted); }
 .workflow-debug-history__run { width: 100%; text-align: left; justify-content: flex-start !important; border-color: transparent !important; padding: 10px !important; }
 .workflow-debug-history__run > span { flex: 1; font-size: 11px; white-space: normal; }
@@ -58,6 +62,7 @@
 .workflow-debug-settings > p { padding: 18px; color: var(--debug-muted); }
 .workflow-replay-inspector fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .workflow-replay-inspector .fi-sc { row-gap: 12px; }
+.workflow-replay-inspector .fi-fo-repeater-item:not(.fi-fo-repeater-item ~ .fi-fo-repeater-item) { border-top-width: 0 !important; }
 .workflow-replay-inspector .fi-input-wrp { background: var(--inspector-hover); }
 .workflow-replay-inspector .fi-input { width: 100%; min-height: 34px; padding: 6px 10px; opacity: 1; color: var(--inspector-muted); cursor: default; }
 .workflow-replay-inspector__empty { color: var(--inspector-muted); }

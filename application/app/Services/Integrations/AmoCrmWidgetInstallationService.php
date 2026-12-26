@@ -25,37 +25,11 @@ class AmoCrmWidgetInstallationService
      */
     public function install(string $authorizationCode, string $referer, string $widget = 'workflows', ?int $platformUserId = null): array
     {
-        $authorizationCode = trim($authorizationCode);
         $widget = Account::normalizeWidget($widget);
-        $domain = $this->parseAmoDomain($referer);
-        $oauth = $this->oauthConfig($widget);
-
-        if ($authorizationCode === '') {
-            throw new RuntimeException('amoCRM authorization code is missing.');
-        }
-
-        $token = $this->amoRequest()
-            ->post($domain['base_url'].'/oauth2/access_token', [
-                'client_id' => $oauth['client_id'],
-                'client_secret' => $oauth['client_secret'],
-                'grant_type' => 'authorization_code',
-                'code' => $authorizationCode,
-                'redirect_uri' => $oauth['redirect_uri'],
-            ])
-            ->throw()
-            ->json();
-
-        $accessToken = trim((string) data_get($token, 'access_token', ''));
-        $refreshToken = trim((string) data_get($token, 'refresh_token', ''));
-
-        if ($accessToken === '' || $refreshToken === '') {
-            throw new RuntimeException('amoCRM did not return OAuth tokens.');
-        }
-
-        $accountData = $this->amoRequest($accessToken)
-            ->get($domain['base_url'].'/api/v4/account')
-            ->throw()
-            ->json();
+        ['domain' => $domain, 'oauth' => $oauth, 'token' => $token, 'account' => $accountData] =
+            $this->exchangeAccountGrant($authorizationCode, $referer, $widget);
+        $accessToken = trim((string) $token['access_token']);
+        $refreshToken = trim((string) $token['refresh_token']);
 
         $amoAccountId = (int) data_get($accountData, 'id', 0);
         $currentUserId = (int) data_get($accountData, 'current_user_id', 0);

@@ -9,9 +9,11 @@ use App\Models\Integrations\YClients\Setting;
 use App\Services\amoCRM\Client as AmoClient;
 use App\Services\YClients\Leads;
 use App\Services\YClients\RecordSyncLock;
+use App\Services\YClients\YClientsRequestThrottle;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -29,6 +31,7 @@ class RecordSyncRecoveryTest extends TestCase
         DB::purge('sqlite');
         DB::setDefaultConnection('sqlite');
         Http::preventStrayRequests();
+        $this->mock(YClientsRequestThrottle::class)->shouldReceive('acquire', 'cooldown')->andReturnNull();
         Schema::create('cache_locks', function (Blueprint $table): void {
             $table->string('key')->primary(); $table->string('owner'); $table->integer('expiration');
         });
@@ -104,6 +107,65 @@ class RecordSyncRecoveryTest extends TestCase
         $this->assertSame(Record::STATUS_SUCCESS, $record->fresh()->status);
         $this->assertNull($record->fresh()->error_message);
         Http::assertSentCount(1); // Read the branch title only on the first note attempt.
+    }
+
+    public function test_rate_limit_before_note_retries_without_duplicate_lead_or_note(): void
+    {
+        $record = $this->record();
+        $lead = $this->lead(0);
+        $service = new class($lead) {
+            public int $creates = 0;
+            public function __construct(public Lead $lead) {}
+            public function create(): Lead { $this->creates++; return $this->lead; }
+            public function find(int $id): Lead { return $this->lead; }
+        };
+        $note = $this->createMock(\Ufee\Amo\Models\Note::class);
+        $note->expects($this->once())->method('save')->willReturn(true);
+        $notes = new class($note) {
+            public function __construct(public object $note) {}
+            public function create(): object { return $this->note; }
+        };
+        $api = $this->api();
+        $api->service->method('__call')->willReturnCallback(fn ($method) => $method === 'notes' ? $notes : $service);
+        $this->app->bind(AmoClient::class, fn () => $api);
+        $throttle = $this->mock(YClientsRequestThrottle::class);
+        $throttle->shouldReceive('acquire')->andReturnNull();
+        $throttle->shouldReceive('cooldown')->andReturnNull();
+        $throttle->shouldReceive('retryDelay')->once()->andReturn(90);
+        Http::fake(['*' => Http::sequence()->push(['success' => false], 429, ['Retry-After' => '90'])
+            ->push(['success' => true, 'data' => [['id' => 10, 'title' => 'Test branch']]])]);
+        $queue = $this->createMock(Job::class);
+        $queue->expects($this->once())->method('release')->with(90);
+        $queue->method('fail')->willReturnCallback(fn ($exception) => throw $exception);
+        $payload = serialize(new RecordSend($record, $record->account, $record->setting));
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $job = unserialize($payload);
+            $job->setJob($queue);
+            $job->handle();
+            $this->assertSame(42, (int) $record->fresh()->lead_id);
+            $this->assertSame($attempt === 0 ? Record::STATUS_PENDING : Record::STATUS_SUCCESS, $record->fresh()->status);
+            $this->assertNull($record->fresh()->error_message);
+        }
+        $this->assertSame(1, $service->creates);
+        Http::assertSentCount(2);
+    }
+
+    public function test_manual_sync_reexport_defers_429_to_queue_instead_of_failing(): void
+    {
+        Bus::fake();
+        $record = $this->record();
+        $record->update(['status' => Record::STATUS_FAILED, 'error_message' => 'old error']);
+        $error = new \Illuminate\Http\Client\RequestException(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(429)));
+        $api = $this->api();
+        $api->method('init')->willThrowException($error);
+        $this->app->bind(AmoClient::class, fn () => $api);
+        $this->mock(YClientsRequestThrottle::class)->shouldReceive('retryDelay')->once()->andReturn(90);
+        $this->artisan('yc:reexport-failed', ['user_id' => 1, '--from' => now()->subDay()->toDateTimeString(),
+            '--record-db-id' => $record->id, '--sync' => true])->assertSuccessful();
+        Bus::assertDispatched(RecordSend::class, fn ($job) => $job->record->id === $record->id
+            && !$job->createNote && $job->delay->greaterThan(now()->addSeconds(85)));
+        $this->assertSame(Record::STATUS_PENDING, $record->fresh()->status);
+        $this->assertNull($record->fresh()->error_message);
     }
 
     public function test_lead_reconciliation_checks_exact_number_contact_pipeline_time_and_uniqueness(): void
@@ -377,12 +439,9 @@ class RecordSyncRecoveryTest extends TestCase
         ]);
         $record->update(['client_id' => 123]);
         $contact = $this->createMock(\Ufee\Amo\Models\Contact::class);
-        $leadService = $this->createMock(\Ufee\Amo\Services\Leads::class);
-        $collection = new \Ufee\Amo\Collections\LeadCollection($linkedLeads, $leadService);
         $contact->method('__get')->willReturnCallback(fn ($name) => match ($name) {
             'id' => 77,
-            'leads_id' => array_map(fn($linked) => $linked->id, $linkedLeads),
-            'leads' => $collection,
+            'leads_id', 'leads' => throw new \RuntimeException('Legacy relationship reader must not be used.'),
             default => null,
         });
         $contact->method('save')->willReturn(true);
@@ -414,6 +473,7 @@ class RecordSyncRecoveryTest extends TestCase
     private function api(): AmoClient
     {
         $api = $this->createMock(AmoClient::class);
+        $api->account = (new Account())->forceFill(['id' => 1]);
         $api->method('init')->willReturnSelf();
         $api->service = $this->createMock(Oauthapi::class);
         $api->account = Account::query()->findOrFail(1);

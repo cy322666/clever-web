@@ -96,6 +96,57 @@ class AmoCrmHttpTransportTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_yclients_defers_on_first_429_and_preserves_retry_after_without_blocking_other_jobs(): void
+    {
+        $throttle = $this->createMock(AmoCrmRequestThrottle::class);
+        $throttle->expects($this->once())->method('acquire');
+        $throttle->expects($this->once())->method('cooldown')->with($this->anything(), '90', 1);
+        Http::fake(['https://throttle.test/*' => Http::response([], 429, ['Retry-After' => '90'])]);
+        try {
+            \App\Services\YClients\RecordSyncContext::run(fn () => (new AmoCrmHttpTransport($throttle))->send(
+                $this->account(), fn () => Http::post('https://throttle.test/api/v4/leads', [['name' => 'One']])
+            ));
+            $this->fail('A queued YClients request must be deferred immediately.');
+        } catch (\Illuminate\Http\Client\RequestException $error) {
+            $this->assertSame('90', $error->response->header('Retry-After'));
+            $this->assertTrue(\App\Services\YClients\YClientsRequestThrottle::shouldDefer($error));
+        }
+        Http::assertSentCount(1);
+        $this->assertFalse(\App\Services\YClients\RecordSyncContext::active());
+    }
+
+    public function test_v4_client_preserves_the_http_status_in_its_exception(): void
+    {
+        $client = $this->getMockBuilder(Client::class)->disableOriginalConstructor()->onlyMethods(['ensureAccessToken'])->getMock();
+        $client->method('ensureAccessToken')->willReturnSelf();
+        $client->account = $this->account();
+        $transport = $this->createMock(AmoCrmHttpTransport::class);
+        $transport->method('send')->willReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(429)));
+        app()->instance(AmoCrmHttpTransport::class, $transport);
+        try {
+            $client->requestV4('GET', '/api/v4/leads');
+            $this->fail('Expected HTTP 429.');
+        } catch (\Exception $error) {
+            $this->assertSame(429, $error->getCode());
+            $this->assertTrue(\App\Services\YClients\YClientsRequestThrottle::shouldDefer($error));
+        }
+    }
+
+    public function test_v4_401_refreshes_once_then_stops_on_repeated_auth_failure(): void
+    {
+        $client = $this->getMockBuilder(Client::class)->disableOriginalConstructor()
+            ->onlyMethods(['ensureAccessToken', 'refreshAccessToken'])->getMock();
+        $client->method('ensureAccessToken')->willReturnSelf();
+        $client->expects($this->once())->method('refreshAccessToken')->willReturnSelf();
+        $client->account = $this->account();
+        $transport = $this->createMock(AmoCrmHttpTransport::class);
+        $transport->expects($this->exactly(2))->method('send')
+            ->willReturn(new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(401)));
+        app()->instance(AmoCrmHttpTransport::class, $transport);
+        $this->expectExceptionCode(401);
+        $client->requestV4('GET', '/api/v4/leads');
+    }
+
     #[DataProvider('otherStatuses')]
     public function test_other_http_failures_are_returned_without_retries(int $status): void
     {

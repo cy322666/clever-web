@@ -31,7 +31,7 @@ class WorkflowLatestRunTest extends TestCase
         $snapshot = json_encode(['variables' => ['_definition_snapshot' => ['actions' => []]]]);
         DB::table('workflow_runs')->insert([
             ['id' => 10, 'user_id' => 1, 'workflow_id' => $id, 'status' => 'completed', 'created_at' => now(), 'started_at' => now(), 'completed_at' => now(), 'context_data' => $snapshot],
-            ['id' => 11, 'user_id' => 1, 'workflow_id' => $id, 'status' => 'failed', 'created_at' => now(), 'started_at' => now(), 'completed_at' => now()->addSeconds(2), 'context_data' => $snapshot],
+            ['id' => 11, 'user_id' => 1, 'workflow_id' => $id, 'status' => 'failed', 'created_at' => '2026-12-25 13:35:00', 'started_at' => '2026-12-25 13:36:00', 'completed_at' => '2026-12-25 13:36:02', 'context_data' => $snapshot],
         ]);
         $page = Livewire::test(ListWorkflows::class)->assertStatus(200)->assertSee('Последний запуск')->assertSee('Не запускался');
         $page->assertSee('/history/11/editor', false)->assertDontSee('/history/10/editor', false);
@@ -39,20 +39,16 @@ class WorkflowLatestRunTest extends TestCase
         $document = new \DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">'.$page->html());
         $xpath = new \DOMXPath($document);
-        // Check the actual latest-run cell, not an unrelated left-aligned column.
-        $runCell = '//td[.//a[contains(@href, "/history/11/editor")]]';
-        $this->assertSame(1, $xpath->query($runCell.'//*[contains(@class, "fi-ta-text-description")]')->length);
-        $this->assertSame(1, $xpath->query($runCell.'//*[contains(@class, "fi-ta-text-has-descriptions") and contains(@class, "fi-align-start")]')->length);
-        $this->assertSame(0, $xpath->query($runCell.'[contains(@class, "fi-ta-cell-name")]')->length);
-        $this->assertSame(2, $xpath->query('//td[contains(@class, "fi-ta-cell-name")]//*[contains(@class, "fi-ta-text-description")]')->length);
-    }
-
-    public function test_description_icon_indent_applies_only_to_the_workflow_name(): void
-    {
-        $css = file_get_contents(resource_path('css/filament-workflows.css'));
-        $this->assertSame(1, preg_match('/^\.workflow-list-page \.fi-ta-text-description\s*\{([^}]+)\}/m', $css, $description));
-        $this->assertStringContainsString('padding-left: 0;', $description[1]);
-        $this->assertSame(1, preg_match('/^\.workflow-list-page \.fi-ta-cell-name \.fi-ta-text-description\s*\{([^}]+)\}/m', $css, $name));
-        $this->assertStringContainsString('padding-left: 1.875rem;', $name[1]);
+        $runCell = '//td[contains(@class, "fi-ta-cell-latest-run")]';
+        $runLink = $runCell.'//a[contains(@href, "/history/11/editor")]';
+        $this->assertSame('25.12 13:36', $xpath->evaluate('normalize-space('.$runLink.')'));
+        $this->assertSame(1, $xpath->query($runLink.'//svg[contains(@class, "fi-color-danger")]')->length);
+        $this->assertSame(0, $xpath->query($runLink.'//*[contains(@class, "fi-badge")]')->length);
+        $this->assertSame(1, $xpath->query($runCell.'[contains(., "Не запускался") and not(.//svg)]')->length);
+        $this->assertSame(0, $xpath->query('//td[contains(@class, "fi-ta-cell-name")]//*[contains(@class, "fi-ta-text-description")]')->length);
+        $this->assertSame(2, $xpath->query('//td[contains(@class, "fi-ta-cell-trigger-type") and contains(., "Ручной запуск")]')->length);
+        $this->assertSame(2, $xpath->query('//td[contains(@class, "fi-ta-cell-updated-at") and contains(., "назад")]')->length);
+        $this->assertSame(1, $xpath->query('//th[contains(@class, "fi-ta-header-cell-trigger-type") and contains(., "Тип запуска")]')->length);
+        $this->assertSame(1, $xpath->query('//th[contains(@class, "fi-ta-header-cell-updated-at") and contains(., "Изменён")]')->length);
     }
 }

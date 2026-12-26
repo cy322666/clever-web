@@ -37,6 +37,26 @@ class WorkflowRun extends BaseWorkflowRun
         )->withoutObjectCaching();
     }
 
+    public function setContextDataAttribute(?array $context): void
+    {
+        if ($context !== null) {
+            $saved = $this->fromJson($this->attributes['context_data'] ?? null)['variables'] ?? [];
+
+            if ((int) ($saved['_snapshot_workflow_id'] ?? 0) === (int) $this->workflow_id
+                && is_array($saved['_definition_snapshot'] ?? null)) {
+                // Trigger handlers add their input after creation without replacing the queued definition.
+                $context['variables'] = array_replace(
+                    $context['variables'] ?? [],
+                    array_intersect_key($saved, array_fill_keys([
+                        '_snapshot_workflow_id', '_definition_snapshot', '_node_names', '_snapshot_failure_strategy',
+                    ], true)),
+                );
+            }
+        }
+
+        $this->attributes['context_data'] = $context === null ? null : $this->castAttributeAsJson('context_data', $context);
+    }
+
     public function entityLinks(): HasMany
     {
         return $this->hasMany(WorkflowRunEntity::class, 'workflow_run_id');
