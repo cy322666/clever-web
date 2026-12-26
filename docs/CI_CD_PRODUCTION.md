@@ -25,7 +25,7 @@
 - `PROD_SSH_HOST` — хост прод-сервера
 - `PROD_SSH_USER` — ssh-пользователь
 - `PROD_SSH_PRIVATE_KEY` — приватный ключ для доступа на сервер
-- `PROD_SSH_FINGERPRINT` содержит SHA256-отпечаток публичного ключа ED25519 сервера. Его можно сверить в доверенной консоли сервера командой `ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub`.
+- `PROD_SSH_HOST_KEY` содержит тип и публичный ключ из `/etc/ssh/ssh_host_ed25519_key.pub` одной строкой. Получите его через доверенное подключение к серверу. OpenSSH сверяет этот ключ при каждом подключении.
 - `PROD_PROJECT_PATH` — абсолютный путь к проекту на сервере (где лежит `docker-compose.yml`)
 - `PROD_APP_URL` — внешний URL приложения (например `https://app.clevercrm.pro`)
 

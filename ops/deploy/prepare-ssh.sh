@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-: "${PROD_SSH_HOST:?}" "${PROD_SSH_USER:?}" "${PROD_SSH_PRIVATE_KEY:?}" "${PROD_SSH_FINGERPRINT:?}"
+: "${PROD_SSH_HOST:?}" "${PROD_SSH_USER:?}" "${PROD_SSH_PRIVATE_KEY:?}" "${PROD_SSH_HOST_KEY:?}"
 port=${PROD_SSH_PORT:-22}
 case "$PROD_SSH_HOST" in -*|*[!a-zA-Z0-9:._-]*) echo 'Invalid SSH host' >&2; exit 1 ;; esac
 case "$PROD_SSH_USER" in -*|*[!a-zA-Z0-9_.-]*) echo 'Invalid SSH user' >&2; exit 1 ;; esac
@@ -10,17 +10,18 @@ case "$PROD_SSH_USER" in -*|*[!a-zA-Z0-9_.-]*) echo 'Invalid SSH user' >&2; exit
 
 directory="$RUNNER_TEMP/clever-production-ssh"
 mkdir -p "$directory"
-# Pin only the key that was checked. Unverified entries from the scan never reach SSH.
-scan=$(ssh-keyscan -T 20 -p "$port" -t ed25519 "$PROD_SSH_HOST") || { echo 'Unable to read the production ED25519 host key' >&2; exit 1; }
-read -r _ type public_key _ <<< "$scan"
-[[ "$type" == ssh-ed25519 && -n "$public_key" ]]
-entry="clever-production $type $public_key"
-fingerprint=$(printf '%s\n' "$entry" | ssh-keygen -E sha256 -lf - | awk '{print $2}')
-if [[ "$fingerprint" != "$PROD_SSH_FINGERPRINT" ]]; then
-    echo 'Production ED25519 host key does not match the configured fingerprint' >&2
+# Use the server public key provisioned from the trusted console.
+# Structural validation here precedes OpenSSH's host authentication on every connection.
+read -r type public_key _ <<< "$PROD_SSH_HOST_KEY"
+if [[ "$type" != ssh-ed25519 || -z "$public_key" || "$PROD_SSH_HOST_KEY" == *$'\n'* ]]; then
+    echo 'Invalid production ED25519 public host key' >&2
     exit 1
 fi
-
+entry="clever-production $type $public_key"
+if ! printf '%s\n' "$entry" | ssh-keygen -E sha256 -lf - >/dev/null; then
+    echo 'Unable to parse the production public host key' >&2
+    exit 1
+fi
 printf '%s\n' "$entry" > "$directory/known_hosts"
 printf '%s\n' "$PROD_SSH_PRIVATE_KEY" > "$directory/identity"
 cat > "$directory/config" <<EOF
