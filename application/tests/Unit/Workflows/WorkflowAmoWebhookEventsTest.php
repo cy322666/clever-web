@@ -60,6 +60,17 @@ class WorkflowAmoWebhookEventsTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_new_amo_triggers_use_the_same_short_name_in_the_picker_and_on_the_canvas(): void
+    {
+        $page = Livewire::test(WorkflowCanvasFixture::class);
+        $this->assertSame('Сменился статус', $page->instance()->workflowDraftCatalog()['triggers']['amocrm-status-lead']['name']);
+        $page->call('beginTriggerAdd')->call('selectTriggerType', 'amocrm-status-lead')
+            ->assertSet('definition.additional_triggers.0.name', 'Сменился статус')
+            ->assertSet('definition.additional_triggers.0.config.event', 'status_lead')
+            ->call('beginTriggerAdd')->call('selectTriggerType', 'amocrm-status-lead')
+            ->assertSet('definition.additional_triggers.1.name', 'Сменился статус (2)');
+    }
+
     public function test_new_events_can_be_selected_saved_and_scheduled_for_subscription_on_activation(): void
     {
         $this->app->instance('env', 'local');

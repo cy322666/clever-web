@@ -93,10 +93,7 @@
             default => 'other',
         };
 
-        $trigger['display_name'] = str($trigger['name'] ?? 'Событие')
-            ->replaceStart('amoCRM: ', '')
-            ->ucfirst()
-            ->toString();
+        $trigger['display_name'] = \App\Services\Workflows\WorkflowNodeCatalog::triggerLabel($trigger['name'] ?? 'Событие');
         $trigger['search_text'] = mb_strtolower(implode(' ', [
             $trigger['display_name'],
             strip_tags((string) ($trigger['description'] ?? '')),

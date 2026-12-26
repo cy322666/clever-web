@@ -204,10 +204,7 @@ class WorkflowDependencyMap
             $triggerClass = $registry->get($type);
 
             if ($triggerClass) {
-                return str($triggerClass::name())
-                    ->replaceStart('amoCRM: ', 'amoCRM: ')
-                    ->ucfirst()
-                    ->toString();
+                return WorkflowNodeCatalog::triggerLabel($triggerClass::name());
             }
         } catch (\Throwable) {
             return $type;

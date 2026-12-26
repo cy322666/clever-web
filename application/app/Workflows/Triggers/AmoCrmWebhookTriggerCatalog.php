@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Workflows\Triggers;
 
+use App\Services\Workflows\WorkflowNodeCatalog;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
 use Filament\Schemas\Components\Component;
@@ -102,7 +103,7 @@ abstract class AmoCrmWebhookTrigger implements BaseTrigger
             Hidden::make('action')->default(static::action()),
 
             Placeholder::make('event_info')
-                ->label(static::eventName())
+                ->label(WorkflowNodeCatalog::triggerLabel(static::eventName()))
                 ->content(static::eventDescription() . ' Код события amoCRM: ' . static::eventCode() . '.'),
         ];
     }

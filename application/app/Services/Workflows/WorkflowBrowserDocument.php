@@ -44,7 +44,7 @@ final class WorkflowBrowserDocument
         $triggers = [];
         foreach (app(TriggerRegistry::class)->getAllWithMetadata() as $item) {
             $appearance = WorkflowNodeAppearance::trigger($item['type'], $item['icon']);
-            $triggers[$item['type']] = ['type' => $item['type'], 'name' => $item['name'], 'category' => 'Запуски',
+            $triggers[$item['type']] = ['type' => $item['type'], 'name' => WorkflowNodeCatalog::triggerLabel($item['name']), 'category' => 'Запуски',
                 'defaults' => app(TriggerRegistry::class)->getDefaultConfig($item['type']), 'appearance' => $appearance,
                 'catalog_visible' => WorkflowNodeCatalog::includesTrigger($item['type']),
                 'icon' => view('components.workflow-node-icon', ['appearance' => $appearance, 'attributes' => new \Illuminate\View\ComponentAttributeBag])->render()];

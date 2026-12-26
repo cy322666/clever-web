@@ -7,6 +7,7 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Schemas\WorkflowForm
 use App\Models\Workflows\Workflow as AppWorkflow;
 use App\Services\Workflows\WorkflowDependencyMap;
 use App\Services\Workflows\WorkflowFolders;
+use App\Services\Workflows\WorkflowNodeCatalog;
 use App\Services\Workflows\WorkflowSubscriptionAccess;
 use App\Workflows\Actions\WorkflowAmoCrmActionCatalog;
 use App\Workflows\Triggers\WorkflowCompletedTrigger;
@@ -489,7 +490,7 @@ class WorkflowResource extends BaseWorkflowResource
         $triggerClass = static::triggerClass($record);
 
         if ($triggerClass !== null) {
-            return $triggerClass::name();
+            return WorkflowNodeCatalog::triggerLabel($triggerClass::name());
         }
 
         return $record->trigger_type?->getLabel() ?? '—';

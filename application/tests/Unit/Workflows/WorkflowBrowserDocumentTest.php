@@ -23,6 +23,7 @@ class WorkflowBrowserDocumentTest extends TestCase
     {
         $boot = app(WorkflowBrowserDocument::class)->boot();
         $this->assertTrue($boot['triggers']['amocrm-add-lead']['catalog_visible']);
+        $this->assertSame('Добавлена сделка', $boot['triggers']['amocrm-add-lead']['name']);
         $this->assertFalse($boot['triggers']['amocrm-delete-contact']['catalog_visible']);
         $this->assertFalse($boot['triggers']['amocrm-add-customer']['catalog_visible']);
         $this->assertTrue($boot['triggers']['digital-pipeline-customer']['catalog_visible']);

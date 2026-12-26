@@ -7,6 +7,7 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowResource;
 use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource;
 use App\Models\Workflows\WorkflowRun;
 use App\Services\amoCRM\Client;
+use App\Services\Workflows\WorkflowNodeCatalog;
 use App\Workflows\Engine\WorkflowTestRunner;
 use App\Workflows\Actions\WorkflowAmoCrmActionCatalog;
 use Filament\Actions\Action;
@@ -54,14 +55,15 @@ trait HasWorkflowPageActions
         foreach ($registry->getAllWithMetadata() as $item) {
             if (!($item['available'] ?? true) || in_array($item['type'], [...WorkflowAmoCrmActionCatalog::unsupportedWorkflowTypes(), 'run_workflow', 'workflow_filter_list'], true)) continue;
             $actions[$item['type']] = $item + ['defaults' => $registry->getDefaultConfig($item['type']),
-                'catalog_visible' => \App\Services\Workflows\WorkflowNodeCatalog::includesAction($item['type'])];
+                'catalog_visible' => WorkflowNodeCatalog::includesAction($item['type'])];
         }
         $triggers = [];
         $registry = app(TriggerRegistry::class);
         foreach ($registry->getAllWithMetadata() as $item) {
             if (in_array($item['type'], ['date-condition', 'workflow-completed'], true)) continue;
+            $item['name'] = WorkflowNodeCatalog::triggerLabel($item['name']);
             $triggers[$item['type']] = $item + ['defaults' => $registry->getDefaultConfig($item['type']),
-                'catalog_visible' => \App\Services\Workflows\WorkflowNodeCatalog::includesTrigger($item['type'])];
+                'catalog_visible' => WorkflowNodeCatalog::includesTrigger($item['type'])];
         }
         $definition = array_merge($this->definition, ['trigger' => $this->trigger, 'actions' => $this->workflowActions]);
         return ['actions' => $actions, 'triggers' => $triggers,
@@ -103,10 +105,14 @@ trait HasWorkflowPageActions
             return;
         }
 
-        $this->storeTriggerNode([
+        $start = [
             'type' => $type,
             'config' => $registry->getDefaultConfig($type),
-        ]);
+        ];
+        $name = $registry->get($type)::name();
+        $label = WorkflowNodeCatalog::triggerLabel($name);
+        if ($label !== $name) $start['name'] = $label;
+        $this->storeTriggerNode($start);
         if ($replacing) unset($this->workflowInspectorDrafts[$replacingId]);
 
         $this->syncDefinition();

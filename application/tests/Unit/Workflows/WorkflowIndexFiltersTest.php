@@ -3,8 +3,10 @@
 namespace Tests\Unit\Workflows;
 
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ListWorkflows;
+use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource;
 use App\Models\User;
 use App\Models\Workflows\Workflow;
+use App\Models\Workflows\WorkflowRun;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -35,6 +37,22 @@ class WorkflowIndexFiltersTest extends TestCase
                 'status' => $status, 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
+    }
+
+    public function test_event_types_have_short_labels_in_the_scenario_list_and_run_history(): void
+    {
+        $flow = Workflow::findOrFail(1);
+        $flow->definition = [
+            'trigger' => ['type' => 'amocrm-status-lead', 'name' => 'amoCRM: сменился статус'],
+            'actions' => [],
+        ];
+        $flow->saveQuietly();
+
+        Livewire::test(ListWorkflows::class)
+            ->assertSee('Сменился статус')
+            ->assertDontSee('amoCRM: сменился статус')
+            ->assertSee('Ручной запуск');
+        $this->assertSame('Сменился статус', WorkflowRunResource::triggerDescription(WorkflowRun::findOrFail(1)));
     }
 
     public function test_native_search_finds_scenarios_and_preserves_activation(): void

@@ -5,6 +5,14 @@ namespace App\Services\Workflows;
 /** The creation menu is deliberately smaller than the runtime registry. */
 final class WorkflowNodeCatalog
 {
+    /** The registry name also serves as a fallback reference in saved expressions. */
+    public static function triggerLabel(string $name): string
+    {
+        return str_starts_with($name, 'amoCRM: ')
+            ? str($name)->after('amoCRM: ')->ucfirst()->toString()
+            : $name;
+    }
+
     /** Menu labels use the selected entity context; node names keep their full meaning. */
     public static function actionLabel(string $type, string $fallback): string
     {

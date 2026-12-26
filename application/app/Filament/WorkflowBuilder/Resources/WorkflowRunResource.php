@@ -7,6 +7,7 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowRunResource\Pages;
 use App\Models\Core\Account;
 use App\Models\Workflows\WorkflowRun;
 use App\Models\Workflows\WorkflowRunEntity;
+use App\Services\Workflows\WorkflowNodeCatalog;
 use App\Workflows\Triggers\AmoCrmWebhookTriggerCatalog;
 use App\Workflows\Triggers\GenericWebhookTrigger;
 use App\Workflows\Triggers\WorkflowCompletedTrigger;
@@ -279,7 +280,7 @@ class WorkflowRunResource extends Resource
         ];
 
         foreach (AmoCrmWebhookTriggerCatalog::classes() as $triggerClass) {
-            $names[$triggerClass::type()] = $triggerClass::name();
+            $names[$triggerClass::type()] = WorkflowNodeCatalog::triggerLabel($triggerClass::name());
         }
 
         return $names;

@@ -95,14 +95,25 @@ class WorkflowTriggerReferenceCatalogTest extends TestCase
         foreach (AmoCrmWebhookTriggerCatalog::classes() as $class) {
             [$entity, $action] = $class::payloadItemPath();
             $reference = $references[$class::type()];
+            $this->assertStringNotContainsString('amoCRM:', $reference['label']);
             $this->assertSame([$reference['shape']], $reference['body'][$entity][$action]);
             array_walk_recursive($reference['body'], fn ($value) => $this->assertNull($value));
         }
 
+        $this->assertSame('Сменился статус', $references['amocrm-status-lead']['label']);
+        $this->assertSame('WhatsApp-шаблон на одобрении', $references['amocrm-add-chat-template-review']['label']);
         $this->assertArrayHasKey('old_status_id', $references['amocrm-status-lead']['body']['leads']['status'][0]);
         $this->assertArrayNotHasKey('old_status_id', $references['amocrm-add-lead']['body']['leads']['add'][0]);
         $this->assertSame([['value' => null]], $references['amocrm-add-lead']['shape']['custom_fields'][0]['values']);
         $this->assertArrayNotHasKey('generic-webhook', $references);
+    }
+
+    public function test_short_event_labels_do_not_break_implicit_node_references_in_saved_formulas(): void
+    {
+        $definition = ['trigger' => ['type' => 'amocrm-status-lead'], 'actions' => []];
+        $context = (new WorkflowContext(['source' => 'amocrm', 'entity' => 'lead', 'item' => ['id' => 81]]))
+            ->setVariable('_node_names', WorkflowExpressionCatalog::nodeNames([], $definition));
+        $this->assertSame(81, $context->resolve('{{ $("amoCRM: сменился статус").id }}'));
     }
 
     public function test_every_amo_event_has_a_business_field_reference_without_a_recorded_run(): void

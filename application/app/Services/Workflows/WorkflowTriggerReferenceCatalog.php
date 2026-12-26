@@ -127,7 +127,7 @@ final class WorkflowTriggerReferenceCatalog
                 $shape['custom_fields'] = [['id' => null, 'name' => null, 'values' => [['value' => null]]]];
             }
             $references[$type] = [
-                'label' => $class::name(),
+                'label' => WorkflowNodeCatalog::triggerLabel($class::name()),
                 'fields' => $fields,
                 'shape' => $shape,
                 'body' => [$entityKey => [$actionKey => [$shape]]],

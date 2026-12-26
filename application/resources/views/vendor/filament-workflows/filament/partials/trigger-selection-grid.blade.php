@@ -221,10 +221,9 @@
                     @foreach($group['items'] as $trigger)
                         @php
                             $type = (string) ($trigger['type'] ?? '');
-                            $name = str($trigger['name'] ?? __('filament-workflows::workflows.builder.selection.unknown'))
-                                ->replaceStart('amoCRM: ', '')
-                                ->ucfirst()
-                                ->toString();
+                            $name = \App\Services\Workflows\WorkflowNodeCatalog::triggerLabel(
+                                $trigger['name'] ?? __('filament-workflows::workflows.builder.selection.unknown')
+                            );
                             $description = trim(strip_tags((string) ($trigger['description'] ?? '')));
 
                             if ($type === 'manual') {
