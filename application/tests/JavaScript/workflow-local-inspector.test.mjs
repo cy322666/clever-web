@@ -1,7 +1,7 @@
 import {compactInspectorSections} from '../../resources/js/workflow-inspector-sections.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WorkflowLocalInspector, inspectorRule, inspectorSource, withKnownInspectorPaths} from '../../resources/js/workflow-local-inspector.mjs';
+import {WorkflowLocalInspector, installLocalInspector, inspectorRule, inspectorSource, withKnownInspectorPaths} from '../../resources/js/workflow-local-inspector.mjs';
 import {clone,setPath} from '../../resources/js/workflow-browser-document.mjs';
 
 function fixture() {
@@ -51,6 +51,44 @@ test('changes survive node switching and preserve credentials, unknown keys and 
     assert.equal(wire.workflowActions[1].config.id,'{{ $json.order_id }}');
     assert.equal(wire.definition.vendor,'preserve');
     assert.equal(Object.hasOwn(wire.workflowActions[1].config,'operation_variant'),false);
+});
+
+test('query mode uses local Filament options and refreshes dependent choices without a server schema', async () => {
+    const {wire, local:{boot}, writes} = fixture();
+    const options = {'leads.list':'Список', 'leads.one':'По ID'};
+    const field = boot.schemas['action:amocrm_read'][0];
+    field.options = {dependency:'operation', cases:Object.keys(options).map(value => ({value, result:options}))};
+    // Inspect the configuration handed to Filament without mounting a browser.
+    const widgetModule = 'data:text/javascript,export default config => config';
+    const previous = globalThis.window;
+    let local;
+    try {
+        globalThis.window = {workflowDraftFor:()=>null};
+        local = installLocalInspector({$wire:wire}, {...boot, selectUrl:widgetModule, codeEditorUrl:widgetModule}, {querySelector:()=>null});
+        await local.widgetsReady;
+    } finally {
+        if (previous === undefined) delete globalThis.window;
+        else globalThis.window = previous;
+    }
+    local.open('action:read');
+    local.controls.set('mode', {field,indexes:[]});
+    const mode = local.selectField('mode');
+    assert.equal(mode.hasDynamicOptions, false);
+    assert.equal(mode.hasDynamicSearchResults, false);
+    assert.equal(mode.initialOptionLabel, 'По ID');
+    assert.deepEqual(mode.options.map(item => [item.value,item.label]), Object.entries(options));
+
+    const preset = {path:'with_preset', searchable:true, options:{dependency:'operation',
+        cases:[{value:'leads.one',result:{tags:'Теги'}}, {value:'leads.list',result:{contacts:'Контакты'}}]}};
+    local.controls.set('preset', {field:preset,indexes:[]});
+    const choice = local.selectField('preset');
+    assert.equal(choice.options[0].label, 'Теги');
+    assert.deepEqual(writes, []);
+    choice.select = {originalOptions:choice.options, populateLabelRepositoryFromOptions(){}, renderOptions(){}, updateSelectedDisplay(){}};
+    local.config.operation = 'leads.list';
+    choice.refreshLocalSelect();
+    assert.equal(choice.select.originalOptions[0].label, 'Контакты');
+    assert.deepEqual(choice.select.options, choice.select.originalOptions);
 });
 
 test('query mode and response presets update the JSON locally',async()=>{

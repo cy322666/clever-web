@@ -886,24 +886,32 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
         const {field,indexes} = local.controls.get(key), path=at(field.path,indexes);
         const initial=local.value(path) ?? (field.multiple ? [] : null);
         const options = () => Object.entries(local.rule(field.options,indexes)||{}).map(([value,label]) => ({value:String(value),label:String(label),isDisabled:false}));
-        const label = () => local.value(path) == null || local.value(path)==='' ? null : options().find(item=>String(item.value)===String(local.value(path)))?.label ?? String(local.value(path));
+        const initialOptions = options();
+        const label = value => initialOptions.find(item => item.value === String(value))?.label ?? String(value);
         const widget = local.selectFactory({
             canOptionLabelsWrap:true,canSelectPlaceholder:true,
-            getOptionLabelUsing:async()=>label(), getOptionLabelsUsing:async()=>options().filter(item=>(local.value(path)||[]).map(String).includes(item.value)),
-            getOptionsUsing:async()=>options(),getSearchResultsUsing:async query=>options().filter(item=>item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase())),
-            hasDynamicOptions:true,hasDynamicSearchResults:false,hasInitialNoOptionsMessage:false,
-            initialOptionLabel:label(),initialOptionLabels:field.multiple?options().filter(item=>(local.value(path)||[]).map(String).includes(item.value)):[],
+            // Filament's dynamic mode requires a mounted server schema. This editor
+            // already has all candidates and recomputes dependent lists on refresh.
+            hasDynamicOptions:false,hasDynamicSearchResults:false,hasInitialNoOptionsMessage:true,
+            initialOptionLabel:!field.multiple && initial != null && initial !== '' ? label(initial) : null,
+            initialOptionLabels:field.multiple && Array.isArray(initial) ? initial.map(value => ({value:String(value),label:label(value)})) : [],
             initialState:initial,state:initial,
             isAutofocused:false,isDisabled:false,isHtmlAllowed:false,isMultiple:Boolean(field.multiple),isReorderable:false,isSearchable:Boolean(field.searchable),
             livewireId:'browser-inspector',statePath:path,loadingMessage:'Загрузка…',maxItems:null,maxItemsMessage:'',
-            noOptionsMessage:'Нет вариантов',noSearchResultsMessage:'Ничего не найдено',options:options(),optionsLimit:50,
+            noOptionsMessage:'Нет вариантов',noSearchResultsMessage:'Ничего не найдено',options:initialOptions,optionsLimit:50,
             placeholder:local.rule(field.placeholder,indexes)||'Выберите значение',position:null,searchDebounce:0,searchingMessage:'Поиск…',searchPrompt:'Поиск',searchableOptionFields:['label'],
         });
         const originalInit=widget.init;
         widget.init=function() { originalInit?.call(this); this.$watch('state',value=>local.set(path,value)); };
         widget.refreshLocalSelect=function() {
-            const next=options();
-            if (!equal(this.select.options,next)) {this.select.options=next;this.select.originalOptions=clone(next);this.select.renderOptions();}
+            const next=options(), select=this.select;
+            if (!equal(select.originalOptions,next)) {
+                select.originalOptions=clone(next);
+                select.populateLabelRepositoryFromOptions(next);
+                if (select.searchQuery) select.filterOptions(select.searchQuery);
+                else {select.options=next;select.renderOptions();}
+                select.updateSelectedDisplay();
+            }
             const state=local.value(path) ?? (field.multiple ? [] : null);
             if (!equal(this.state,state)) this.state=state;
         };
