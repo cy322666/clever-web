@@ -63,11 +63,6 @@ jobs:
       FILESYSTEM_DISK: local
       TELESCOPE_ENABLED: false
       COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
-      PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
-      PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
-      PROD_SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
-      PROD_SSH_PORT: ${{ secrets.PROD_SSH_PORT || '22' }}
-      PROD_PROJECT_PATH: ${{ secrets.PROD_PROJECT_PATH }}
 
     steps:
       - name: Checkout
@@ -89,34 +84,20 @@ jobs:
           cache-dependency-path: application/package-lock.json
 
       - name: Prepare Composer Auth
+        env:
+          PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
+          PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
+          PROD_SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
+          PROD_SSH_PORT: ${{ secrets.PROD_SSH_PORT || '22' }}
+          PROD_SSH_FINGERPRINT: ${{ secrets.PROD_SSH_FINGERPRINT }}
+          PROD_PROJECT_PATH: ${{ secrets.PROD_PROJECT_PATH }}
         run: |
-          if grep -q "filament-workflow-engine.composer.sh" composer.lock composer.json; then
-            if [ -n "${COMPOSER_AUTH:-}" ]; then
-              echo "COMPOSER_AUTH is configured through GitHub secret."
-              exit 0
-            fi
-
-            if [ -n "${PROD_SSH_HOST:-}" ] && [ -n "${PROD_SSH_USER:-}" ] && [ -n "${PROD_SSH_PRIVATE_KEY:-}" ] && [ -n "${PROD_PROJECT_PATH:-}" ]; then
-              mkdir -p ~/.ssh
-              chmod 700 ~/.ssh
-              printf '%s\n' "$PROD_SSH_PRIVATE_KEY" > ~/.ssh/production_ci_key
-              chmod 600 ~/.ssh/production_ci_key
-
-              ssh-keyscan -p "${PROD_SSH_PORT:-22}" "$PROD_SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-
-              if scp -q -P "${PROD_SSH_PORT:-22}" -i ~/.ssh/production_ci_key \
-                -o IdentitiesOnly=yes \
-                -o StrictHostKeyChecking=accept-new \
-                "${PROD_SSH_USER}@${PROD_SSH_HOST}:${PROD_PROJECT_PATH%/}/application/auth.json" \
-                auth.json; then
-                chmod 600 auth.json
-                echo "Composer auth.json loaded from production host."
-                exit 0
-              fi
-            fi
-
-            echo "::error::Composer auth is not configured. Set COMPOSER_AUTH repository secret or make production auth.json available through PROD_SSH_* secrets."
-            exit 1
+          if grep -q "filament-workflow-engine.composer.sh" composer.lock composer.json && [[ -z "${COMPOSER_AUTH:-}" ]]; then
+            trap 'rm -rf -- "$RUNNER_TEMP/clever-production-ssh"' EXIT
+            bash ../ops/deploy/prepare-ssh.sh
+            umask 077
+            scp -q -F "$RUNNER_TEMP/clever-production-ssh/config" \
+              "clever-production:${PROD_PROJECT_PATH%/}/application/auth.json" auth.json
           fi
 
       - name: Validate Composer Files
@@ -134,10 +115,13 @@ jobs:
       - name: Install Composer Dependencies
         run: composer install --no-interaction --prefer-dist --no-progress --no-ansi
 
-      - name: Build JavaScript Runtime
+      - name: Build release with the installed Composer templates
         run: |
           npm ci --no-audit --no-fund
-          node scripts/build-workflow-runtime.mjs
+          npm run build
+          git rev-parse HEAD > public/build/.source-commit
+          tar -C "$GITHUB_WORKSPACE" -czf "$RUNNER_TEMP/clever-release.tar.gz" \
+            application/public/build application/bootstrap/workflow-runtime ops/deploy/production.sh
 
       - name: Prepare Laravel Environment
         run: |
@@ -177,11 +161,22 @@ jobs:
             ./vendor/bin/phpunit --stop-on-failure
           fi
 
+      - name: Publish tested build
+        uses: actions/upload-artifact@v4
+        with:
+          name: clever-release-${{ github.sha }}
+          path: ${{ runner.temp }}/clever-release.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
   deploy:
     name: Deploy to Production
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    needs:
-      - ci-tests
+    timeout-minutes: 35
+    needs: ci-tests
     environment:
       name: production
 
@@ -189,364 +184,40 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate Production Secrets
-        env:
-          PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
-          PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
-          PROD_SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
-          PROD_PROJECT_PATH: ${{ secrets.PROD_PROJECT_PATH }}
-          PROD_APP_URL: ${{ secrets.PROD_APP_URL }}
-        run: |
-          missing=0
-          require_secret() {
-            if [ -z "$2" ]; then
-              echo "::error::$1 is empty. Set it in GitHub repository secrets."
-              missing=1
-            fi
-          }
-
-          require_secret PROD_SSH_HOST "$PROD_SSH_HOST"
-          require_secret PROD_SSH_USER "$PROD_SSH_USER"
-          require_secret PROD_SSH_PRIVATE_KEY "$PROD_SSH_PRIVATE_KEY"
-          require_secret PROD_PROJECT_PATH "$PROD_PROJECT_PATH"
-          require_secret PROD_APP_URL "$PROD_APP_URL"
-
-          exit "$missing"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: application/package-lock.json
-
-      - name: Build Frontend Assets
-        working-directory: application
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          git rev-parse HEAD > public/build/.source-commit
-
-      - name: Upload Frontend Assets
-        uses: appleboy/scp-action@v1.0.0
-        with:
-          host: ${{ secrets.PROD_SSH_HOST }}
-          username: ${{ secrets.PROD_SSH_USER }}
-          key: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
-          port: ${{ secrets.PROD_SSH_PORT || '22' }}
-          fingerprint: ${{ secrets.PROD_SSH_FINGERPRINT }}
-          timeout: 120s
-          source: application/public/build,application/bootstrap/workflow-runtime
-          target: /tmp/clever-web-deploy-${{ github.sha }}
-          overwrite: true
-
-      - name: Deploy via SSH with rollback
-        id: production_deploy
-        continue-on-error: true
-        uses: appleboy/ssh-action@v1.2.0
-        env:
-          DEPLOY_SHA: ${{ github.sha }}
-          DEPLOY_BRANCH: ${{ github.ref_name }}
-          PROJECT_PATH: ${{ secrets.PROD_PROJECT_PATH }}
-          COMPOSE_FILES: ${{ secrets.PROD_COMPOSE_FILES }}
-          APP_HEALTHCHECK_URL: ${{ secrets.PROD_APP_URL }}
-          AUTO_MIGRATE: ${{ secrets.PROD_AUTO_MIGRATE }}
-          ASSET_PATH: /tmp/clever-web-deploy-${{ github.sha }}/application
-        with:
-          host: ${{ secrets.PROD_SSH_HOST }}
-          username: ${{ secrets.PROD_SSH_USER }}
-          key: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
-          port: ${{ secrets.PROD_SSH_PORT || '22' }}
-          fingerprint: ${{ secrets.PROD_SSH_FINGERPRINT }}
-          timeout: 120s
-          command_timeout: 30m
-          envs: DEPLOY_SHA,DEPLOY_BRANCH,PROJECT_PATH,COMPOSE_FILES,APP_HEALTHCHECK_URL,AUTO_MIGRATE,ASSET_PATH
-          script: |
-            set -Eeuo pipefail
-
-            if [ -z "${PROJECT_PATH:-}" ]; then
-              echo "PROJECT_PATH is empty (set PROD_PROJECT_PATH secret)."
-              exit 1
-            fi
-
-            COMPOSE_FILES="${COMPOSE_FILES:--f docker-compose.yml -f monitoring/docker-compose.monitoring.prod.yml}"
-            AUTO_MIGRATE="${AUTO_MIGRATE:-true}"
-
-            compose_cmd() {
-              # shellcheck disable=SC2086
-              docker compose --env-file application/.env ${COMPOSE_FILES} "$@"
-            }
-
-            HOST_NGINX_HELPER=""
-            REBUILD_IMAGES=false
-            RELEASE_BACKUP=""
-
-            start_application() {
-              # Retain the helper across git checkout when rolling back old revisions.
-              if [ -f ops/nginx/configure-host.py ]; then
-                if [ -z "$HOST_NGINX_HELPER" ]; then
-                  HOST_NGINX_HELPER="$(mktemp /tmp/clever-web-nginx.XXXXXX)"
-                fi
-                cp ops/nginx/configure-host.py "$HOST_NGINX_HELPER"
-              fi
-
-              local image_args=(--no-build)
-              if [ "$REBUILD_IMAGES" = "true" ]; then
-                image_args=(--build)
-              fi
-
-              # Older revisions use a web container or artisan serve on port 8080.
-              if compose_cmd config --services | grep -qx web; then
-                compose_cmd up -d "${image_args[@]}" postgresql app supervisor web
-              else
-                compose_cmd up -d "${image_args[@]}" postgresql app supervisor
-              fi
-
-              if [ -n "$HOST_NGINX_HELPER" ]; then
-                python3 "$HOST_NGINX_HELPER" --project-path "$PWD"
-              fi
-
-              # Monitoring is part of the production stack, not an optional add-on.
-              local monitoring_services=()
-              local service
-              for service in alertmanager prometheus grafana; do
-                if compose_cmd config --services | grep -qx "$service"; then
-                  monitoring_services+=("$service")
-                fi
-              done
-              if [ "${#monitoring_services[@]}" -gt 0 ]; then
-                compose_cmd up -d --no-build --force-recreate --remove-orphans "${monitoring_services[@]}"
-              fi
-            }
-
-            runtime_healthcheck() {
-              if [ -f ops/nginx/clever-web-app.conf.template ]; then
-                curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 \
-                  --resolve app.clevercrm.pro:443:127.0.0.1 https://app.clevercrm.pro/up
-              else
-                curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 http://127.0.0.1:8080/up
-              fi
-            }
-
-            external_healthcheck() {
-              local healthcheck_url="${APP_HEALTHCHECK_URL%/}"
-              [ -n "$healthcheck_url" ] || return 0
-
-              case "$healthcheck_url" in
-                */up) ;;
-                *) healthcheck_url="${healthcheck_url}/up" ;;
-              esac
-
-              curl -fsS --connect-timeout 5 --max-time 15 "$healthcheck_url"
-            }
-
-            cd "$PROJECT_PATH"
-
-            if [ -f ops/nginx/configure-host.py ]; then
-              HOST_NGINX_HELPER="$(mktemp /tmp/clever-web-nginx.XXXXXX)"
-              cp ops/nginx/configure-host.py "$HOST_NGINX_HELPER"
-            fi
-            trap '[ -z "$HOST_NGINX_HELPER" ] || rm -f "$HOST_NGINX_HELPER"' EXIT
-
-            CURRENT_COMMIT=""
-
-            rollback() {
-              local exit_code="$1"
-              local failed_line="$2"
-              local failed_command="$3"
-              trap - ERR
-
-              failed_command="${failed_command//$'\n'/ }"
-              printf 'exit=%s; line=%s; command=%s\n' \
-                "$exit_code" "$failed_line" "$failed_command" \
-                > /tmp/clever-web-deploy-error
-
-              echo "Deployment failed, starting code rollback..."
-
-              # Release port 8080 before restoring a revision using artisan serve.
-              if compose_cmd config --services | grep -qx web; then
-                compose_cmd stop web || true
-              fi
-
-              if [ -n "$CURRENT_COMMIT" ]; then
-                if ! bash ops/deploy/assert-clean-tree.sh; then
-                  echo 'Rollback stopped: unexpected source changes need reconciliation. Nothing overwritten.' >&2
-                  exit "$exit_code"
-                fi
-
-                echo "Reverting code to ${CURRENT_COMMIT}"
-                git checkout -B "$DEPLOY_BRANCH" "$CURRENT_COMMIT"
-                if [ -n "$RELEASE_BACKUP" ]; then
-                  tar -xzf "$RELEASE_BACKUP/assets.tar.gz"
-                fi
-              fi
-
-              # Rollback reuses the images that were running before deployment.
-              REBUILD_IMAGES=false
-              start_application
-              compose_cmd exec -T app php artisan optimize:clear || true
-              compose_cmd exec -T app php artisan optimize || true
-
-              # Older Alpine app images chown these shared paths to UID 82.
-              # Wait until their startup chown has finished before restoring the queue user's ownership.
-              local attempt runtime_ready=false supervisor_uid supervisor_gid
-              for ((attempt = 0; attempt < 30; attempt++)); do
-                if [ "$(runtime_healthcheck 2>/dev/null)" = "OK" ]; then
-                  runtime_ready=true
-                  break
-                fi
-                sleep 1
-              done
-              if [ "$runtime_ready" != "true" ]; then
-                echo "Rollback HTTP readiness failed; runtime ownership was not changed." >&2
-                exit "$exit_code"
-              fi
-
-              supervisor_uid="$(compose_cmd exec -T supervisor id -u www-data)"
-              supervisor_gid="$(compose_cmd exec -T supervisor id -g www-data)"
-              compose_cmd exec -T --user root app chown -R "$supervisor_uid:$supervisor_gid" storage bootstrap/cache
-              compose_cmd exec -T --user "$supervisor_uid:$supervisor_gid" supervisor sh -c \
-                'test -w /var/www/html/storage && test -w /var/www/html/bootstrap/cache'
-
-              compose_cmd exec -T --user www-data supervisor php artisan horizon:terminate || true
-
-              external_healthcheck >/dev/null || true
-              echo "Rollback completed."
-              exit "$exit_code"
-            }
-
-            trap 'rollback "$?" "$LINENO" "$BASH_COMMAND"' ERR
-
-            git fetch origin "$DEPLOY_BRANCH" --prune
-
-            if ! git cat-file -e "${DEPLOY_SHA}^{commit}" 2>/dev/null; then
-              git fetch origin "$DEPLOY_SHA"
-            fi
-
-            CURRENT_COMMIT="$(git rev-parse HEAD)"
-            echo "Current commit: $CURRENT_COMMIT"
-            echo "Target commit:  $DEPLOY_SHA"
-
-            if ! git diff --quiet "$CURRENT_COMMIT" "$DEPLOY_SHA" -- \
-              docker docker-compose.yml monitoring/docker-compose.monitoring.prod.yml; then
-              REBUILD_IMAGES=true
-              echo "Docker configuration changed; images will be rebuilt."
-            else
-              echo "Docker configuration unchanged; existing images will be reused."
-            fi
-
-            # Never silently stash, restore or overwrite production drift.
-            if ! git show "${DEPLOY_SHA}:ops/deploy/assert-clean-tree.sh" | bash; then
-              trap - ERR
-              exit 1
-            fi
-
-            mkdir -p backups
-            RELEASE_BACKUP="$(mktemp -d "$PWD/backups/git-release-${DEPLOY_SHA:0:12}.XXXXXX")"
-            printf '%s\n' "$CURRENT_COMMIT" > "$RELEASE_BACKUP/commit"
-            tar -czf "$RELEASE_BACKUP/assets.tar.gz" \
-              application/public/build application/bootstrap/workflow-runtime
-
-            git checkout -B "$DEPLOY_BRANCH" "$DEPLOY_SHA"
-
-            test -f "$ASSET_PATH/public/build/manifest.json"
-            test "$(cat "$ASSET_PATH/public/build/.source-commit")" = "$DEPLOY_SHA"
-            test -f "$ASSET_PATH/bootstrap/workflow-runtime/run-javascript.mjs"
-            mkdir -p application/public/build application/bootstrap/workflow-runtime
-            cp -a "$ASSET_PATH/public/build/." application/public/build/
-            cp -a "$ASSET_PATH/bootstrap/workflow-runtime/." application/bootstrap/workflow-runtime/
-
-            start_application
-
-            compose_cmd exec -T --user www-data app php artisan optimize:clear
-
-            if [ "$AUTO_MIGRATE" = "true" ]; then
-              compose_cmd exec -T --user www-data app php artisan migrate --force
-            else
-              echo "AUTO_MIGRATE=false, skipping migrations."
-            fi
-
-            compose_cmd exec -T --user www-data app php artisan optimize
-
-            # Horizon is long-lived; let current jobs finish and respawn with this release.
-            # Run inside its own container so Horizon targets the correct master hostname.
-            compose_cmd exec -T --user www-data supervisor php artisan horizon:terminate
-            sleep 5
-
-            # optimize:clear removes the scheduler heartbeat from the shared cache.
-            # Give schedule:work enough time to write the next one before failing deploy.
-            smoke_ready=false
-            for ((attempt = 1; attempt <= 15; attempt++)); do
-              if compose_cmd exec -T --user www-data app php artisan app:smoke --strict && \
-                compose_cmd exec -T --user www-data supervisor php artisan horizon:status; then
-                smoke_ready=true
-                break
-              fi
-              echo "Smoke check is not ready yet (${attempt}/15); retrying in 5s."
-              sleep 5
-            done
-            if [ "$smoke_ready" != "true" ]; then
-              echo "Strict smoke and queue checks did not pass within 75 seconds." >&2
-              # A bare exit does not invoke ERR, leaving a failed release deployed.
-              false
-            fi
-
-            bash ops/deploy/assert-clean-tree.sh "$DEPLOY_SHA"
-            test "$(cat application/public/build/.source-commit)" = "$DEPLOY_SHA"
-            external_healthcheck >/dev/null
-
-            trap - ERR
-            rm -f /tmp/clever-web-deploy-error
-
-            echo "Pruning stopped containers and unused images older than 7 days..."
-            docker container prune -f --filter "until=168h" || \
-              echo "Warning: stopped container cleanup failed."
-            docker image prune -a -f --filter "until=168h" || \
-              echo "Warning: unused image cleanup failed."
-
-            echo "Deploy successful on ${DEPLOY_SHA}"
-
-      - name: Report production deploy failure
-        if: steps.production_deploy.outcome == 'failure'
+      - name: Prepare verified production SSH
         env:
           PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
           PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
           PROD_SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
           PROD_SSH_PORT: ${{ secrets.PROD_SSH_PORT || '22' }}
           PROD_SSH_FINGERPRINT: ${{ secrets.PROD_SSH_FINGERPRINT }}
+        run: bash ops/deploy/prepare-ssh.sh
+
+      - name: Download tested build
+        uses: actions/download-artifact@v4
+        with:
+          name: clever-release-${{ github.sha }}
+          path: ${{ runner.temp }}/clever-build
+
+      - name: Upload build and deploy with rollback
+        env:
+          PROJECT_PATH: ${{ secrets.PROD_PROJECT_PATH }}
+          APP_HEALTHCHECK_URL: ${{ secrets.PROD_APP_URL }}
+          AUTO_MIGRATE: ${{ secrets.PROD_AUTO_MIGRATE || 'true' }}
+          COMPOSE_FILES: ${{ secrets.PROD_COMPOSE_FILES }}
         run: |
-          set -Eeuo pipefail
-          key_path="$RUNNER_TEMP/clever-production-key"
-          known_hosts_path="$RUNNER_TEMP/clever-production-known-hosts"
-
-          printf '%s\n' "$PROD_SSH_PRIVATE_KEY" > "$key_path"
-          chmod 600 "$key_path"
-          ssh-keyscan -p "$PROD_SSH_PORT" "$PROD_SSH_HOST" > "$known_hosts_path" 2>/dev/null
-
-          if [ -n "$PROD_SSH_FINGERPRINT" ] && \
-            ! ssh-keygen -lf "$known_hosts_path" -E sha256 | awk '{ print $2 }' | grep -Fxq "$PROD_SSH_FINGERPRINT"; then
-            echo '::error title=Production deploy failed::Production SSH host fingerprint mismatch.'
-            exit 1
-          fi
-
-          details="$(ssh -i "$key_path" -p "$PROD_SSH_PORT" \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$known_hosts_path" \
-            "$PROD_SSH_USER@$PROD_SSH_HOST" \
-            'cat /tmp/clever-web-deploy-error 2>/dev/null || true')"
-
-          if [ -z "$details" ]; then
-            details='Remote deploy failed before diagnostic details were recorded.'
-          fi
-
-          details="${details//$'\n'/ }"
-          echo "::error title=Production deploy failed::$details"
-          exit 1
+          set -euo pipefail
+          : "${PROJECT_PATH:?Missing production checkout}" "${APP_HEALTHCHECK_URL:?Missing application URL}"
+          config="$RUNNER_TEMP/clever-production-ssh/config"
+          stage=$(ssh -n -F "$config" clever-production 'mktemp -d /tmp/clever-web-deploy.XXXXXXXXXX')
+          [[ "$stage" =~ ^/tmp/clever-web-deploy\.[a-zA-Z0-9]{10}$ ]]
+          trap 'ssh -n -F "$config" clever-production "rm -rf -- $stage" || true' EXIT
+          ssh -F "$config" clever-production "tar -xzf - --no-same-owner -C $stage" < "$RUNNER_TEMP/clever-build/clever-release.tar.gz"
+          printf -v command 'bash %q %q %q %q %q %q %q %q' "$stage/ops/deploy/production.sh" \
+            "$GITHUB_SHA" "$GITHUB_REF_NAME" "$PROJECT_PATH" "$stage/application" "$APP_HEALTHCHECK_URL" "$AUTO_MIGRATE" "$COMPOSE_FILES"
+          ssh -n -F "$config" clever-production "$command"
 
       - name: Verify public production healthcheck
-        if: steps.production_deploy.outcome == 'success'
         env:
           PROD_APP_URL: ${{ secrets.PROD_APP_URL }}
         run: |
@@ -570,4 +241,4 @@ jobs:
 
       - name: Remove production SSH key
         if: always()
-        run: rm -f "$RUNNER_TEMP/clever-production-key" "$RUNNER_TEMP/clever-production-known-hosts"
+        run: rm -rf -- "$RUNNER_TEMP/clever-production-ssh"

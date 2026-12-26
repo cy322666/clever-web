@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 
-const workflow = readFileSync(new URL('../../../.github/workflows/deploy-prod.yml', import.meta.url), 'utf8');
-const forward = workflow.slice(workflow.indexOf('            git checkout -B "$DEPLOY_BRANCH" "$DEPLOY_SHA"'));
+const release = readFileSync(new URL('../../../ops/deploy/production.sh', import.meta.url), 'utf8');
+const cutover = release.indexOf('git merge --ff-only "$DEPLOY_SHA"');
+assert.ok(cutover > 0);
+const forward = release.slice(cutover);
 
 test('deployment checks the real app user and gracefully reloads Horizon in its own container', () => {
     for (const command of ['optimize:clear', 'migrate --force', 'optimize', 'app:smoke --strict']) {
@@ -17,10 +19,10 @@ test('deployment checks the real app user and gracefully reloads Horizon in its 
 });
 
 test('exhausted post-deploy checks invoke rollback rather than bypassing the ERR trap', () => {
-    const start = workflow.indexOf('            smoke_ready=false');
-    const end = workflow.indexOf('            bash ops/deploy/assert-clean-tree.sh "$DEPLOY_SHA"', start);
+    const start = forward.indexOf('smoke_ready=false');
+    const end = forward.indexOf('bash ops/deploy/assert-clean-tree.sh "$DEPLOY_SHA"', start);
     assert.ok(start > 0 && end > start);
-    const check = workflow.slice(start, end);
+    const check = forward.slice(start, end);
     for (const succeeds of [true, false]) {
         const result = spawnSync('bash', ['-c', `
 set -Eeuo pipefail
