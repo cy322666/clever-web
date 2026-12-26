@@ -121,7 +121,7 @@ jobs:
           npm run build
           git rev-parse HEAD > public/build/.source-commit
           tar -C "$GITHUB_WORKSPACE" -czf "$RUNNER_TEMP/clever-release.tar.gz" \
-            application/public/build application/bootstrap/workflow-runtime ops/deploy/production.sh
+            application/public/build application/bootstrap/workflow-runtime ops/deploy/prepare-ssh.sh
 
       - name: Prepare Laravel Environment
         run: |
@@ -130,6 +130,9 @@ jobs:
 
       - name: Run Migrations
         run: php artisan migrate --force
+
+      - name: Check deployment artifact verification
+        run: python3 -B -m unittest discover -s tests/Deployment
 
       - name: Check JavaScript and Panel Error Loop Protection
         run: |
@@ -180,42 +183,35 @@ jobs:
     environment:
       name: production
 
+    permissions:
+      actions: read
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare verified production SSH
-        env:
-          PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
-          PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
-          PROD_SSH_PRIVATE_KEY: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
-          PROD_SSH_PORT: ${{ secrets.PROD_SSH_PORT || '22' }}
-          PROD_SSH_HOST_KEY: ${{ secrets.PROD_SSH_HOST_KEY }}
-        run: bash ops/deploy/prepare-ssh.sh
-
       - name: Download tested build
         uses: actions/download-artifact@v4
         with:
           name: clever-release-${{ github.sha }}
           path: ${{ runner.temp }}/clever-build
 
-      - name: Upload build and deploy with rollback
+      - name: Prepare verified production SSH
         env:
-          PROJECT_PATH: ${{ secrets.PROD_PROJECT_PATH }}
-          APP_HEALTHCHECK_URL: ${{ secrets.PROD_APP_URL }}
+          PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
+          PROD_SSH_USER: clever-deploy
+          PROD_SSH_PRIVATE_KEY: ${{ secrets.PROD_DEPLOY_PRIVATE_KEY }}
+          PROD_SSH_PORT: ${{ secrets.PROD_SSH_PORT || '22' }}
+          PROD_SSH_HOST_KEY: ${{ secrets.PROD_SSH_HOST_KEY }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/clever-build/clever-release.tar.gz" -C "$RUNNER_TEMP/clever-build" ops/deploy/prepare-ssh.sh
+          bash "$RUNNER_TEMP/clever-build/ops/deploy/prepare-ssh.sh"
+
+      - name: Deploy tested GitHub artifact
+        env:
+          ACTIONS_READ_TOKEN: ${{ github.token }}
           AUTO_MIGRATE: ${{ secrets.PROD_AUTO_MIGRATE || 'true' }}
-          COMPOSE_FILES: ${{ secrets.PROD_COMPOSE_FILES }}
         run: |
           set -euo pipefail
-          : "${PROJECT_PATH:?Missing production checkout}" "${APP_HEALTHCHECK_URL:?Missing application URL}"
-          config="$RUNNER_TEMP/clever-production-ssh/config"
-          stage=$(ssh -n -F "$config" clever-production 'mktemp -d /tmp/clever-web-deploy.XXXXXXXXXX')
-          [[ "$stage" =~ ^/tmp/clever-web-deploy\.[a-zA-Z0-9]{10}$ ]]
-          trap 'ssh -n -F "$config" clever-production "rm -rf -- $stage" || true' EXIT
-          ssh -F "$config" clever-production "tar -xzf - --no-same-owner -C $stage" < "$RUNNER_TEMP/clever-build/clever-release.tar.gz"
-          printf -v command 'bash %q %q %q %q %q %q %q %q' "$stage/ops/deploy/production.sh" \
-            "$GITHUB_SHA" "$GITHUB_REF_NAME" "$PROJECT_PATH" "$stage/application" "$APP_HEALTHCHECK_URL" "$AUTO_MIGRATE" "$COMPOSE_FILES"
-          ssh -n -F "$config" clever-production "$command"
+          jq -nc '{run: env.GITHUB_RUN_ID, sha: env.GITHUB_SHA, token: env.ACTIONS_READ_TOKEN, migrate: env.AUTO_MIGRATE}' |
+            ssh -T -F "$RUNNER_TEMP/clever-production-ssh/config" clever-production release
 
       - name: Verify public production healthcheck
         env:

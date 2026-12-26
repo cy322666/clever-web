@@ -1,55 +1,32 @@
-# CI/CD: GitHub -> Production с автооткатом
+# Автодеплой на production
 
-Этот проект теперь поддерживает workflow:
+После push в `master` или `main` GitHub Actions устанавливает Composer-пакеты, собирает frontend и запускает тесты. Успешный CI публикует сборку с SHA коммита. На текущем сервере рабочая ветка `master`.
 
-- `.github/workflows/deploy-prod.yml`
+GitHub Actions подключается по SSH как `clever-deploy`. Для этого пользователя разрешён единственный обработчик релиза. Он проверяет активный запуск workflow, результат тестов, SHA и контрольную сумму архива через API GitHub. Для чтения сборки обработчик получает временный токен этого задания с правом `actions: read` через stdin.
 
-Логика:
+Сервер обновляет чистый checkout `/srv/clever-web` до вершины ветки через `git merge --ff-only`, устанавливает проверенную сборку, выполняет миграции и обновляет кеши. Для контейнеров используется `/srv/clever-config/compose`, для мониторинга дополнительно подключается `/srv/clever-config/monitoring.env`. Релиз проверяет Horizon, `app:smoke --strict` и ответ `OK` на `/up`. При сбое после обновления кода обработчик проверяет состояние checkout и откатывает код и сборку. Миграции должны допускать возврат к предыдущему коду.
 
-1. При push в `master` или `main` CI устанавливает зависимости Composer, собирает frontend и запускает тесты.
-2. После успешных тестов deploy загружает архив этой же сборки на сервер через OpenSSH.
-3. На сервер выкатывается commit из GitHub (`github.sha`), поднимаются контейнеры.
-4. Выполняются:
-    - `php artisan optimize:clear`
-    - `php artisan migrate --force`
-    - `php artisan optimize`
-    - `php artisan app:smoke --strict`
-    - `curl <PROD_APP_URL>/up`
-5. Если любой шаг падает: выполняется rollback к предыдущему commit и перезапуск сервисов.
-6. База данных не удаляется и не восстанавливается из дампа автоматически.
+## Настройки GitHub
 
-## GitHub Secrets (обязательно)
+Секреты окружения `production` имеют приоритет над одноимёнными секретами репозитория.
 
-Добавьте в репозитории (`Settings -> Secrets and variables -> Actions`):
+| Секрет | Значение |
+| --- | --- |
+| `PROD_SSH_HOST`, `PROD_SSH_PORT` | Хост SSH и порт (по умолчанию 22) |
+| `PROD_SSH_HOST_KEY` | Тип и публичный ключ из `/etc/ssh/ssh_host_ed25519_key.pub`, полученный через доверенное подключение |
+| `PROD_DEPLOY_PRIVATE_KEY` | Закрытая часть отдельного ключа пользователя `clever-deploy` |
+| `PROD_APP_URL` | Внешний адрес для проверки приложения |
+| `PROD_AUTO_MIGRATE` | Запуск миграций, по умолчанию `true` |
+| `COMPOSER_AUTH` | JSON для доступа CI к приватным Composer-пакетам |
 
-- `PROD_SSH_HOST` — хост прод-сервера
-- `PROD_SSH_USER` — ssh-пользователь
-- `PROD_SSH_PRIVATE_KEY` — приватный ключ для доступа на сервер
-- `PROD_SSH_HOST_KEY` содержит тип и публичный ключ из `/etc/ssh/ssh_host_ed25519_key.pub` одной строкой. Получите его через доверенное подключение к серверу. OpenSSH сверяет этот ключ при каждом подключении.
-- `PROD_PROJECT_PATH` — абсолютный путь к проекту на сервере (где лежит `docker-compose.yml`)
-- `PROD_APP_URL` — внешний URL приложения (например `https://app.clevercrm.pro`)
+Унаследованный режим получения `application/auth.json` для Composer использует `PROD_SSH_USER`, `PROD_SSH_PRIVATE_KEY` и `PROD_PROJECT_PATH` только при пустом `COMPOSER_AUTH`.
 
-Рекомендуемые:
+## Установка и смена ключа CI
 
-- `PROD_SSH_PORT` — порт SSH (если не `22`)
-- `PROD_COMPOSE_FILES` задаёт набор compose-файлов для установки без серверной обёртки.
-- `PROD_AUTO_MIGRATE` — `true`/`false` (по умолчанию `true`)
-- Для приватных Composer-пакетов нужен один из вариантов:
-    - `COMPOSER_AUTH` — JSON для доступа к `filament-workflow-engine.composer.sh`.
-    - Или доступный на production `application/auth.json` + рабочие `PROD_SSH_*` secrets, чтобы CI мог забрать auth перед `composer install`.
-- На текущем сервере `PROD_PROJECT_PATH` равен `/srv/clever-web`. Деплой использует `/srv/clever-config/compose` и подключает `/srv/clever-config/monitoring.env` для мониторинга. Одноимённые секреты окружения `production` имеют приоритет над секретами репозитория.
+На сервере нужны OpenSSH, sudo, Python 3.9 или новее, Git, Docker Compose и доступ к репозиторию и артефактам GitHub. Из доверенного checkout установите обработчик и открытый ключ через административную сессию.
 
-## Требования на сервере
+```bash
+sudo bash ops/deploy/install-ci-access.sh < /path/to/ci-deploy.pub
+```
 
-- Установлены `git`, `docker`, `docker compose`, `curl`.
-- Репозиторий уже клонирован в `PROD_PROJECT_PATH`.
-- Сервер имеет доступ к GitHub (чтобы `git fetch` мог получить target commit).
-- Пользователь из `PROD_SSH_USER` может выполнять `docker compose`.
-
-## Важно
-
-- Rollback в этом пайплайне non-destructive: только код и контейнеры, без `DROP/CREATE` базы.
-- Если включены миграции (`PROD_AUTO_MIGRATE=true`), используйте backward-compatible миграции (expand/contract), чтобы
-  откат кода оставался безопасным.
-- Для изменений схемы с удалением колонок/таблиц делайте двухфазный релиз: сначала расширяющая миграция, удаление во
-  втором релизе.
+Сохраните закрытую часть этого ключа в `production / PROD_DEPLOY_PRIVATE_KEY`. При смене ключа повторите установку с новым открытым ключом и обновите секрет. При изменении самого обработчика повторите установку из проверенного коммита.
