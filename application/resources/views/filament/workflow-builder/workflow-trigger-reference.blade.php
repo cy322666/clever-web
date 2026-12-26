@@ -29,6 +29,7 @@
                     </button>
                 </template>
                 <template x-if="!row.branch"><code class="workflow-trigger-reference__leaf" x-text="row.label"></code></template>
+                <span class="workflow-trigger-reference__annotation" x-show="row.annotation" x-text="row.annotation"></span>
             </li>
         </template>
     </ul>

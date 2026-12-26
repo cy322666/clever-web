@@ -15,6 +15,42 @@ test('event structure renders only paths and collapses custom field example shap
     assert.equal(triggerReferenceRows(reference.body, {'/leads':true}).length, 1);
 });
 
+test('tree uses picker labels for the selected trigger even before an event arrives', () => {
+    const fields = {id:'ID сущности',name:'Название сущности'};
+    const local = new WorkflowLocalInspector({
+        trigger:{type:'digital-pipeline'},
+        definition:{additional_triggers:[{id:'trigger:lead',type:'amocrm-status-lead'}]},
+    },{triggerReferences:{'digital-pipeline':{body:{id:null,name:null},fields},'amocrm-status-lead':reference}});
+    local.id = 'trigger';
+    assert.deepEqual(local.triggerReferenceRows().map(row => [row.label,row.annotation]), Object.entries(fields));
+    local.id = 'trigger:lead';
+    const rows = local.triggerReferenceRows();
+    assert.equal(rows.find(row => row.key === '/leads/status/0/id').annotation,'ID сделки');
+    assert.equal(rows.find(row => row.label === 'name').annotation,'Автор');
+    assert.equal(rows.find(row => row.label === 'custom_fields').annotation,'Поля сущности');
+});
+
+test('tree keeps array indexes out of field paths and distinguishes nested IDs and webhook groups', () => {
+    const item = {id:null,pipeline_id:null,status_id:null,custom_fields:[{id:null,name:null,values:[{value:null}]}]};
+    const fields = {id:'ID сделки',pipeline_id:'ID воронки',status_id:'ID этапа',custom_fields:'Пользовательские поля'};
+    const rows = triggerReferenceRows({leads:{status:[item]}},{'/leads/status/0/custom_fields':false},fields,'amocrm-status-lead');
+    assert.deepEqual(rows.map(row => row.annotation), [
+        'Сделки','Смена этапа','','ID сделки','ID воронки','ID этапа','Поля сущности','','ID поля','Название поля',
+        'Значения','','Значение поля',
+    ]);
+    assert.equal(fields.custom_fields,'Пользовательские поля');
+    const task = triggerReferenceRows({tasks:{update:[{status:null}]}},{},{status:'Статус задачи'},'amocrm-update-task');
+    assert.equal(task.at(-1).annotation,'Статус задачи');
+});
+
+test('company and contact webhooks share an envelope but keep distinct descriptions', () => {
+    const body = {contacts:{add:[{id:null}]}};
+    const company = triggerReferenceRows(body,{},{id:'ID компании'},'amocrm-add-company');
+    const contact = triggerReferenceRows(body,{},{id:'ID контакта'},'amocrm-add-contact');
+    assert.deepEqual(company.map(row => row.annotation),['Компании','Создание','','ID компании']);
+    assert.deepEqual(contact.map(row => row.annotation),['Контакты','Создание','','ID контакта']);
+});
+
 test('unreceived or partial events expose stable short substitutions without invented values', () => {
     for (const input of [undefined,{id:12,author:null,other:false,token:'not exposed'}]) {
         const source = inspectorTriggerSource('trigger','Событие',reference,input);

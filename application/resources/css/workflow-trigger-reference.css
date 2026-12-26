@@ -69,15 +69,32 @@
     min-height: 80px;
     max-height: none;
 }
+.workflow-trigger-reference__body li {
+    --tree-toggle-width: 17px;
+    margin-inline-start: var(--tree-toggle-width);
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 10px;
+    overflow-wrap: anywhere;
+}
+.workflow-trigger-reference__annotation {
+    font-weight: 400;
+    color: var(--inspector-muted, #6e6e6e);
+}
+.dark .workflow-trigger-reference__annotation {
+    color: var(--inspector-muted, #a8a8a8);
+}
 .workflow-trigger-reference__body button {
     display: flex;
     align-items: center;
+    margin-inline-start: calc(-1 * var(--tree-toggle-width));
     gap: 5px;
     min-height: 17px;
     text-align: start;
 }
 .workflow-trigger-reference__body button > span { width: 12px; }
-.workflow-trigger-reference__leaf { padding-inline-start: 17px; }
+.workflow-trigger-reference__leaf { min-width: 4ch; }
 .dark .workflow-trigger-reference__event,
 .dark .workflow-trigger-reference__body {
     background: #252525;

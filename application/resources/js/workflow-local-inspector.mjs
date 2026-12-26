@@ -347,7 +347,9 @@ export class WorkflowLocalInspector {
         return this.boot.sources.some(source => source.id === this.id && source.trigger_type === this.node()?.type && source.available);
     }
     triggerReferenceRows(collapsed) {
-        return triggerReferenceRows(this.triggerReference()?.body ?? {}, collapsed);
+        const reference = this.triggerReference();
+        if (!reference?.body) return [];
+        return triggerReferenceRows(reference.body, collapsed, reference.fields, this.node().type);
     }
     output() {
         const id=this.id?.replace(/^action:/,''), preview=this.wire.nodeRunResults?.[id];
@@ -413,18 +415,43 @@ export function withKnownInspectorPaths(source, known) {
     return {...source, fields, truncated:source.truncated || fields.length >= 150};
 }
 
-export function triggerReferenceRows(body, collapsed = {}) {
+const webhookGroups = {
+    leads:'Сделки', contacts:'Контакты', customers:'Покупатели', tasks:'Задачи', talks:'Беседы',
+    message:'Входящие сообщения', outgoing_message:'Исходящие сообщения', unsorted:'Неразобранное',
+    chat_template_reviews:'Проверка шаблонов', add:'Создание', update:'Изменение', delete:'Удаление',
+    restore:'Восстановление', status:'Смена этапа', responsible:'Смена ответственного', note:'Примечание',
+};
+
+// Supplement the picker labels for groups, nested custom fields and long descriptions.
+const triggerTreeLabels = {
+    user:'Пользователь', author:'Автор', recipient:'Получатель', attachment:'Вложение', result:'Результат',
+    custom_fields:'Поля сущности', 'custom_fields.id':'ID поля', 'custom_fields.name':'Название поля',
+    'custom_fields.values':'Значения', 'custom_fields.values.value':'Значение поля',
+    entity_id:'ID сущности', entity_type:'Тип сущности', action_close:'Задача закрыта',
+};
+
+export function triggerReferenceRows(body, collapsed = {}, fields = {}, type = '') {
     const rows = [];
-    const visit = (object, path, depth) => {
+    const webhook = type.startsWith('amocrm-');
+    const visit = (object, path, depth, parentField) => {
         for (const [label, value] of Object.entries(object)) {
             const key = path + '/' + label;
             const branch = value !== null && typeof value === 'object' && Object.keys(value).length > 0;
             const expanded = branch && !(collapsed[key] ?? (label === 'custom_fields'));
-            rows.push({key, label, depth, branch, expanded});
-            if (expanded) visit(value, key, depth + 1);
+            // The catalog starts at the event item, e.g. /leads/status/0/id maps to id.
+            let field = parentField;
+            let annotation = '';
+            if (webhook && depth < 2) {
+                annotation = label === 'contacts' && type.endsWith('-company') ? 'Компании' : webhookGroups[label] ?? '';
+            } else if (!Array.isArray(object)) {
+                field = parentField ? parentField + '.' + label : label;
+                annotation = triggerTreeLabels[field] ?? fields[field] ?? '';
+            }
+            rows.push({key, label, depth, branch, expanded, annotation});
+            if (expanded) visit(value, key, depth + 1, field);
         }
     };
-    visit(body, '', 0);
+    visit(body, '', 0, '');
     return rows;
 }
 
