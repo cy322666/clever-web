@@ -161,6 +161,59 @@ test('floating positioning leaves a closed panel hidden and puts open panels abo
     assert.ok(left+width<=310,'The settings fields must fit at the right viewport edge');
 });
 
+test('All settings grows away from the node without switching to the larger space below or beside it', () => {
+    const {window,panel,editorPage}=fixture();
+    window.innerHeight=960;
+    const bounds={left:0,right:1200,top:60,bottom:940};
+    editorPage.querySelector=()=>({getBoundingClientRect:()=>bounds});
+    const anchor={left:552,right:648,top:364,bottom:460};
+    const card={setAttribute(){},removeAttribute(){},getBoundingClientRect:()=>anchor};
+    panel.inspectorAnchor=()=>card;
+    panel.opened=true;
+    panel.currentId=panel.anchorId='action:customers';
+    const content={hidden:true};
+    panel.local={id:panel.currentId,node:()=>({}),extraSettings:{content}};
+    const fields={scrollHeight:200,clientHeight:200};
+    panel.$el.querySelector=selector=>selector==='.workflow-inspector__fields'?fields:null;
+    panel.$el.getBoundingClientRect=()=>({height:fields.clientHeight+2});
+    panel.positionInspector();
+    const compact={...panel.position};
+    assert.equal(panel.placement,'above');
+    const bottom=()=>parseFloat(panel.position.top)+parseFloat(panel.position.maxHeight);
+    const edge=bottom();
+
+    content.hidden=false;
+    for (const height of [228,395,620,1000]) {
+        fields.scrollHeight=height-2;
+        panel.positionInspector();
+        assert.equal(panel.placement,'above');
+        assert.equal(panel.position.left,compact.left);
+        assert.equal(bottom(),edge);
+        assert.equal(parseFloat(panel.position.maxHeight),Math.min(height,edge-bounds.top-10));
+    }
+    content.hidden=true;
+    fields.scrollHeight=200;
+    panel.positionInspector();
+    assert.deepEqual({...panel.position},compact);
+
+    // Close to the top, the compact form opens below. Its top must stay put too.
+    anchor.top=210;anchor.bottom=306;
+    panel.positionInspector();
+    const top=panel.position.top;
+    assert.equal(panel.placement,'below');
+    content.hidden=false;
+    fields.scrollHeight=1000;
+    panel.positionInspector();
+    assert.equal(panel.placement,'below');
+    assert.equal(panel.position.top,top);
+    assert.equal(bottom(),bounds.bottom-10);
+
+    // Panning the node to the bottom must not strand the fields outside the canvas.
+    anchor.top=800;anchor.bottom=896;
+    panel.positionInspector();
+    assert.equal(panel.placement,'above');
+});
+
 test('event tree uses the canvas height, adapts to resizing and returns to the compact inspector', () => {
     const {panel,editorPage}=fixture();
     const bounds={left:50,right:1250,top:100,bottom:970};

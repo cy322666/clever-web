@@ -569,7 +569,17 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
                     const sectionKey = local.id + ':compact-advanced';
                     local.extraSettings = createInspectorExtras(extras, {
                         open: Boolean(local.sections.get(sectionKey)) || inspectorSectionsHaveErrors(secondary, local.errors[local.id]),
-                        onToggle: open => local.sections.set(sectionKey, open),
+                        onToggle: open => {
+                            local.sections.set(sectionKey, open);
+                            panel.queueInspectorPosition();
+                            if (open && !panel.embedded && panel.placement === 'above') {
+                                // Keep the toggle at the bottom, but never scroll past the first extra field.
+                                const fields = extras.closest('.workflow-inspector__fields');
+                                if (fields && fields.scrollHeight > fields.clientHeight) {
+                                    fields.scrollTop += Math.max(0, extras.getBoundingClientRect().top - fields.getBoundingClientRect().top);
+                                }
+                            }
+                        },
                     });
                     schema.append(local.extraSettings.element);
                 }
