@@ -542,6 +542,10 @@ export function installReplayInspector(root, openValue) {
     };
 }
 
+function hasCodeField(fields) {
+    return fields.some(field => field.kind === 'code' || hasCodeField(field.children || []));
+}
+
 /** Keep the production field widgets and CSS. Only their state owner changes. */
 export function installLocalInspector(panel, boot, root, readOnly = false) {
     const draft = readOnly ? null : window.workflowDraftFor(panel.$wire);
@@ -550,10 +554,20 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
     if (draft) draft.flushInspector = () => local.flush();
     local.panel = panel;
     local.root = root;
-    if (!readOnly) local.widgetsReady = Promise.all([
-        import(/* @vite-ignore */ boot.selectUrl).then(module => local.selectFactory=module.default),
-        import(/* @vite-ignore */ boot.codeEditorUrl).then(module => local.codeFactory=module.default),
-    ]);
+    if (!readOnly) {
+        local.widgetsReady = import(/* @vite-ignore */ boot.selectUrl).then(module => local.selectFactory = module.default);
+        local.prepareWidgets = async id => {
+            const key = (id.startsWith('trigger') ? 'trigger:' : 'action:') + local.node(id)?.type;
+            if (key === 'action:amocrm_start_salesbot' && !local.boot.schemas[key]) {
+                const schema = await panel.$wire.workflowSalesBotSchema();
+                local.boot.schemas[key] ??= schema;
+            }
+            if (!local.codeFactory && hasCodeField(local.boot.schemas[key] || [])) {
+                local.codeFactory = (await import(/* @vite-ignore */ boot.codeEditorUrl)).default;
+            }
+            await local.widgetsReady;
+        };
+    }
     local.template = name => root.querySelector('[data-local-inspector-template="'+name+'"]')?.content.firstElementChild.cloneNode(true);
     const pickerMount = readOnly ? null : root.querySelector('[data-local-compact-picker-mount]');
     if (pickerMount) window.Alpine.mutateDom(() => {
@@ -937,7 +951,7 @@ export function installLocalInspector(panel, boot, root, readOnly = false) {
             local.bootSource=source;local.boot=JSON.parse(source);
             if(local.id && local.node()) {
                 const schema=local.boot.schemas[(local.id.startsWith('trigger')?'trigger:':'action:')+local.type];
-                if(!equal(local.schema,schema)) {local.schema=schema;local.render();}
+                if(schema && !equal(local.schema,schema)) {local.schema=schema;local.render();}
                 local.refresh();local.renderInput();
             }
         }

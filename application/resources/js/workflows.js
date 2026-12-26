@@ -571,7 +571,8 @@ window.workflowInspector = () => ({
                         this.opened = false;
                         this.currentId = null;
                     } else {
-                        await this.local.widgetsReady;
+                        await this.local.prepareWidgets(target.nodeId);
+                        if (this.desired || this.dismissed) continue;
                         this.local.begin(target.nodeId);
                         this.currentId = target.nodeId;
                         const wire = window.workflowEditorWire(this.$wire);

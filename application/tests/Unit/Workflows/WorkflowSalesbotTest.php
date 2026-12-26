@@ -28,6 +28,28 @@ class WorkflowSalesbotTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_editor_only_loads_remote_bots_for_an_existing_or_new_salesbot(): void
+    {
+        $service = $this->createMock(WorkflowAmoCrmSalesBotService::class);
+        $service->expects($this->never())->method('options');
+        $this->app->instance(WorkflowAmoCrmSalesBotService::class, $service);
+        $page = Livewire::test(WorkflowCanvasFixture::class);
+        $key = 'action:amocrm_start_salesbot';
+        $this->assertArrayNotHasKey($key, $page->instance()->workflowInspectorBootstrap()['schemas']);
+
+        $service = $this->createMock(WorkflowAmoCrmSalesBotService::class);
+        $service->method('options')->willReturn([7 => 'Test Bot']);
+        $this->app->instance(WorkflowAmoCrmSalesBotService::class, $service);
+        $schema = $page->instance()->workflowSalesBotSchema();
+        $this->assertStringContainsString('Test Bot', json_encode($schema, JSON_THROW_ON_ERROR));
+        $page->call('workflowSalesBotSchema')->assertReturned($schema);
+
+        $draft = $page->instance();
+        $draft->workflowActions[0]['config']['true_actions'][] = ['id'=>'bot', 'type'=>'amocrm_start_salesbot', 'config'=>[]];
+        \Illuminate\Support\Facades\Cache::forget($draft->workflowInspectorCacheKey());
+        $this->assertSame($schema, $draft->workflowInspectorBootstrap()['schemas'][$key]);
+    }
+
     public function test_salesbot_is_available_and_its_three_fields_accept_variables(): void
     {
         $service = $this->createMock(WorkflowAmoCrmSalesBotService::class);

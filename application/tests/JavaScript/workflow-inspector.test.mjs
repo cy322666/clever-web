@@ -43,6 +43,27 @@ test('inspector opens immediately, serializes fast clicks and ends on the last r
     assert.equal(events[0].detail.open,true);
 });
 
+test('lazy widgets cannot reopen a dismissed inspector or replace a newer node', async () => {
+    const {panel} = fixture();
+    const opened = [];
+    let ready;
+    panel.$wire.$set = () => {};
+    panel.local = {
+        prepareWidgets: id => id === 'action:js' ? new Promise(resolve => ready = resolve) : undefined,
+        begin: id => opened.push(id), render(){}, renderInput(){}, flush(){},
+    };
+    const first = panel.openInspector({nodeId:'action:js'});
+    panel.hideInspector();
+    ready();
+    await first;
+    assert.deepEqual(opened, []);
+    const second = panel.openInspector({nodeId:'action:js'});
+    panel.openInspector({nodeId:'action:read'});
+    ready();
+    await second;
+    assert.deepEqual(opened, ['action:read']);
+});
+
 test('tabs change locally and do not load or save the form', () => {
     const {panel}=fixture();
     panel.nextTab(1);assert.equal(panel.tab,'input');
@@ -447,7 +468,7 @@ test('hover test opens choices on the correct node, never runs a test and closes
     panel.$refs={simulateButton:{focus:()=>focused.push(panel.currentId)}};
     panel.$wire.$set=()=>{};
     panel.$wire.runWorkflowCanvasNode=()=>assert.fail('Select a mode first');
-    panel.local={begin(id){this.id=id;},node(){return {disabled:this.id==='action:off'};},render(){},renderInput(){},flush(){}};
+    panel.local={prepareWidgets(){},begin(id){this.id=id;},node(){return {disabled:this.id==='action:off'};},render(){},renderInput(){},flush(){}};
     await panel.openInspector({nodeId:'action:a',testMenu:true});
     assert.equal(panel.testMenu,true);
     assert.deepEqual(focused,['action:a']);

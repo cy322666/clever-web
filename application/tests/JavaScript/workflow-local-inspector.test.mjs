@@ -53,6 +53,40 @@ test('changes survive node switching and preserve credentials, unknown keys and 
     assert.equal(Object.hasOwn(wire.workflowActions[1].config,'operation_variant'),false);
 });
 
+test('only code fields import the editor and newly pasted SalesBots fetch their settings once', async () => {
+    const {wire,local:{boot},writes} = fixture();
+    const previous = globalThis.window;
+    try {
+        globalThis.window = {workflowDraftFor:()=>null};
+        let requests = 0;
+        wire.workflowSalesBotSchema = async () => { requests++; return [{kind:'value',path:'bot_id'}]; };
+        const local = installLocalInspector({$wire:wire}, {
+            ...boot, selectUrl:'data:text/javascript,export default () => "select"',
+            codeEditorUrl:'data:text/javascript,export default () => "editor"',
+        }, {querySelector:()=>null});
+        await local.prepareWidgets('action:read');
+        assert.equal(local.selectFactory(), 'select');
+        assert.equal(local.codeFactory, undefined);
+        assert.equal(requests, 0);
+
+        wire.workflowActions.push({id:'bot',type:'amocrm_start_salesbot',config:{}});
+        await local.prepareWidgets('action:bot');
+        await local.prepareWidgets('action:bot');
+        assert.equal(requests, 1);
+        assert.equal(local.boot.schemas['action:amocrm_start_salesbot'][0].path,'bot_id');
+        assert.equal(local.codeFactory, undefined);
+
+        wire.workflowActions.push({id:'js',type:'workflow_javascript',config:{}});
+        boot.schemas['action:workflow_javascript'] = [{kind:'section',children:[{kind:'code',path:'script'}]}];
+        await local.prepareWidgets('action:js');
+        assert.equal(local.codeFactory(), 'editor');
+        assert.deepEqual(writes, []);
+    } finally {
+        if (previous === undefined) delete globalThis.window;
+        else globalThis.window = previous;
+    }
+});
+
 test('query mode uses local Filament options and refreshes dependent choices without a server schema', async () => {
     const {wire, local:{boot}, writes} = fixture();
     const options = {'leads.list':'Список', 'leads.one':'По ID'};

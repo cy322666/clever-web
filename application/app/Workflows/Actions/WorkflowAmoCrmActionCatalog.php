@@ -2057,7 +2057,15 @@ class AmoCrmReadAction extends WorkflowAmoCrmAction
 
     private static function queryBuilderFields(): array
     {
-        $metadata = fn(Get $get) => WorkflowEntityQuery::fields((string)$get('../../operation'), Auth::id())[$get('field')] ?? [];
+        // The inspector samples every field for every operation. Reuse the
+        // dictionary within this form only, while still recording every Get.
+        $fieldsByOperation = [];
+        $fieldsFor = function (Get $get) use (&$fieldsByOperation): array {
+            $operation = (string) $get('../../operation');
+            $userId = Auth::id();
+            return $fieldsByOperation[$userId][$operation] ??= WorkflowEntityQuery::fields($operation, $userId);
+        };
+        $metadata = fn(Get $get) => $fieldsFor($get)[$get('field')] ?? [];
         $valueOptions = function(Get $get) use ($metadata): array {
             // Resolve the operation before the row field so the local schema includes
             // choices that exist only in another entity's query, such as lead pipelines.
@@ -2081,7 +2089,7 @@ class AmoCrmReadAction extends WorkflowAmoCrmAction
                 ->addActionLabel('Добавить фильтр')->columns(2)->extraAttributes(['class' => 'workflow-query-filters'])
                 ->schema([
                     Select::make('field')->label('Поле')->searchable()->live()->required()
-                        ->options(fn(Get $get) => array_map(fn($field) => $field['label'], WorkflowEntityQuery::fields((string)$get('../../operation'), Auth::id())))
+                        ->options(fn(Get $get) => array_map(fn($field) => $field['label'], $fieldsFor($get)))
                         ->afterStateUpdated(function(Set $set) { $set('operator', 'eq'); $set('value', null); $set('pipeline_id', null); }),
                     Select::make('operator')->label('Условие')->options(fn(Get $get) => WorkflowEntityQuery::operators($metadata($get)))->default('eq')->required(),
                     WorkflowValueInput::make('pipeline_id')->label('Воронка')->options(fn() => static::amoPipelineOptions())

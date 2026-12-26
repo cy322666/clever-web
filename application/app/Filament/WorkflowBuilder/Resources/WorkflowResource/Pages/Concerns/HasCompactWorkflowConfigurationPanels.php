@@ -28,6 +28,18 @@ trait HasCompactWorkflowConfigurationPanels
         return app(\App\Services\Workflows\WorkflowGenericWebhookService::class)->latestPreview($record);
     }
 
+    // A SalesBot can be pasted into a draft that had no such node at mount.
+    #[\Livewire\Attributes\Renderless]
+    public function workflowSalesBotSchema(): array
+    {
+        $type = 'amocrm_start_salesbot';
+        $item = $this->workflowDraftCatalog()['actions'][$type] ?? null;
+        abort_unless($item, 403);
+        $registry = app(\Leek\FilamentWorkflows\Actions\ActionRegistry::class);
+        return app(\App\Services\Workflows\WorkflowInspectorSchema::class)
+            ->describe($this, $registry->getConfigSchema($type), $item['defaults']);
+    }
+
     public function workflowInspectorBootstrap(): array
     {
         if ($this->localInspectorBootstrap !== null) return $this->localInspectorBootstrap;
@@ -38,6 +50,9 @@ trait HasCompactWorkflowConfigurationPanels
         $schemas = [];
         $catalog = $this->workflowDraftCatalog();
         foreach ($catalog['actions'] as $type => $item) {
+            // This form fetches bots from amoCRM. The graph pass below still
+            // includes it when used, even inside a branch.
+            if ($type === 'amocrm_start_salesbot') continue;
             $schemas['action:'.$type] = $compiler->describe($this, $registry->getConfigSchema($type), $item['defaults']);
         }
         foreach (\App\Services\Workflows\WorkflowGraph::nodes($this->workflowActions) as $entry) {
