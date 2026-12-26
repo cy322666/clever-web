@@ -353,11 +353,12 @@ function gridGeometry(canvas) {
 test('node hover toolbar keeps the inspector button, icon and spacing sizes at every zoom', () => {
     const {canvas} = fixture();
     const css = readFileSync(new URL('../../resources/css/filament-workflows.css', import.meta.url), 'utf8');
+    assert.match(css, /\.workflow-node-card__tools > button,\s*\.workflow-settings-actions \.workflow-inspector__action\s*\{[^}]*width: 28px;[^}]*border: 0;[^}]*background: transparent;/);
     assert.match(css, /#workflow-canvas \.workflow-node-card__tools\s*\{[^}]*transform: translateX\(-50%\) scale\(var\(--workflow-canvas-inverse-scale, 1\)\);[^}]*transform-origin: center bottom;/);
     for (const zoom of [0.35, 0.75, 1, 1.25, 1.7, 2]) {
         canvas.scale = zoom;
         const inverse = Number(canvas.stageStyle().match(/--workflow-canvas-inverse-scale: ([^;]+);/)[1]);
-        for (const size of [28, 16, 6]) assert.ok(Math.abs(size * zoom * inverse - size) < 0.00001);
+        for (const size of [28, 16, 2, 8]) assert.ok(Math.abs(size * zoom * inverse - size) < 0.00001);
     }
 });
 

@@ -496,7 +496,7 @@ test('node controls follow the card and leave room between an upper form and the
     const bounds={left:0,right:1200,top:100,bottom:900};
     for (const anchor of [{left:400,right:496,top:500,bottom:596},{left:550,right:622,top:600,bottom:672}]) {
         const actions=window.workflowNodeActionsPlacement(anchor,bounds,130,28);
-        assert.equal(actions.left+130,anchor.right);
+        assert.equal(actions.left+65,(anchor.left+anchor.right)/2);
         assert.equal(actions.top+28+8,anchor.top);
         const form=window.workflowInspectorPlacement(anchor,bounds,428,150,false,36);
         assert.equal(form.arrow,'above');
@@ -506,6 +506,21 @@ test('node controls follow the card and leave room between an upper form and the
         const actions=window.workflowNodeActionsPlacement(anchor,bounds,130,28);
         assert.ok(actions.left>=10 && actions.left+130<=1190);
         assert.ok(actions.top>=108 && actions.top+28<=892);
+    }
+});
+
+test('editing controls stay centered at the hover toolbar height above branch labels', () => {
+    const {window}=fixture();
+    const bounds={left:0,right:1200,top:100,bottom:900};
+    for (const zoom of [0.5,1,2]) {
+        const anchor={left:400-48*zoom,right:400+48*zoom,top:500};
+        const toolbarTop=anchor.top-36-24*zoom;
+        for (const width of [58,88]) {
+            const actions=window.workflowNodeActionsPlacement(anchor,bounds,width,28,toolbarTop);
+            assert.equal(actions.left+width/2,400);
+            assert.equal(actions.top,toolbarTop);
+            assert.equal(window.workflowNodeActionsPlacement(anchor,bounds,width,28,50).top,108);
+        }
     }
 });
 

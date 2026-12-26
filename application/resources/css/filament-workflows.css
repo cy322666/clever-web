@@ -5123,10 +5123,8 @@ body:has(.workflow-editor-page) .fi-page-content {
 
 .workflow-node-card__tools {
     position: absolute;
-    bottom: 100%;
-    z-index: 8;
-    display: flex;
-    padding-bottom: 0.25rem;
+    bottom: calc(100% + 1px);
+    z-index: 4;
     opacity: 0;
     pointer-events: none;
 }
@@ -5135,24 +5133,6 @@ body:has(.workflow-editor-page) .fi-page-content {
 .workflow-node-card__tools:has(button:focus-visible) {
     opacity: 1;
     pointer-events: auto;
-}
-
-.workflow-node-card__tools > button {
-    display: inline-flex;
-    height: 1.125rem;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid #e5e5e5;
-    border-radius: 0.25rem;
-    background: #fff;
-    color: #737373;
-    cursor: pointer;
-}
-
-.workflow-node-card__tools button:hover,
-.workflow-node-card__tools button:focus-visible {
-    background: #f5f5f5;
-    color: #262626;
 }
 
 .workflow-identity-inline { min-width: 0; flex: 1 1 auto; }
@@ -5166,8 +5146,6 @@ body:has(.workflow-editor-page) .fi-page-content {
 .workflow-identity-popover input, .workflow-identity-popover select { width: 100%; padding: .45rem; border: 1px solid #cdcdcd; border-radius: .3rem; background: transparent; color: inherit; }
 .dark .workflow-identity-popover { color: #c7c7c7; }
 .dark .workflow-identity-popover > div { background: #323232; border-color: #5a5a5a; }
-.workflow-node-card__tools button svg { width: 0.875rem; height: 0.875rem; flex: none; }
-.workflow-node-card__tools > button svg { width: 0.6875rem; height: 0.6875rem; }
 .workflow-node-edge-add svg { width: 0.625rem; height: 0.625rem; flex: none; }
 
 .workflow-node-card--disabled,
@@ -5531,12 +5509,6 @@ body:has(.workflow-list-page) .fi-main {
     color: #a3a3a3;
 }
 
-.dark .workflow-node-card__tools button {
-    border-color: #525252;
-    background: #242424;
-    color: #a3a3a3;
-}
-
 .dark .workflow-node-card--disabled .workflow-node-card__title,
 .dark .workflow-node-card--disabled .workflow-node-card__icon,
 .dark .workflow-node-editor #workflow-canvas .workflow-node-card--disabled .workflow-node-card__title,
@@ -5723,9 +5695,6 @@ body:has(.workflow-list-page) .fi-main {
 .workflow-node-editor #workflow-canvas .workflow-node-card__subtitle { margin-top: 0.25rem; color: #787878; font-size: 0.75rem; line-height: 1rem; }
 .workflow-node-editor #workflow-canvas .condition-branch { min-width: 6rem !important; min-height: 10.25rem; }
 .workflow-node-editor #workflow-canvas .workflow-condition-split { gap: 3rem !important; }
-/* Tools stay square regardless of how many controls a node has. */
-.workflow-node-card__tools { left: auto; right: -2px; gap: 0.1875rem; padding-bottom: 0.375rem; }
-.workflow-node-card__tools > button { flex: 0 0 1.125rem; width: 1.125rem; min-width: 1.125rem; padding: 0; border-color: #c2c2c2; box-shadow: 0 1px 4px rgb(31 41 55 / 0.09); }
 .workflow-node-editor #workflow-canvas .workflow-node-card--disabled { border-style: dashed !important; border-color: #bebebe !important; background: #e1e1e1 !important; box-shadow: none !important; }
 .workflow-node-editor #workflow-canvas .workflow-node-card--disabled :is(.workflow-node-card__icon, .workflow-node-card__title) { color: #9a9a9a !important; }
 .dark .workflow-node-library { border-color: #484848; }
@@ -6005,13 +5974,13 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
 .dark .workflow-node-editor #workflow-canvas .workflow-node-port { border-color: var(--workflow-dark-surface); box-shadow: 0 0 0 1px #909090; }
 .dark .workflow-node-port__label { color: var(--workflow-dark-muted); }
 .dark .workflow-node-edge { stroke: #9f9f9f; }
-.dark :is(.workflow-node-card__tools button, .workflow-node-edge-add, .workflow-canvas-fit, .workflow-node-result, .workflow-execution-order) {
+.dark :is(.workflow-node-edge-add, .workflow-canvas-fit, .workflow-node-result, .workflow-execution-order) {
     background: var(--workflow-dark-surface) !important;
     border-color: var(--workflow-dark-outline) !important;
     color: var(--workflow-dark-text);
     box-shadow: var(--workflow-dark-shadow);
 }
-.dark :is(.workflow-node-card__tools button, .workflow-node-edge-add, .workflow-canvas-fit):is(:hover, :focus-visible) {
+.dark :is(.workflow-node-edge-add, .workflow-canvas-fit):is(:hover, :focus-visible) {
     background: var(--workflow-dark-hover) !important;
     border-color: #adadad !important;
     color: var(--workflow-dark-text);
@@ -6989,8 +6958,6 @@ svg.workflow-control-icon { color: #248548 !important; }
 }
 .workflow-node-editor #workflow-canvas .workflow-node-card[data-node-family]:not(.workflow-node-card--disabled) {
     --workflow-node-highlight-color: transparent;
-    --workflow-node-highlight-width: 3px;
-    --workflow-node-highlight-offset: 3px;
     isolation: isolate;
     transition: box-shadow 140ms ease;
     outline: none;
@@ -7002,8 +6969,8 @@ svg.workflow-control-icon { color: #248548 !important; }
     inset: -1px;
     z-index: -1;
     border-radius: inherit;
-    outline: var(--workflow-node-highlight-width, 3px) solid var(--workflow-node-highlight-color);
-    outline-offset: var(--workflow-node-highlight-offset, 3px);
+    outline: 2px solid var(--workflow-node-highlight-color);
+    outline-offset: -1px;
     pointer-events: none;
     transition: outline-color 140ms ease;
 }
@@ -7018,8 +6985,6 @@ svg.workflow-control-icon { color: #248548 !important; }
 .workflow-node-editor #workflow-canvas .workflow-node-card[data-workflow-inspector-selected="true"][data-node-family]:not(.workflow-node-card--disabled),
 .dark .workflow-node-editor #workflow-canvas .workflow-node-card[data-workflow-inspector-selected="true"][data-node-family]:not(.workflow-node-card--disabled) {
     --workflow-node-highlight-color: #ff4e36;
-    --workflow-node-highlight-width: 2px;
-    --workflow-node-highlight-offset: -1px;
     outline: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -7415,48 +7380,73 @@ svg.workflow-control-icon { color: #248548 !important; }
     height: 20px;
 }
 
-/* The inspected node has one complete toolbar instead of duplicate hover actions. */
-.workflow-node-editor #workflow-canvas [data-workflow-inspector-selected="true"] > .workflow-node-card__tools {
-    display: none !important;
-}
-
-/* Keep the hover actions centered above the card without taking up canvas space. */
-.workflow-node-editor #workflow-canvas .workflow-node-card__tools {
-    --workflow-tool-border: #dcdcdc;
-    --workflow-tool-surface: #fff;
-    --workflow-tool-hover: #f7f7f7;
-    --workflow-tool-ink: #686868;
-    --workflow-tool-ink-active: #4f4f4f;
+/* Both sets of actions share a single row of viewport-sized controls. */
+.workflow-node-card__tools,
+.workflow-inspector__primary-actions {
+    display: flex;
+    align-items: center;
+    width: max-content;
     gap: 2px;
-    right: auto;
+    color: #686868;
+    background-color: var(--brand-soft);
+    background-clip: content-box;
+}
+.dark :is(.workflow-node-card__tools, .workflow-inspector__primary-actions) {
+    color: var(--workflow-dark-muted);
+    background-color: var(--workflow-dark-canvas);
+}
+.workflow-node-editor #workflow-canvas .workflow-node-card__tools {
     left: 50%;
-    padding-bottom: 3px;
+    padding-bottom: 8px;
     transform: translateX(-50%) scale(var(--workflow-canvas-inverse-scale, 1));
     transform-origin: center bottom;
 }
-.dark .workflow-node-editor #workflow-canvas .workflow-node-card__tools {
-    --workflow-tool-border: var(--workflow-dark-line);
-    --workflow-tool-surface: var(--workflow-dark-surface);
-    --workflow-tool-hover: var(--workflow-dark-hover);
-    --workflow-tool-ink: var(--workflow-dark-muted);
-    --workflow-tool-ink-active: var(--workflow-dark-text);
+/* The top port and its label scale with the card. */
+.workflow-node-editor #workflow-canvas :is(.workflow-node-card--condition, .workflow-node-card--loop) > .workflow-node-card__tools {
+    padding-bottom: calc(8px + 1.5rem / var(--workflow-canvas-inverse-scale, 1));
 }
-.workflow-node-editor #workflow-canvas .workflow-node-card__tools > button {
-    flex: 0 0 24px;
-    width: 24px;
-    min-width: 24px;
-    height: 24px;
+/* Keep the hover bridge and the measurement anchor while the inspector owns the buttons. */
+.workflow-node-editor #workflow-canvas [data-workflow-inspector-selected="true"] > .workflow-node-card__tools {
+    opacity: 0;
+}
+.workflow-node-editor #workflow-canvas [data-workflow-inspector-selected="true"] > .workflow-node-card__tools > button {
+    visibility: hidden;
+}
+.workflow-node-card__tools > button,
+.workflow-settings-actions .workflow-inspector__action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 28px;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
     padding: 0;
-    border: 1px solid var(--workflow-tool-border) !important;
-    border-radius: 0 !important;
-    background: var(--workflow-tool-surface) !important;
-    box-shadow: none !important;
-    color: var(--workflow-tool-ink) !important;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
 }
-.workflow-node-editor #workflow-canvas .workflow-node-card__tools > button svg { width: 12px; height: 12px; }
-.workflow-node-editor #workflow-canvas .workflow-node-card__tools > button:is(:hover, :focus-visible) {
-    background: var(--workflow-tool-hover) !important;
-    color: var(--workflow-tool-ink-active) !important;
+:is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action) svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+:is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action):is(:hover, :focus-visible):not(:disabled) {
+    background-color: rgb(0 0 0 / .07);
+    color: var(--brand-ink);
+}
+.dark :is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action):is(:hover, :focus-visible):not(:disabled) {
+    background-color: var(--workflow-dark-hover);
+    color: var(--workflow-dark-text);
+}
+:is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action):focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -2px;
+}
+:is(.workflow-node-card__tools > button, .workflow-settings-actions .workflow-inspector__action):active:not(:disabled) {
+    opacity: .65;
 }
 
 /* Product typography and actions use the same brand tokens as the platform. */

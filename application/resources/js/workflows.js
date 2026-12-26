@@ -197,12 +197,12 @@ window.workflowCompactMissingInput = (sources, config) => {
 };
 
 // Keep the node controls in viewport pixels while the graph pans and zooms.
-window.workflowNodeActionsPlacement = (anchor, bounds, width = 62, height = 28) => {
+window.workflowNodeActionsPlacement = (anchor, bounds, width = 88, height = 28, toolbarTop) => {
     if (!anchor) return null;
     const pin = (value, min, max) => Math.max(min, Math.min(value, Math.max(min, max)));
     return {
-        left: pin(anchor.right - width, bounds.left + 10, bounds.right - width - 10),
-        top: pin(anchor.top - height - 8, bounds.top + 8, bounds.bottom - height - 8),
+        left: pin((anchor.left + anchor.right - width) / 2, bounds.left + 10, bounds.right - width - 10),
+        top: pin(toolbarTop ?? anchor.top - height - 8, bounds.top + 8, bounds.bottom - height - 8),
     };
 };
 
@@ -305,9 +305,10 @@ window.workflowInspector = () => ({
         this.paintInspectorAnchor(card);
         const anchor = card?.getBoundingClientRect();
         const controls = panel.querySelector('.workflow-settings-actions')?.getBoundingClientRect?.();
-        const controlsWidth = controls?.width || (this.currentId?.startsWith('trigger') ? 28 : 62);
+        const controlsWidth = controls?.width || (this.testAvailable() ? 88 : 58);
         const controlsHeight = controls?.height || 28;
-        const actions = window.workflowNodeActionsPlacement(anchor, bounds, controlsWidth, controlsHeight);
+        const toolbar = card?.querySelector?.('.workflow-node-card__tools')?.getBoundingClientRect?.();
+        const actions = window.workflowNodeActionsPlacement(anchor, bounds, controlsWidth, controlsHeight, toolbar?.height ? toolbar.top : undefined);
         const controlsBox = actions ? {...actions,right:actions.left+controlsWidth,bottom:actions.top+controlsHeight} : null;
         const caption = card?.querySelector?.('.workflow-node-card__caption')?.getBoundingClientRect?.();
         const reserved = [controlsBox,caption].filter(rect=>rect && rect.right>rect.left && rect.bottom>rect.top)
