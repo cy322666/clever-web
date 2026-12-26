@@ -134,6 +134,8 @@
 
         <div class="workflow-workbench__main">
             @unless($isReadOnly)
+            {{-- Reserve the left column for the inspector mounted outside the zoomable canvas. --}}
+            <div class="workflow-trigger-dock" aria-hidden="true" hidden></div>
             <x-filament-workflows::workflows.node-library
                 :triggers="$workflowTriggerOptions"
                 :actions="$workflowActionOptions"

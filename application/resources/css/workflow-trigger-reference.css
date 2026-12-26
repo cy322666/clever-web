@@ -1,3 +1,18 @@
+.workflow-trigger-dock {
+    flex: 0 0 min(392px, 45%);
+    pointer-events: none;
+}
+.workflow-trigger-dock[hidden] { display: none; }
+@media (max-width: 760px) {
+    .workflow-trigger-dock {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: min(392px, 100%);
+    }
+}
+.workflow-inspector[data-trigger-docked]:not([data-debug-embedded]) {
+    border-width: 0 1px 0 0;
+}
 .workflow-trigger-reference {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -16,6 +31,7 @@
     align-items: center;
     justify-content: space-between;
 }
+.workflow-trigger-reference__close,
 .workflow-trigger-reference__resize {
     display: inline-flex;
     align-items: center;
@@ -25,6 +41,12 @@
     color: var(--inspector-muted, inherit);
     font-weight: 400;
 }
+.workflow-trigger-reference__close {
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+}
+.workflow-trigger-reference__close:is(:hover, :focus-visible),
 .workflow-trigger-reference__resize:is(:hover, :focus-visible) {
     background: var(--inspector-hover, transparent);
     color: inherit;
@@ -52,9 +74,6 @@
     overflow: auto;
     overscroll-behavior: contain;
 }
-.workflow-inspector[data-trigger-full-height]:not([data-debug-embedded]) {
-    height: 100%;
-}
 .workflow-inspector[data-trigger-full-height] .workflow-node-settings__parameters {
     height: 100%;
     grid-template-rows: minmax(0, 1fr) auto;
@@ -68,6 +87,20 @@
     flex: 1;
     min-height: 80px;
     max-height: none;
+}
+.workflow-inspector[data-trigger-docked] .workflow-trigger-reference {
+    gap: 10px;
+}
+.workflow-inspector[data-trigger-docked] .workflow-trigger-reference__body {
+    border: 0;
+    background: transparent;
+    padding: 0;
+}
+.workflow-inspector[data-trigger-docked] .workflow-trigger-reference__body button {
+    padding-block: 4px;
+}
+.workflow-inspector[data-trigger-docked] .workflow-trigger-reference__variable > code {
+    min-width: min(20ch, 48%);
 }
 .workflow-trigger-reference__body li {
     --tree-toggle-width: 17px;

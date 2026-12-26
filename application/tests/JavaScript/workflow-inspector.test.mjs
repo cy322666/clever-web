@@ -235,64 +235,76 @@ test('All settings grows away from the node without switching to the larger spac
     assert.equal(panel.placement,'above');
 });
 
-test('event tree uses the canvas height, adapts to resizing and returns to the compact inspector', () => {
-    const {panel,editorPage}=fixture();
-    const bounds={left:50,right:1250,top:100,bottom:970};
-    editorPage.querySelector=()=>({getBoundingClientRect:()=>bounds});
-    panel.opened=true;
-    panel.local={triggerReference:()=>({label:'Событие'})};
-    panel.currentId=panel.anchorId='trigger';
-    panel.inspectorAnchor=()=>({setAttribute(){},removeAttribute(){},
-        getBoundingClientRect:()=>({left:435,right:531,top:420,bottom:516})});
+function eventFixture() {
+    const {panel,editorPage,window} = fixture();
+    const slot = {left:50,top:100,width:392,height:870,right:442};
+    const dock = {hidden:true,getBoundingClientRect:()=>slot};
+    const viewport = {getBoundingClientRect:()=>({
+        left:dock.hidden || window.innerWidth <= 760 ? slot.left : slot.right,
+        top:slot.top,right:window.innerWidth || 1250,bottom:slot.top+slot.height,
+    })};
+    editorPage.querySelector = selector => selector === '.workflow-trigger-dock' ? dock
+        : selector === '.workflow-workbench__main' ? viewport : null;
+    const anchor = {left:730,right:826,top:420,bottom:516};
+    panel.inspectorAnchor = ()=>({setAttribute(){},removeAttribute(){},getBoundingClientRect:()=>anchor});
+    panel.local = {
+        triggerReference:id=>id?.startsWith('trigger') ? {} : null,
+        prepareWidgets(){}, begin(){}, render(){}, renderInput(){}, flush(){},
+    };
+    panel.$wire.$set = ()=>{};
+    return {window,panel,slot,dock,anchor};
+}
+
+test('the left event column follows the workbench while only its controls follow the node', async () => {
+    const {panel,dock,anchor,slot} = eventFixture();
+    await panel.openInspector({nodeId:'trigger'});
+    assert.equal(dock.hidden,false);
+    assert.equal(panel.placement,null);
+    const position = {...panel.position};
+    assert.deepEqual(position,{left:'50px',top:'100px',width:'392px',height:'870px',minHeight:'0'});
+    const left = panel.actionPosition.left;
+    panel.dismissInspector({target:{closest:selector=>selector.includes('.workflow-node-editor__viewport') ? {} : null}});
+    assert.equal(panel.opened,true);
+    anchor.left += 100;
+    anchor.right += 100;
     panel.positionInspector();
-    const compact={...panel.position};
-    assert.equal(compact.maxHeight,'290px');
-
-    panel.toggleTriggerHeight();
-    assert.equal(panel.position.top,'110px');
-    assert.equal(panel.position.maxHeight,'850px');
-    assert.equal(panel.position.width,'392px');
-    // Four buttons are wider than the card. Keep the form clear of the outermost button.
-    const center = (435 + 531) / 2, halfToolbar = (4 * 24 + 3 * 2) / 2;
-    assert.equal(parseFloat(panel.position.left), center + halfToolbar + 15);
-    assert.equal(panel.expanded,false,'The general inspector tabs stay closed');
-
-    bounds.right=860;
-    bounds.bottom=750;
+    assert.deepEqual({...panel.position},position);
+    assert.equal(parseFloat(panel.actionPosition.left),parseFloat(left)+100);
+    slot.height = 650;
     panel.positionInspector();
-    assert.equal(parseFloat(panel.position.width), center - halfToolbar - 15 - (bounds.left + 10));
-    assert.equal(panel.position.maxHeight,'630px');
-    assert.ok(parseFloat(panel.position.left) + parseFloat(panel.position.width) <= center - halfToolbar - 15);
-
-    bounds.right=1250;
-    bounds.bottom=970;
-    panel.toggleTriggerHeight();
-    assert.deepEqual({...panel.position},compact);
+    assert.equal(panel.position.height,'650px');
+    panel.hideInspector();
+    assert.equal(dock.hidden,true);
 });
 
-test('a narrow event tree leaves the node controls accessible and resets on reopening or switching nodes', async () => {
-    const {panel,window}=fixture();
-    window.innerWidth=380;
-    window.innerHeight=740;
-    panel.opened=true;
-    panel.anchorId=panel.currentId='trigger';
-    panel.inspectorAnchor=()=>({setAttribute(){},removeAttribute(){},
-        getBoundingClientRect:()=>({left:140,right:236,top:460,bottom:556})});
-    panel.toggleTriggerHeight();
-    assert.equal(panel.placement,'above');
-    const toolbarTop = 460 - 24 - 8;
-    assert.equal(parseFloat(panel.position.maxHeight),toolbarTop - 15 - 10);
-    assert.equal(panel.position.width,'360px');
-    assert.ok(parseFloat(panel.position.top)+parseFloat(panel.position.maxHeight)<=toolbarTop-15);
-
-    panel.hideInspector();
-    panel.$wire.mountedActions=[{name:'configureTrigger'}];
+test('the event column releases space for actions, debug settings and teardown', async () => {
+    const {panel,dock} = eventFixture();
+    await panel.openInspector({nodeId:'trigger:second'});
+    assert.equal(dock.hidden,false);
+    await panel.syncDebugSettings({componentId:'flow',open:true,nodeId:panel.currentId,slotId:'debug-slot'});
+    assert.equal(dock.hidden,true);
+    assert.equal(panel.position.left,'840px');
+    assert.equal(panel.position.top,'280px');
+    await panel.openInspector({nodeId:panel.currentId});
+    assert.equal(dock.hidden,false);
+    await panel.openInspector({nodeId:'action:delay'});
+    assert.equal(dock.hidden,true);
+    assert.equal(panel.position.width,'428px');
+    assert.ok(panel.placement);
     await panel.openInspector({nodeId:'trigger'});
-    assert.equal(panel.triggerFullHeight,false);
-    panel.toggleTriggerHeight();
-    panel.$wire.openWorkflowInspector=async()=>{panel.$wire.editingTriggerNodeId='trigger:other';};
-    await panel.openInspector({nodeId:'trigger:other'});
-    assert.equal(panel.triggerFullHeight,false);
+    assert.equal(dock.hidden,false);
+    panel.destroy();
+    assert.equal(dock.hidden,true);
+});
+
+test('on a phone the event panel fills the canvas without a toolbar over the fields', async () => {
+    const {panel,window,slot} = eventFixture();
+    window.innerWidth = 380;
+    Object.assign(slot,{left:0,right:380,width:380});
+    await panel.openInspector({nodeId:'trigger'});
+    assert.equal(panel.position.width,'380px');
+    assert.equal(panel.position.left,'0px');
+    assert.equal(panel.actionPosition.visibility,'hidden');
 });
 
 test('an inline test handles missing data and keeps simulation separate from real execution', async () => {

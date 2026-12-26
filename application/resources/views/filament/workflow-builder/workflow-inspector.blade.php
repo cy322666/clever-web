@@ -3,13 +3,15 @@
     x-on:workflow-inspector-close.window="if ($event.detail.componentId === $wire.$id) hideInspector()"
     x-on:workflow-debug-settings.window="syncDebugSettings($event.detail)"
     x-on:workflow-local-inspector-validation.window="showLocalValidation($event.detail)"
-    x-on:workflow-local-document-changed.window="if (typeof local !== 'undefined' && $event.detail.componentId === $wire.$id) local?.synchronize()"
+    x-on:workflow-local-document-changed.window="if (typeof local !== 'undefined' && $event.detail.componentId === $wire.$id) { local?.synchronize(); queueInspectorPosition() }"
     x-on:workflow-debug-inspection.window="if (typeof local !== 'undefined' && local && $event.detail.componentId === $wire.$id) { local.sourceCache=null; if (local.id) local.renderInput(); }"
     x-on:sync-action-modals.window="syncInspectorActions($event.detail)"
     x-on:pointerdown.window.capture="dismissInspector($event)"
     x-on:form-validation-error.window="if ($event.detail.livewireId === $wire.$id) showValidationErrors()"
     x-on:keydown.escape.stop="if (!$event.defaultPrevented) hideInspector()"
-    x-bind:data-trigger-full-height="triggerFullHeight ? '' : null"
+    x-on:keydown.escape.window="if (triggerDocked && !$event.defaultPrevented && !$event.target.closest?.('[role=dialog]')) hideInspector()"
+    x-bind:data-trigger-docked="triggerDocked ? '' : null"
+    x-bind:data-trigger-full-height="triggerDocked || (embedded && triggerFullHeight) ? '' : null"
     x-on:resize.window="queueInspectorPosition()" x-bind:hidden="!opened" hidden
     x-bind:style="position" x-bind:data-placement="placement" x-bind:data-expanded="expanded && !embedded ? '' : null" x-bind:data-debug-embedded="embedded ? '' : null" x-bind:aria-busy="loading" aria-label="Настройки ноды" x-bind:aria-label="'Настройки: ' + (title || 'Нода')">
     @php($inspectorBootstrap = $this->workflowInspectorBootstrap())

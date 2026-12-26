@@ -25,6 +25,9 @@ test('tree uses picker labels for the selected trigger even before an event arri
     assert.deepEqual(local.triggerReferenceRows().map(row => [row.label,row.annotation]), Object.entries(fields));
     local.id = 'trigger:lead';
     const rows = local.triggerReferenceRows();
+    assert.deepEqual(rows.map(({label,depth}) => [label,depth]), [
+        ['id',0],['status_id',0],['author',0],['name',1],['custom_fields',0],
+    ]);
     assert.equal(rows.find(row => row.key === '/leads/status/0/id').annotation,'ID сделки');
     assert.equal(rows.find(row => row.label === 'name').annotation,'Автор');
     assert.equal(rows.find(row => row.label === 'custom_fields').annotation,'Поля сущности');
@@ -59,7 +62,8 @@ test('each additional start copies its own paths, skipping only the webhook enve
     assert.equal(local.triggerReferenceRows().at(-1).expression,'{{ $("Массовое действие").user.id }}');
     local.id = 'trigger:lead';
     const rows = local.triggerReferenceRows({'/leads/status/0/custom_fields':false});
-    assert.deepEqual(rows.slice(0,3).map(row => row.expression),[null,null,null]);
+    assert.equal(rows[0].expression,'{{ $("Заявка").id }}');
+    assert.equal(rows[0].depth,0);
     assert.equal(rows.find(row => row.label === 'status_id').expression,'{{ $("Заявка").status_id }}');
     assert.equal(rows.find(row => row.label === 'name').expression,'{{ $("Заявка").author.name }}');
     assert.equal(rows.find(row => row.label === 'custom_fields').expression,'{{ $("Заявка").custom_fields }}');
@@ -71,12 +75,30 @@ test('tree keeps array indexes out of field paths and distinguishes nested IDs a
     const fields = {id:'ID сделки',pipeline_id:'ID воронки',status_id:'ID этапа',custom_fields:'Пользовательские поля'};
     const rows = triggerReferenceRows({leads:{status:[item]}},{'/leads/status/0/custom_fields':false},fields,'amocrm-status-lead');
     assert.deepEqual(rows.map(row => row.annotation), [
-        'Сделки','Смена этапа','','ID сделки','ID воронки','ID этапа','Поля сущности','','ID поля','Название поля',
+        'ID сделки','ID воронки','ID этапа','Поля сущности','','ID поля','Название поля',
         'Значения','','Значение поля',
     ]);
     assert.equal(fields.custom_fields,'Пользовательские поля');
     const task = triggerReferenceRows({tasks:{update:[{status:null}]}},{},{status:'Статус задачи'},'amocrm-update-task');
     assert.equal(task.at(-1).annotation,'Статус задачи');
+});
+
+test('deal events open at the first field and keep nested custom field indexes when copying', () => {
+    const item = {id:null,name:null,custom_fields:[{id:null,values:[{value:null}]}]};
+    for (const action of ['add','update','status','responsible','restore']) {
+        const body = {leads:{[action]:[item]}};
+        const rows = triggerReferenceRows(body, {['/leads/'+action+'/0/custom_fields']:false}, {}, 'amocrm-'+action+'-lead', 'Старт');
+        assert.deepEqual(rows.map(({label,depth}) => [label,depth]), [
+            ['id',0],['name',0],['custom_fields',0],['0',1],['id',2],['values',2],['0',3],['value',4],
+        ]);
+        assert.equal(rows.at(-1).expression,'{{ $("Старт").custom_fields[0].values[0].value }}');
+    }
+    for (const action of ['note','delete']) {
+        const body = {leads:{[action]:[{id:null}]}};
+        const [first] = triggerReferenceRows(body, {}, {}, 'amocrm-'+action+'-lead', 'Старт');
+        assert.equal(first.expression,'{{ $("Старт").id }}');
+        assert.equal(first.depth,0);
+    }
 });
 
 test('company and contact webhooks share an envelope but keep distinct descriptions', () => {

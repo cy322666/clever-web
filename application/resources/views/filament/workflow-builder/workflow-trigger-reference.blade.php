@@ -1,12 +1,19 @@
 <div class="workflow-trigger-reference" x-show="local?.triggerReference()"
     x-data="{ ...workflowValueClipboard(), collapsed:{}, activeId:null, activeType:null, lastExpression:'' }"
     x-id="['trigger-body']"
-    x-on:keydown.escape="if (triggerFullHeight && !$event.defaultPrevented) { $event.preventDefault(); $refs.triggerResize.focus({preventScroll:true}); toggleTriggerHeight() }"
+    x-on:keydown.escape="if (embedded && triggerFullHeight && !$event.defaultPrevented) { $event.preventDefault(); $refs.triggerResize.focus({preventScroll:true}); toggleTriggerHeight() }"
     x-effect="if (activeId !== local?.id || activeType !== local?.type) {
         activeId=local?.id; activeType=local?.type; collapsed={}; triggerFullHeight=false;
         clearCopyFeedback(); copyError=''; lastExpression='';
     }">
-    <div class="workflow-trigger-reference__label" x-show="!triggerFullHeight || embedded || !placement">Событие
+    <div class="workflow-trigger-reference__label">
+        <div class="workflow-trigger-reference__heading">
+            Событие
+            <button type="button" class="workflow-trigger-reference__close" x-show="!embedded"
+                x-on:click="hideInspector()" title="Закрыть" aria-label="Закрыть панель события">
+                <x-filament::icon icon="heroicon-o-x-mark" class="h-4 w-4"/>
+            </button>
+        </div>
         <button type="button" class="workflow-trigger-reference__event"
             x-on:click="workflowEditorCall($wire, 'beginTriggerReplace', local.id)" aria-label="Сменить тип события">
             <span x-text="local?.triggerReference()?.label || local?.node()?.name || 'Данные запуска'"></span>
@@ -14,8 +21,8 @@
         </button>
     </div>
     <div class="workflow-trigger-reference__label workflow-trigger-reference__heading">
-        Структура тела события
-        <button type="button" class="workflow-trigger-reference__resize" x-ref="triggerResize"
+        <span x-text="local?.triggerReference()?.body?.leads && local?.type !== 'amocrm-note-lead' ? 'Поля сделки' : 'Структура тела события'"></span>
+        <button type="button" class="workflow-trigger-reference__resize" x-ref="triggerResize" x-show="embedded"
             x-on:click="$el.focus({preventScroll:true}); toggleTriggerHeight()"
             :aria-expanded="triggerFullHeight" :aria-controls="$id('trigger-body')"
             :title="triggerFullHeight ? 'Вернуть обычную высоту' : 'Развернуть на всю высоту'">

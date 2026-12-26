@@ -337,8 +337,8 @@ export class WorkflowLocalInspector {
         if (!previousOnly) this.sourceCache = resolved;
         return resolved;
     }
-    triggerReference() {
-        return this.id?.startsWith('trigger') ? this.boot.triggerReferences?.[this.node()?.type] : null;
+    triggerReference(id = this.id) {
+        return id?.startsWith('trigger') ? this.boot.triggerReferences?.[this.node(id)?.type] : null;
     }
     triggerHasInput() {
         const start = this.wire.debugState?.start_node_id || this.wire.debugStartNodeId || 'trigger';
@@ -398,8 +398,7 @@ function sourceExpression(name, path) {
     return '{{ $(' + JSON.stringify(name) + ')' + path + ' }}';
 }
 
-// The editor shows the canonical envelope, but expressions retain the normalized
-// item-relative paths consumed by WorkflowOutputView and saved scenarios.
+// Expressions use the normalized item consumed by WorkflowOutputView and saved scenarios.
 export function inspectorTriggerSource(id, name, reference, input, recordedSource = null) {
     const hasInput = input != null && (typeof input !== 'object' || Object.keys(input).length > 0);
     const actual = hasInput ? inspectorSource(id, name, input, true)
@@ -448,10 +447,16 @@ const triggerTreeLabels = {
 export function triggerReferenceRows(body, collapsed = {}, fields = {}, type = '', name = '') {
     const rows = [];
     const webhook = type.startsWith('amocrm-');
+    // Keep the original keys for expansion and the array indexes inside a deal.
+    const hiddenLevels = webhook && body.leads ? 3 : 0;
     const visit = (object, path, depth, parentField, parentPath) => {
         for (const [label, value] of Object.entries(object)) {
             const key = path + '/' + label;
             const branch = value !== null && typeof value === 'object' && Object.keys(value).length > 0;
+            if (depth < hiddenLevels) {
+                if (branch) visit(value, key, depth + 1, parentField, parentPath);
+                continue;
+            }
             const expanded = branch && !(collapsed[key] ?? (label === 'custom_fields'));
             // The catalog starts at the event item, e.g. /leads/status/0/id maps to id.
             let field = parentField;
@@ -465,7 +470,7 @@ export function triggerReferenceRows(body, collapsed = {}, fields = {}, type = '
             // Skip the webhook envelope and its item index, but keep indexes inside the item.
             const itemPath = webhook && depth < 3 ? '' : sourcePath(parentPath, label, Array.isArray(object));
             const expression = name && itemPath ? sourceExpression(name, itemPath) : null;
-            rows.push({key, label, depth, branch, expanded, annotation, expression});
+            rows.push({key, label, depth: depth - hiddenLevels, branch, expanded, annotation, expression});
             if (expanded) visit(value, key, depth + 1, field, itemPath);
         }
     };

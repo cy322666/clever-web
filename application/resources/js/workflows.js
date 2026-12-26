@@ -257,6 +257,7 @@ window.workflowInspector = () => ({
         window.removeEventListener?.('scroll', this.positionFrame, true);
         if (this.panelFrame !== null) window.cancelAnimationFrame?.(this.panelFrame);
         this.paintInspectorAnchor(null);
+        this.syncTriggerDock(false);
         this.editorPage()?.removeAttribute('data-workflow-inspector-open');
     },
     inspectorElement() { return this.inspectorRoot || this.$el; },
@@ -264,9 +265,19 @@ window.workflowInspector = () => ({
         return this.inspectorElement().closest?.('[wire\\:partial="action-modals"]')?.parentElement?.querySelector('.workflow-editor-page')
             || document.querySelector('.workflow-editor-page');
     },
+    get triggerDocked() {
+        return this.opened && !this.embedded && !!this.local?.triggerReference?.(this.anchorId);
+    },
+    syncTriggerDock(visible = this.triggerDocked) {
+        const dock = this.editorPage()?.querySelector?.('.workflow-trigger-dock');
+        if (!dock) return null;
+        const hidden = !visible;
+        if (dock.hidden !== hidden) dock.hidden = hidden;
+        return visible ? dock : null;
+    },
     syncCanvasSpace() {
         this.inspectorElement().hidden = !this.opened;
-        // Keep the component's visibility marker. The floating form reserves no canvas space.
+        this.syncTriggerDock();
         this.editorPage()?.toggleAttribute('data-workflow-inspector-open', this.opened && !this.embedded);
         if (!this.opened || this.embedded) this.paintInspectorAnchor(null);
     },
@@ -296,20 +307,12 @@ window.workflowInspector = () => ({
         }
         if (!this.opened) return;
         const panel = this.inspectorElement();
+        const dock = this.syncTriggerDock()?.getBoundingClientRect();
         const canvas = this.editorPage()?.querySelector?.('.workflow-workbench__main') || document.querySelector('.workflow-node-editor');
         const area = (canvas?.querySelector?.('.workflow-node-editor') || canvas)?.getBoundingClientRect();
         const viewportWidth = window.innerWidth || 1280;
         const bounds = {left:Math.max(0, area?.left ?? 0), right:Math.min(viewportWidth, area?.right ?? viewportWidth),
             top:Math.max(0, area?.top ?? 0), bottom:Math.min(window.innerHeight, area?.bottom ?? window.innerHeight)};
-        const preferredWidth = this.expanded ? 820 : this.local?.triggerReference?.() ? 392 : 428;
-        const width = Math.max(1, Math.min(preferredWidth, bounds.right - bounds.left - 20));
-        const availableHeight = Math.max(1, bounds.bottom - bounds.top - 20);
-        const maxHeight = Math.min(window.innerHeight * (this.expanded ? .88 : .70), availableHeight);
-        const panelHeight = panel.getBoundingClientRect?.().height || 290;
-        const fields = panel.querySelector('.workflow-inspector__fields');
-        // Measure the natural content too, so a previously shortened form can grow again.
-        const height = this.triggerFullHeight ? availableHeight
-            : Math.min(maxHeight,panelHeight+Math.max(0,(fields?.scrollHeight || 0)-(fields?.clientHeight || 0)));
         const card = this.inspectorAnchor();
         this.paintInspectorAnchor(card);
         const anchor = card?.getBoundingClientRect();
@@ -318,18 +321,35 @@ window.workflowInspector = () => ({
         const controlsWidth = controls?.width || toolbar?.width || workflowNodeToolbarWidth;
         const controlsHeight = controls?.height || workflowNodeButtonSize;
         const actions = window.workflowNodeActionsPlacement(anchor, bounds, controlsWidth, controlsHeight, toolbar?.height ? toolbar.top : undefined);
+        this.selectedNodeDisabled = card?.dataset?.workflowNodeDisabled === 'true';
+        if (dock) {
+            // Only the toolbar follows the node. The event fields occupy the left column.
+            this.placement = null;
+            this.position = {left:dock.left+'px',top:dock.top+'px',width:dock.width+'px',height:dock.height+'px',minHeight:'0'};
+            this.actionPosition = actions && actions.left >= dock.right
+                ? {left:(actions.left-dock.left)+'px',top:(actions.top-dock.top)+'px',visibility:'visible'}
+                : {visibility:'hidden'};
+            return;
+        }
+        const preferredWidth = this.expanded ? 820 : 428;
+        const width = Math.max(1, Math.min(preferredWidth, bounds.right - bounds.left - 20));
+        const availableHeight = Math.max(1, bounds.bottom - bounds.top - 20);
+        const maxHeight = Math.min(window.innerHeight * (this.expanded ? .88 : .70), availableHeight);
+        const panelHeight = panel.getBoundingClientRect?.().height || 290;
+        const fields = panel.querySelector('.workflow-inspector__fields');
+        // Measure the natural content too, so a previously shortened form can grow again.
+        const height = Math.min(maxHeight,panelHeight+Math.max(0,(fields?.scrollHeight || 0)-(fields?.clientHeight || 0)));
         const controlsBox = actions ? {...actions,right:actions.left+controlsWidth,bottom:actions.top+controlsHeight} : null;
         const caption = card?.querySelector?.('.workflow-node-card__caption')?.getBoundingClientRect?.();
         const reserved = [controlsBox,caption].filter(rect=>rect && rect.right>rect.left && rect.bottom>rect.top)
             .reduce((box,rect)=>box ? {left:Math.min(box.left,rect.left),right:Math.max(box.right,rect.right),
                 top:Math.min(box.top,rect.top),bottom:Math.max(box.bottom,rect.bottom)} : rect,null);
         // Only expanded settings of this node inherit the compact form's position.
-        const keepSettingsSide = this.currentId === this.anchorId && !this.expanded && !this.triggerFullHeight
+        const keepSettingsSide = this.currentId === this.anchorId && !this.expanded
             && this.local?.extraSettings?.content.hidden === false;
         const placed = window.workflowInspectorPlacement(anchor,bounds,width,height,this.expanded,controlsHeight+8,reserved,
-            this.triggerFullHeight ? 280 : width, keepSettingsSide ? this.placement : null);
+            width, keepSettingsSide ? this.placement : null);
         this.actionPosition = actions ? {left:(actions.left-placed.left-1)+'px',top:(actions.top-placed.top-1)+'px',visibility:'visible'} : {visibility:'hidden'};
-        this.selectedNodeDisabled = card?.dataset?.workflowNodeDisabled === 'true';
         this.placement = placed.arrow;
         this.position = {left:placed.left+'px',top:placed.top+'px',width:(placed.width ?? width)+'px',maxHeight:placed.maxHeight+'px',minHeight:Math.min(workflowInspectorMinHeight,placed.maxHeight)+'px','--inspector-arrow-offset':(placed.offset || width / 2)+'px'};
         this.$nextTick(() => this.inspectorElement().dispatchEvent?.(new CustomEvent('workflow-compact-picker-position',{bubbles:true})));
@@ -468,6 +488,7 @@ window.workflowInspector = () => ({
             window.dispatchEvent(new CustomEvent('workflow-debug-settings-request', {detail: {...detail, componentId:this.$wire.$id}}));
             return;
         }
+        const embeddingChanged = this.embedded !== Boolean(detail.embedded);
         this.embedded = Boolean(detail.embedded);
         this.debugSlotId = detail.slotId || null;
         if (!this.opened || detail.nodeId !== this.anchorId) this.triggerFullHeight = false;
@@ -476,7 +497,7 @@ window.workflowInspector = () => ({
             this.inspectorElement().dispatchEvent?.(new CustomEvent('workflow-compact-picker-dismiss',{bubbles:true}));
         }
         this.anchorId = detail.nodeId;
-        if (detail.nodeId === this.currentId && this.opened && !this.processing &&
+        if (detail.nodeId === this.currentId && this.opened && !this.processing && !embeddingChanged &&
             (!this.local || this.local.type === this.local.node(detail.nodeId)?.type)) {
             if (detail.testMenu) this.toggleTestMenu();
             return;
@@ -498,7 +519,9 @@ window.workflowInspector = () => ({
     dismissInspector(event) {
         if (this.embedded) return;
         if (!this.opened || this.inspectorElement().contains(event.target)) return;
-        // Let node clicks switch the active floating form without discarding its draft.
+        // Panning the canvas or choosing a replacement must not move the dock under the pointer.
+        if (this.triggerDocked && event.target.closest?.('.workflow-node-editor__viewport, .workflow-node-library__panel')) return;
+        // Let node clicks switch the active form without discarding its draft.
         if (event.target.closest?.('[data-workflow-node-card], .workflow-canvas-controls, .workflow-canvas-execution-controls')) return;
         // Filament widgets may teleport their options or a nested dialog.
         if (event.target.closest?.('.fi-modal, .fi-dropdown-panel, .fi-select-input-options-ctn, [role="listbox"], .tippy-box, [data-workflow-reference-toggle], [data-workflow-reference-panel], .workflow-compact-picker')) return;
