@@ -133,7 +133,7 @@ if (typeof document.querySelectorAll === 'function') {
 // The existing dock edits the loaded schema locally. PHP owns validation only
 // when Save or Run is requested; old clients retain their mounted form fallback.
 // Work in viewport coordinates so graph zoom never scales the form or its controls.
-window.workflowInspectorPlacement = (anchor, bounds, width, height, expanded = false, controlsHeight = 0, reserved = null) => {
+window.workflowInspectorPlacement = (anchor, bounds, width, height, expanded = false, controlsHeight = 0, reserved = null, minWidth = width) => {
     const gap = 15, margin = 10;
     const leftEdge = bounds.left + margin, topEdge = bounds.top + margin;
     const rightEdge = bounds.right - margin, bottomEdge = bounds.bottom - margin;
@@ -156,9 +156,10 @@ window.workflowInspectorPlacement = (anchor, bounds, width, height, expanded = f
     // Keep a tall form beside the node when the canvas is wide enough.
     if (above < height && below < height) {
         const right = rightEdge-protectedBox.right-gap, leftSpace = protectedBox.left-gap-leftEdge;
-        if (right >= width || leftSpace >= width) {
+        const sideWidth = Math.min(width, Math.max(right, leftSpace));
+        if (sideWidth >= minWidth) {
             const maxHeight = Math.max(1,Math.min(height,bottomEdge-topEdge));
-            return {left:right >= width ? protectedBox.right+gap : protectedBox.left-gap-width,
+            return {left:right >= sideWidth ? protectedBox.right+gap : protectedBox.left-gap-sideWidth, width:sideWidth,
                 top:pin((anchor.top+anchor.bottom-maxHeight)/2,topEdge,bottomEdge-maxHeight),maxHeight,arrow:null};
         }
     }
@@ -210,7 +211,7 @@ window.workflowInspector = () => ({
     actionPosition: {visibility:'hidden'}, selectedNodeDisabled: false,
     desired: undefined, processing: false, currentId: null, opener: null, dismissed: false,
     embedded: false, debugSlotId: null, local: null, localReady: null, inspectorRoot: null,
-    expanded: false, anchorId: null, panelFrame: null, runningTest: null, testResults: {}, deleting: false,
+    expanded: false, triggerFullHeight: false, anchorId: null, panelFrame: null, runningTest: null, testResults: {}, deleting: false,
     init() {
         this.inspectorRoot=this.$el;
         const boot = this.$el.querySelector('[data-local-inspector-boot]');
@@ -293,11 +294,13 @@ window.workflowInspector = () => ({
             top:Math.max(0, area?.top ?? 0), bottom:Math.min(window.innerHeight, area?.bottom ?? window.innerHeight)};
         const preferredWidth = this.expanded ? 820 : this.local?.triggerReference?.() ? 392 : 428;
         const width = Math.max(1, Math.min(preferredWidth, bounds.right - bounds.left - 20));
-        const maxHeight = Math.max(1, Math.min(window.innerHeight * (this.expanded ? .88 : .70), bounds.bottom - bounds.top - 20));
+        const availableHeight = Math.max(1, bounds.bottom - bounds.top - 20);
+        const maxHeight = Math.min(window.innerHeight * (this.expanded ? .88 : .70), availableHeight);
         const panelHeight = panel.getBoundingClientRect?.().height || 290;
         const fields = panel.querySelector('.workflow-inspector__fields');
         // Measure the natural content too, so a previously shortened form can grow again.
-        const height = Math.min(maxHeight,panelHeight+Math.max(0,(fields?.scrollHeight || 0)-(fields?.clientHeight || 0)));
+        const height = this.triggerFullHeight ? availableHeight
+            : Math.min(maxHeight,panelHeight+Math.max(0,(fields?.scrollHeight || 0)-(fields?.clientHeight || 0)));
         const card = this.inspectorAnchor();
         this.paintInspectorAnchor(card);
         const anchor = card?.getBoundingClientRect();
@@ -310,12 +313,17 @@ window.workflowInspector = () => ({
         const reserved = [controlsBox,caption].filter(rect=>rect && rect.right>rect.left && rect.bottom>rect.top)
             .reduce((box,rect)=>box ? {left:Math.min(box.left,rect.left),right:Math.max(box.right,rect.right),
                 top:Math.min(box.top,rect.top),bottom:Math.max(box.bottom,rect.bottom)} : rect,null);
-        const placed = window.workflowInspectorPlacement(anchor,bounds,width,height,this.expanded,controlsHeight+8,reserved);
+        // Allow the tree to narrow beside the node before falling back to the space above or below.
+        const placed = window.workflowInspectorPlacement(anchor,bounds,width,height,this.expanded,controlsHeight+8,reserved,this.triggerFullHeight ? 280 : width);
         this.actionPosition = actions ? {left:(actions.left-placed.left-1)+'px',top:(actions.top-placed.top-1)+'px',visibility:'visible'} : {visibility:'hidden'};
         this.selectedNodeDisabled = card?.dataset?.workflowNodeDisabled === 'true';
         this.placement = placed.arrow;
-        this.position = {left:placed.left+'px',top:placed.top+'px',width:width+'px',maxHeight:placed.maxHeight+'px',minHeight:Math.min(116,placed.maxHeight)+'px','--inspector-arrow-offset':(placed.offset || width / 2)+'px'};
+        this.position = {left:placed.left+'px',top:placed.top+'px',width:(placed.width ?? width)+'px',maxHeight:placed.maxHeight+'px',minHeight:Math.min(116,placed.maxHeight)+'px','--inspector-arrow-offset':(placed.offset || width / 2)+'px'};
         this.$nextTick(() => this.inspectorElement().dispatchEvent?.(new CustomEvent('workflow-compact-picker-position',{bubbles:true})));
+    },
+    toggleTriggerHeight() {
+        this.triggerFullHeight = !this.triggerFullHeight;
+        this.$nextTick(() => this.queueInspectorPosition());
     },
     toggleExpanded() {
         this.expanded = !this.expanded;
@@ -440,6 +448,7 @@ window.workflowInspector = () => ({
         }
         this.embedded = Boolean(detail.embedded);
         this.debugSlotId = detail.slotId || null;
+        if (!this.opened || detail.nodeId !== this.anchorId) this.triggerFullHeight = false;
         if (this.embedded || detail.nodeId !== this.anchorId) {
             this.tab = 'settings'; this.expanded = false;
             this.inspectorElement().dispatchEvent?.(new CustomEvent('workflow-compact-picker-dismiss',{bubbles:true}));

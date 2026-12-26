@@ -161,6 +161,63 @@ test('floating positioning leaves a closed panel hidden and puts open panels abo
     assert.ok(left+width<=310,'The settings fields must fit at the right viewport edge');
 });
 
+test('event tree uses the canvas height, adapts to resizing and returns to the compact inspector', () => {
+    const {panel,editorPage}=fixture();
+    const bounds={left:50,right:1250,top:100,bottom:970};
+    editorPage.querySelector=()=>({getBoundingClientRect:()=>bounds});
+    panel.opened=true;
+    panel.local={triggerReference:()=>({label:'Событие'})};
+    panel.currentId=panel.anchorId='trigger';
+    panel.inspectorAnchor=()=>({setAttribute(){},removeAttribute(){},
+        getBoundingClientRect:()=>({left:435,right:531,top:420,bottom:516})});
+    panel.positionInspector();
+    const compact={...panel.position};
+    assert.equal(compact.maxHeight,'290px');
+
+    panel.toggleTriggerHeight();
+    assert.equal(panel.position.top,'110px');
+    assert.equal(panel.position.maxHeight,'850px');
+    assert.equal(panel.position.width,'392px');
+    assert.equal(panel.position.left,'546px');
+    assert.equal(panel.expanded,false,'The general inspector tabs stay closed');
+
+    bounds.right=860;
+    bounds.bottom=750;
+    panel.positionInspector();
+    assert.equal(panel.position.width,'360px');
+    assert.equal(panel.position.maxHeight,'630px');
+    assert.ok(parseFloat(panel.position.left)+360<=435-15);
+
+    bounds.right=1250;
+    bounds.bottom=970;
+    panel.toggleTriggerHeight();
+    assert.deepEqual({...panel.position},compact);
+});
+
+test('a narrow event tree leaves the node controls accessible and resets on reopening or switching nodes', async () => {
+    const {panel,window}=fixture();
+    window.innerWidth=380;
+    window.innerHeight=740;
+    panel.opened=true;
+    panel.anchorId=panel.currentId='trigger';
+    panel.inspectorAnchor=()=>({setAttribute(){},removeAttribute(){},
+        getBoundingClientRect:()=>({left:140,right:236,top:460,bottom:556})});
+    panel.toggleTriggerHeight();
+    assert.equal(panel.placement,'above');
+    assert.equal(panel.position.maxHeight,'399px');
+    assert.equal(panel.position.width,'360px');
+    assert.ok(parseFloat(panel.position.top)+399<=460-36-15);
+
+    panel.hideInspector();
+    panel.$wire.mountedActions=[{name:'configureTrigger'}];
+    await panel.openInspector({nodeId:'trigger'});
+    assert.equal(panel.triggerFullHeight,false);
+    panel.toggleTriggerHeight();
+    panel.$wire.openWorkflowInspector=async()=>{panel.$wire.editingTriggerNodeId='trigger:other';};
+    await panel.openInspector({nodeId:'trigger:other'});
+    assert.equal(panel.triggerFullHeight,false);
+});
+
 test('an inline test handles missing data and keeps simulation separate from real execution', async () => {
     const {window,panel}=fixture();
     const calls=[];

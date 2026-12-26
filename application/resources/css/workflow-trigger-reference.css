@@ -1,5 +1,7 @@
 .workflow-trigger-reference {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: 6px;
     padding: 0;
     font-size: 12px;
@@ -8,6 +10,24 @@
     display: grid;
     gap: 5px;
     font-weight: 600;
+}
+.workflow-trigger-reference__heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.workflow-trigger-reference__resize {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding-inline: 4px;
+    color: var(--inspector-muted, inherit);
+    font-weight: 400;
+}
+.workflow-trigger-reference__resize:is(:hover, :focus-visible) {
+    background: var(--inspector-hover, transparent);
+    color: inherit;
 }
 .workflow-trigger-reference__event,
 .workflow-trigger-reference__body {
@@ -30,6 +50,24 @@
     list-style: none;
     max-height: 150px;
     overflow: auto;
+    overscroll-behavior: contain;
+}
+.workflow-inspector[data-trigger-full-height]:not([data-debug-embedded]) {
+    height: 100%;
+}
+.workflow-inspector[data-trigger-full-height] .workflow-node-settings__parameters {
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr) auto;
+}
+.workflow-inspector[data-trigger-full-height] .workflow-trigger-reference {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.workflow-inspector[data-trigger-full-height] .workflow-trigger-reference__body {
+    flex: 1;
+    min-height: 80px;
+    max-height: none;
 }
 .workflow-trigger-reference__body button {
     display: flex;
