@@ -9,6 +9,7 @@ use App\Filament\Resources\Integrations\ContactMerge\Widgets\ContactMergeHistory
 use App\Filament\Resources\Integrations\ContactMergeResource;
 use App\Http\Middleware\VerifyCsrfToken;
 use App\Jobs\ContactMerge\ConnectWebhooks;
+use App\Jobs\ContactMerge\ProcessOperation;
 use App\Jobs\ContactMerge\ScanContacts;
 use App\Models\App;
 use App\Models\Billing\WidgetSubscription;
@@ -349,6 +350,26 @@ class PanelTest extends TestCase
         $this->postJson(self::URL.'undo', ['ids' => $ids])->assertAccepted()->assertJsonPath('queued', 2);
         $this->postJson(self::URL.'undo', ['ids' => $ids])->assertAccepted()->assertJsonPath('queued', 0);
         $this->assertSame('merged', $other->fresh()->status);
+        Queue::assertPushed(ProcessOperation::class, 2);
+        Queue::assertNotPushed(ProcessOperation::class, fn ($job) => $job->operationId === $other->id);
+    }
+
+    public function test_open_history_observes_worker_status_and_undo_availability_on_its_next_tick(): void
+    {
+        $this->actingAs(User::findOrFail(1));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $op = $this->operation($this->own, 121);
+        $op->update(['status' => 'verifying']);
+        $page = Livewire::test(ContactMergeHistory::class, ['record' => $this->own->id])
+            ->assertSeeHtml('wire:poll.1s="refreshOperationStatuses"')
+            ->assertSee('Проверяем склейку')->assertTableActionHidden('undo', $op);
+        $page->call('refreshOperationStatuses')->assertNotDispatched('contact-merge-history-updated');
+        $op->update(['status' => 'merged']);
+        $page->call('refreshOperationStatuses')->assertSee('Объединено')
+            ->assertDispatched('contact-merge-history-updated')->assertTableActionVisible('undo', $op);
+        $page->callTableAction('undo', $op)->assertSee('Ожидает отмены');
+        $op->update(['status' => 'undone']);
+        $page->call('refreshOperationStatuses')->assertSee('Отменено')->assertTableActionHidden('undo', $op);
     }
 
     public function test_native_history_scopes_rows_filters_both_contact_ids_and_queues_eligible_undo(): void
@@ -472,7 +493,7 @@ class PanelTest extends TestCase
             ->resetTableFilters()->assertCanSeeTableRecords([$merged])->assertCountTableRecords(6);
         $this->assertSame('undo_queued', $merged->fresh()->status);
         $this->assertNull($merged->fresh()->archived_at);
-        Queue::assertNothingPushed();
+        Queue::assertPushed(ProcessOperation::class, 1);
     }
 
     public function test_clear_history_applies_current_filters_beyond_the_first_page_and_leaves_new_rows_alone(): void

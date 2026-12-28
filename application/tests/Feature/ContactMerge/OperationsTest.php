@@ -11,6 +11,7 @@ use App\Services\ContactMerge\Api\UnsupportedMergeField;
 use App\Services\ContactMerge\Operations;
 use App\Services\ContactMerge\TrialLimit;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Queue\WorkerOptions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Mockery;
@@ -37,8 +38,12 @@ class OperationsTest extends TestCase
     {
         parent::setUp();
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:',
+            'cache.default' => 'array', 'queue.connections.redis' => [
+                'driver' => 'database', 'connection' => 'sqlite', 'table' => 'jobs', 'queue' => 'default', 'retry_after' => 240,
+            ],
             'app.key' => 'base64:'.base64_encode(str_repeat('w', 32))]);
         DB::purge('sqlite');
+        (require database_path('migrations/2023_08_26_142354_create_jobs_table.php'))->up();
         Schema::create('users', fn (Blueprint $t) => $t->id());
         Schema::create('accounts', function (Blueprint $t) {
             $t->id();
@@ -52,6 +57,7 @@ class OperationsTest extends TestCase
         $access = Mockery::mock(Access::class);
         $access->shouldReceive('canRun')->andReturnUsing(fn ($setting) => $setting->enabled && $setting->active);
         $this->service = new Operations($access);
+        $this->app->instance(Operations::class, $this->service);
         $this->api = Mockery::mock(AmoContactMergeService::class);
         $this->app->bind(AmoContactMergeService::class, fn () => $this->api);
         $this->a = ['id' => 101, 'account_id' => 42, 'name' => 'First', 'custom_fields_values' => [
@@ -82,7 +88,7 @@ class OperationsTest extends TestCase
         $this->service->process($op->fresh());
     }
 
-    private function compareAndSave(bool $timeout = false): void
+    private function compareAndSave(bool $timeout = false, bool $completeImmediately = false): void
     {
         $email = '{"VALUE":"test@example.org","DESCRIPTION":"WORK"}';
         $source = fn ($value) => ['values' => [['value' => $value]]];
@@ -98,8 +104,74 @@ class OperationsTest extends TestCase
         if ($timeout) {
             $save->andThrow(new \RuntimeException('timeout'));
         } else {
-            $save->andReturn(['job_id' => 'receipt']);
+            $save->andReturnUsing(function () use ($completeImmediately) {
+                if ($completeImmediately) {
+                    $this->remoteState = 'merged';
+                }
+
+                return ['job_id' => 'receipt'];
+            });
         }
+    }
+
+    public function test_worker_confirms_merge_and_undo_without_a_scheduler_tick(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $this->compareAndSave(completeImmediately: true);
+        $hash = str_repeat('f', 40);
+        $this->api->shouldReceive('mergeEvent')->twice()->andReturn(['event_id' => 'evt', 'unmerge_hash' => $hash]);
+        $this->api->shouldReceive('unmerge')->with($hash)->once()->andReturnUsing(function () {
+            $this->remoteState = 'original';
+
+            return ['job_id' => 'undo-receipt'];
+        });
+        DB::beginTransaction();
+        $this->offer();
+        $this->assertDatabaseCount('jobs', 0);
+        DB::rollBack();
+        $op = $this->offer();
+        $this->offer();
+        $this->assertDatabaseCount('jobs', 1);
+        $worker = $this->app->make('queue.worker');
+        $options = new WorkerOptions(sleep: 0);
+        $worker->runNextJob('redis', 'default', $options);
+        $this->assertSame('merged', $op->fresh()->status);
+        $this->assertDatabaseCount('jobs', 0);
+
+        DB::beginTransaction();
+        $this->assertSame(1, $this->service->queueUndo($this->setting, [$op->id]));
+        $this->assertDatabaseCount('jobs', 0);
+        DB::rollBack();
+        $this->assertSame(1, $this->service->queueUndo($this->setting, [$op->id]));
+        $this->assertSame(0, $this->service->queueUndo($this->setting, [$op->id]));
+        $this->assertDatabaseCount('jobs', 1);
+        $worker->runNextJob('redis', 'default', $options);
+        $this->assertSame('undone', $op->fresh()->status);
+        $this->assertDatabaseCount('jobs', 0);
+    }
+
+    public function test_worker_honours_configured_delay_and_only_rechecks_an_asynchronous_merge(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $this->setting->update(['settings' => ['delay_seconds' => 10]]);
+        $op = $this->offer();
+        $this->compareAndSave();
+        $this->api->shouldReceive('mergeEvent')->once()->andReturn(['event_id' => 'evt', 'unmerge_hash' => null]);
+        $worker = $this->app->make('queue.worker');
+        $options = new WorkerOptions(sleep: 0);
+        $worker->runNextJob('redis', 'default', $options);
+        $this->assertSame('queued', $op->fresh()->status);
+        $this->travel(10)->seconds();
+        $worker->runNextJob('redis', 'default', $options);
+        $op->refresh();
+        $this->assertSame('verifying', $op->status);
+        $this->assertSame(now()->addSeconds(2)->timestamp, $op->due_at->timestamp);
+        $this->assertDatabaseCount('jobs', 1);
+        $this->remoteState = 'merged';
+        $this->travel(2)->seconds();
+        $worker->runNextJob('redis', 'default', $options);
+        $this->assertSame('merged', $op->fresh()->status);
+        $this->assertDatabaseCount('jobs', 0);
     }
 
     private function trialWith99Merges(): WidgetSubscription

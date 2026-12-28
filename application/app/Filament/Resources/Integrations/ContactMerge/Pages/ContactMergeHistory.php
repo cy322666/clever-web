@@ -61,6 +61,9 @@ final class ContactMergeHistory extends ListRecords
     #[Locked]
     public ?array $clearPreview = null;
 
+    #[Locked]
+    public ?string $historyVersion = null;
+
     private ?Setting $setting = null;
 
     private ?bool $undoAllowed = null;
@@ -95,6 +98,33 @@ final class ContactMergeHistory extends ListRecords
     public function hydrate(): void
     {
         $this->authorizeAccess();
+    }
+
+    public function rendered(): void
+    {
+        $this->historyVersion = $this->visibleHistoryVersion();
+    }
+
+    public function refreshOperationStatuses(): void
+    {
+        if ($this->mountedActions || $this->historyVersion === $this->visibleHistoryVersion()) {
+            $this->skipRender();
+
+            return;
+        }
+        $this->dispatch('contact-merge-history-updated')->to(ContactMergeHistoryStats::class);
+    }
+
+    private function visibleHistoryVersion(): string
+    {
+        // Filament reuses this page of records when rendering a changed table.
+        $records = $this->getTableRecords();
+        $rows = [];
+        foreach ($records as $record) {
+            $rows[] = [$record->id, $record->primary_id, $record->status, $record->detail, $record->can_undo];
+        }
+
+        return hash('xxh128', serialize([$records->total(), $rows]));
     }
 
     protected function getHeaderWidgets(): array
@@ -203,7 +233,7 @@ final class ContactMergeHistory extends ListRecords
                 TextColumn::make('detail')->label('Результат')->wrap(),
             ])
             ->defaultSort('id', 'desc')->recordUrl(null)->recordAction('compareContacts')
-            ->poll(fn (): ?string => in_array($this->mountedActions[0]['name'] ?? null, ['compareContacts', 'clearHistory'], true) ? null : '30s')
+            ->extraAttributes(fn (): array => $this->mountedActions ? [] : ['wire:poll.1s' => 'refreshOperationStatuses'])
             ->paginated([20, 40, 100])->defaultPaginationPageOption(40)
             ->emptyStateHeading('Записей не найдено')->emptyStateIcon('heroicon-o-list-bullet')
             ->filters([
@@ -297,6 +327,8 @@ final class ContactMergeHistory extends ListRecords
         $count = app(Operations::class)->queueUndo($setting, $ids);
         $message = Notification::make();
         if ($count) {
+            $this->flushCachedTableRecords();
+            $this->dispatch('contact-merge-history-updated')->to(ContactMergeHistoryStats::class);
             $message->success()->title('Поставлено в очередь на отмену: '.$count);
         } else {
             $message->warning()->title('Доступных для отмены склеек нет');

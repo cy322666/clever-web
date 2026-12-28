@@ -18,7 +18,10 @@ final class ContactMergeHistoryStats extends StatsOverviewWidget
 
     protected ?string $pollingInterval = '30s';
 
-    protected $listeners = ['contact-merge-history-cleared' => '$refresh'];
+    protected $listeners = [
+        'contact-merge-history-cleared' => '$refresh',
+        'contact-merge-history-updated' => '$refresh',
+    ];
 
     protected function getStats(): array
     {

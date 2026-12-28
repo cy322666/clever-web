@@ -2,6 +2,7 @@
 
 namespace App\Services\ContactMerge;
 
+use App\Jobs\ContactMerge\ProcessOperation;
 use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
@@ -32,19 +33,37 @@ class Operations
             return false;
         }
         $dedup = hash('sha256', json_encode([$setting->id, $pair, $mode, $mode === 'analyze' ? $runId : null]));
-        return Operation::firstOrCreate(['dedup_key' => $dedup], [
+        $operation = Operation::firstOrCreate(['dedup_key' => $dedup], [
             'setting_id' => $setting->id, 'account_id' => $setting->account_id, 'amo_account_id' => $accountId,
             'primary_id' => $plan['primary_id'], 'secondary_id' => $plan['secondary_id'], 'run_id' => $runId,
             'source' => $source, 'reasons' => $reasons, 'status' => $mode === 'analyze' ? 'analyzed' : 'queued',
             'due_at' => $mode === 'analyze' ? null : now()->addSeconds((int) $setting->options()['delay_seconds']),
-        ])->wasRecentlyCreated;
+        ]);
+        if ($operation->wasRecentlyCreated && $operation->due_at !== null) {
+            ProcessOperation::dispatchAfterCommit($operation->id, $operation->due_at);
+        }
+
+        return $operation->wasRecentlyCreated;
     }
 
     public function queueUndo(Setting $setting, array $ids): int
     {
-        return Operation::forSetting($setting)->whereIn('id', $ids)->whereIn('status', ['merged', 'review'])
-            ->whereNull('undo_submitted_at')->whereNotNull('unmerge_hash')
-            ->update(['status' => 'undo_queued', 'due_at' => now(), 'detail' => null, 'archived_at' => null]);
+        return DB::transaction(function () use ($setting, $ids): int {
+            $eligible = Operation::forSetting($setting)->whereKey($ids)->whereIn('status', ['merged', 'review'])
+                ->whereNull('undo_submitted_at')->whereNotNull('unmerge_hash')
+                ->orderBy('id')->lockForUpdate()->pluck('id');
+            if ($eligible->isEmpty()) {
+                return 0;
+            }
+            Operation::whereKey($eligible->all())->update([
+                'status' => 'undo_queued', 'due_at' => now(), 'detail' => null, 'archived_at' => null,
+            ]);
+            foreach ($eligible as $id) {
+                ProcessOperation::dispatchAfterCommit($id);
+            }
+
+            return $eligible->count();
+        }, 3);
     }
 
     /** Called under a per-operation worker lock. Persistent claims survive an asynchronous POST and worker restarts. */
@@ -84,7 +103,7 @@ class Operations
                 return;
             }
             if (! $this->claim($op)) {
-                $op->update(['due_at' => now()->addSeconds(30)]);
+                $op->update(['due_at' => now()->addSeconds(5)]);
 
                 return;
             }
@@ -92,6 +111,9 @@ class Operations
                 $this->submitUndo($api, $op);
             } else {
                 $this->submitMerge($api, $op, $setting);
+            }
+            if (in_array($op->status, ['verifying', 'undo_verifying'], true)) {
+                $this->verify($api, $op);
             }
         } catch (Throwable $e) {
             // Response bodies may contain tokens, hashes or contact data.
@@ -158,7 +180,7 @@ class Operations
 
             return $op->update(['primary_id' => $plan['primary_id'], 'secondary_id' => $plan['secondary_id'],
                 'before' => $snapshot, 'reasons' => $plan['reasons'], 'status' => 'verifying',
-                'submitted_at' => now(), 'due_at' => now()->addSeconds(20)]);
+                'submitted_at' => now(), 'due_at' => now()]);
         });
     }
 
@@ -186,7 +208,7 @@ class Operations
 
             return;
         }
-        $op->update(['status' => 'undo_verifying', 'undo_submitted_at' => now(), 'due_at' => now()->addSeconds(20)]);
+        $op->update(['status' => 'undo_verifying', 'undo_submitted_at' => now(), 'due_at' => now()]);
         $receipt = $api->unmerge($op->unmerge_hash);
         $op->update(['job_id' => $receipt['job_id']]);
     }
@@ -229,10 +251,16 @@ class Operations
 
     private function awaitVerification(Operation $op): void
     {
-        if (($op->undo_submitted_at ?? $op->submitted_at)->lt(now()->subMinutes(30))) {
+        $submittedAt = $op->undo_submitted_at ?? $op->submitted_at;
+        if ($submittedAt->lt(now()->subMinutes(30))) {
             $this->finish($op, 'review', 'amoCRM не подтвердил результат. Контакты зарезервированы для сверки.');
         } else {
-            $op->update(['due_at' => now()->addSeconds(30)]);
+            $delay = match (true) {
+                $submittedAt->gt(now()->subSeconds(15)) => 2,
+                $submittedAt->gt(now()->subMinute()) => 5,
+                default => 30,
+            };
+            $op->update(['due_at' => now()->addSeconds($delay)]);
         }
     }
 
