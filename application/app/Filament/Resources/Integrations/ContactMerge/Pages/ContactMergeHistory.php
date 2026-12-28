@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\Integrations\ContactMerge\Pages;
 
 use App\Filament\Resources\Integrations\ContactMerge\Schemas\ContactComparison;
-use App\Filament\Resources\Integrations\ContactMerge\Widgets\ContactMergeHistoryStats;
 use App\Filament\Resources\Integrations\ContactMergeResource;
 use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
@@ -109,10 +108,7 @@ final class ContactMergeHistory extends ListRecords
     {
         if ($this->mountedActions || $this->historyVersion === $this->visibleHistoryVersion()) {
             $this->skipRender();
-
-            return;
         }
-        $this->dispatch('contact-merge-history-updated')->to(ContactMergeHistoryStats::class);
     }
 
     private function visibleHistoryVersion(): string
@@ -125,11 +121,6 @@ final class ContactMergeHistory extends ListRecords
         }
 
         return hash('xxh128', serialize([$records->total(), $rows]));
-    }
-
-    protected function getHeaderWidgets(): array
-    {
-        return [ContactMergeHistoryStats::make(['settingId' => $this->setting()->getKey()])];
     }
 
     protected function getHeaderActions(): array
@@ -187,7 +178,6 @@ final class ContactMergeHistory extends ListRecords
         $this->deselectAllTableRecords();
         $this->resetPage();
         $this->flushCachedTableRecords();
-        $this->dispatch('contact-merge-history-cleared')->to(ContactMergeHistoryStats::class);
         Notification::make()->success()->title('Записи перенесены в архив ('.$count.')')
             ->body('Для просмотра включите фильтр «Только архив».')->send();
     }
@@ -328,7 +318,6 @@ final class ContactMergeHistory extends ListRecords
         $message = Notification::make();
         if ($count) {
             $this->flushCachedTableRecords();
-            $this->dispatch('contact-merge-history-updated')->to(ContactMergeHistoryStats::class);
             $message->success()->title('Поставлено в очередь на отмену: '.$count);
         } else {
             $message->warning()->title('Доступных для отмены склеек нет');
