@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Filament\App\Pages\Dashboard;
-use App\Filament\App\Pages\Onboarding;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationGroup;
@@ -35,12 +34,12 @@ class AppNavigationTest extends TestCase
         );
     }
 
-    public function test_hidden_pages_keep_their_direct_urls(): void
+    public function test_removed_pages_have_no_routes(): void
     {
-        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $uris = collect(Route::getRoutes())->map(fn ($route): string => $route->uri())->all();
 
-        $this->assertSame(url('/panel/start'), Onboarding::getUrl());
-        $this->assertNotContains('panel/billing/subscription-plans', collect(Route::getRoutes())->map(fn ($route): string => $route->uri())->all());
+        $this->assertNotContains('panel/start', $uris);
+        $this->assertNotContains('panel/billing/subscription-plans', $uris);
     }
 
     private function navigationItems(): \Illuminate\Support\Collection

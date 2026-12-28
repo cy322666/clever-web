@@ -54,8 +54,6 @@
             <div class="clever-market-empty">
                 <x-filament::icon icon="heroicon-o-puzzle-piece" />
                 <h2>Для {{ $crmLabel }} пока нет интеграций</h2>
-                <p>Несовместимые виджеты скрыты. Вы можете изменить CRM в настройках платформы.</p>
-                <x-filament::button tag="a" :href="$settingsUrl" wire:navigate>Изменить CRM</x-filament::button>
             </div>
         @endif
     </div>
@@ -99,7 +97,6 @@
             .clever-market-empty {display: grid; justify-items: center; gap: 1rem; padding: 3rem 1.5rem; border: 1px solid var(--market-border); border-radius: 1rem; background: var(--market-surface); text-align: center;}
             .clever-market-empty > svg {width: 2rem; height: 2rem; color: var(--market-muted);}
             .clever-market-empty h2 {font-weight: 700;}
-            .clever-market-empty p {max-width: 30rem; color: var(--market-muted); font-size: .875rem; line-height: 1.6;}
             .dark .clever-market {--market-surface: #211f1d; --market-border: #44403c; --market-text: #fafaf9; --market-muted: #a8a29e; --market-accent: #fb923c;}
             @media (max-width: 1100px) {.clever-market-grid {grid-template-columns: repeat(2, minmax(0, 1fr));}}
             @media (max-width: 640px) {

@@ -26,9 +26,9 @@ class AmoCrmInstallationController extends Controller
                 $state = 'unavailable';
             } elseif (($widgetEntry || $widget === 'workflows') && $browserUser && (int) $browserUser->getAuthIdentifier() !== $ownerId) {
                 $state = 'account_conflict';
-            } elseif ($widgetEntry && (! $browserUser || $browserUser->needsOnboarding())) {
+            } elseif ($widgetEntry && ! $browserUser) {
                 AmoCrmWidgetEntry::rememberOwner($widget, $ownerId);
-                $url = ! $browserUser && ($status['created_user'] ?? null) === false
+                $url = ($status['created_user'] ?? null) === false
                     ? AmoCrmWidgetEntry::loginUrl($widget)
                     : AmoCrmWidgetEntry::url($widget);
 

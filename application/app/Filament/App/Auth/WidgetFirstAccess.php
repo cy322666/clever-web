@@ -2,7 +2,6 @@
 
 namespace App\Filament\App\Auth;
 
-use App\Filament\App\Pages\Onboarding;
 use App\Services\Integrations\AmoCrmWidgetEntry;
 use App\Services\Integrations\IntegrationReturnTarget;
 use Filament\Actions\Action;
@@ -39,12 +38,6 @@ class WidgetFirstAccess extends RequestPasswordReset
         abort_if($ownerId !== null && $ownerId !== $userId, 403, 'Войдите в кабинет Clever, к которому подключён этот виджет.');
         $target = app(IntegrationReturnTarget::class)->forUser($userId, $widget);
         session()->forget("amo_widget_owners.{$widget}");
-        if ($target && $user->needsOnboarding()) {
-            session()->put('amo_widget_onboarding', ['owner' => $userId, 'widget' => $widget]);
-            $this->redirect(Onboarding::getUrl());
-
-            return;
-        }
 
         $this->redirect($target ?? route('filament.app.pages.dashboard'));
     }

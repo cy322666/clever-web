@@ -84,7 +84,7 @@ class MarketCatalogTest extends TestCase
             ['Adesk', 'Автосклейка дублей контактов', 'Контроль ответов', 'Тильда', 'Распределение', 'Импорт Excel', 'Потоки'],
             $titles('universal'),
         );
-        $this->assertSame(['Ветменеджер', 'SQNS', 'YClients'], $titles('industry'));
+        $this->assertSame(['SQNS', 'Ветменеджер', 'YClients'], $titles('industry'));
         $this->assertSame(App::STATE_ACTIVE, $expired->fresh()->status);
         $this->assertSame(1, App::where('user_id', 2)->count());
         $this->assertSame(2, App::count());
@@ -264,6 +264,8 @@ class MarketCatalogTest extends TestCase
 
         Livewire::test(Market::class)
             ->assertSee('Для Kommo пока нет интеграций')
+            ->assertDontSee('Изменить CRM')
+            ->assertDontSee('/panel/start', false)
             ->assertDontSee('Универсальные')
             ->assertDontSee('Отраслевые');
 

@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\Core\UserResource\Pages;
 
-use App\Filament\App\Pages\Onboarding;
 use App\Filament\Resources\Core\UserResource;
 use App\Filament\Resources\Core\UserResource\Widgets\UserAccountOverview;
 use Filament\Actions\Action;
@@ -32,11 +31,6 @@ class ViewUser extends ViewRecord
                 ->label('Изменить данные')
                 ->icon('heroicon-o-pencil-square')
                 ->url(fn (): string => UserResource::getUrl('edit', ['record' => $this->record])),
-            Action::make('platform_setup')
-                ->label('Настройка платформы')
-                ->icon('heroicon-o-adjustments-horizontal')
-                ->color('gray')
-                ->url(fn (): string => Onboarding::getUrl()),
             Action::make('root')
                 ->label('Монитор')
                 ->icon('heroicon-o-chart-bar-square')

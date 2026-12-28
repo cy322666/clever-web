@@ -2,10 +2,8 @@
 
 namespace App\Filament\App\Widgets;
 
-use App\Filament\App\Pages\Onboarding;
 use App\Models\App;
 use App\Support\Crm\CrmProvider;
-use App\Support\Onboarding\IndustryProfile;
 use Carbon\Carbon;
 use Filament\Widgets\Widget;
 
@@ -21,11 +19,10 @@ class Market extends Widget
     protected function getViewData(): array
     {
         $user = auth()->user();
-        $recommended = array_flip(IndustryProfile::recommendedApps($user?->industry));
         $definitions = App::definitionsForCrmProvider(
             $user?->crm_provider,
             app()->environment('production') ? true : null,
-        )->sortBy(fn (array $definition, string $name): array => [$recommended[$name] ?? PHP_INT_MAX, $name]);
+        )->sortKeys();
 
         $apps = $user && $definitions->isNotEmpty()
             ? $user->apps()->whereIn('name', $definitions->keys())->get()->keyBy('name')
@@ -69,7 +66,6 @@ class Market extends Widget
             ],
             'isEmpty' => $cards->isEmpty(),
             'crmLabel' => CrmProvider::label($user?->crm_provider),
-            'settingsUrl' => Onboarding::getUrl(),
         ];
     }
 

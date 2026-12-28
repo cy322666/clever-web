@@ -94,7 +94,7 @@ class AdministrativeResourceAccessTest extends TestCase
     private function user(bool $root): User
     {
         $user = (new User)->forceFill(['id' => 42, 'name' => 'Audit user', 'email' => 'audit@example.test',
-            'is_root' => $root, 'active' => true, 'crm_provider' => 'amocrm', 'onboarding_completed_at' => now()]);
+            'is_root' => $root, 'active' => true, 'crm_provider' => 'amocrm']);
         $user->exists = true;
 
         return $user;

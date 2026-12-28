@@ -4,7 +4,6 @@ namespace Tests\Feature\Integrations;
 
 use App\Filament\App\Auth\ResetPassword;
 use App\Filament\App\Auth\WidgetFirstAccess;
-use App\Filament\App\Pages\Onboarding;
 use App\Models\User;
 use App\Services\Integrations\AmoCrmInstallationStatus;
 use App\Services\Integrations\AmoCrmWidgetEntry;
@@ -95,17 +94,16 @@ class AmoCrmWidgetEntryTest extends TestCase
         $this->assertAuthenticatedAs($second);
         $this->actingAs(User::findOrFail(1))->get(AmoCrmWidgetEntry::url('finder'))
             ->assertRedirect(route('integrations.open', ['app' => 1]));
+        $this->get($status)->assertRedirect(route('integrations.open', ['app' => 1]));
     }
 
-    public function test_resend_and_signed_reset_return_to_the_right_widget_after_login_and_onboarding(): void
+    public function test_resend_and_signed_reset_return_to_the_right_widget_after_login(): void
     {
         (require database_path('migrations/2026_01_01_180346_create_authentication_log_table.php'))->up();
         Schema::table('users', function (Blueprint $table) {
             $table->rememberToken();
             $table->string('locale')->nullable();
             $table->string('crm_provider')->nullable();
-            $table->string('industry')->nullable();
-            $table->timestamp('onboarding_completed_at')->nullable();
         });
         Schema::create('password_reset_tokens', function (Blueprint $table) {
             $table->string('email')->primary();
@@ -141,8 +139,7 @@ class AmoCrmWidgetEntryTest extends TestCase
             'calls' => [['path' => '', 'method' => 'authenticate', 'params' => []]],
         ]]], ['X-Livewire' => 'true'])->assertOk()->assertJsonPath('components.0.effects.redirect', AmoCrmWidgetEntry::url('workflows'));
         $this->assertAuthenticatedAs($user);
-        $this->get(AmoCrmWidgetEntry::url('workflows'))->assertRedirect(Onboarding::getUrl());
-        Livewire::test(Onboarding::class)->set('industry', 'services')->call('complete')
-            ->assertHasNoErrors()->assertRedirect(route('integrations.open', ['app' => 2]));
+        $this->get(AmoCrmWidgetEntry::url('workflows'))
+            ->assertRedirect(route('integrations.open', ['app' => 2]));
     }
 }

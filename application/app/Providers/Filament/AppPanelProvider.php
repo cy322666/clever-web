@@ -10,7 +10,6 @@ use App\Filament\Resources\Core\UserResource;
 use App\Filament\WorkflowBuilder\CleverWorkflowsPlugin;
 use App\Http\Controllers\WorkflowEditorAssetsController;
 use App\Http\Middleware\ApplyUserLocale;
-use App\Http\Middleware\EnsureOnboardingCompleted;
 use Exception;
 use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\Authenticate;
@@ -139,7 +138,6 @@ class AppPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-                EnsureOnboardingCompleted::class,
             ])
             ->sidebarWidth('13rem')
             ->collapsedSidebarWidth('3.5rem')

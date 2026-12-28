@@ -2,21 +2,12 @@
 
 namespace App\Support\Filament;
 
-use App\Filament\App\Pages\Onboarding;
-use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 class PanelRedirect
 {
     public static function dashboardUrl(): string
     {
-        $user = auth()->user();
-
-        if ($user instanceof User && $user->needsOnboarding()) {
-            return Onboarding::getUrl();
-        }
-
         return route('filament.app.pages.dashboard');
     }
 
@@ -32,7 +23,7 @@ class PanelRedirect
         $path = (string) (parse_url($intended, PHP_URL_PATH) ?: '');
         $normalizedPath = '/'.trim($path, '/');
 
-        if (in_array($normalizedPath, ['/panel', '/panel/login', '/panel/register'], true)) {
+        if (in_array($normalizedPath, ['/panel', '/panel/login', '/panel/register', '/panel/start'], true)) {
             return $fallback;
         }
 
