@@ -9,7 +9,9 @@
                     <ul class="clever-market-grid" role="list">
                         @foreach($section['cards'] as $card)
                             <li wire:key="market-app-{{ $card['key'] }}">
-                                @if($card['connect'])
+                                @if($card['locked'])
+                                    <div class="clever-market-card clever-market-card--locked" aria-disabled="true">
+                                @elseif($card['connect'])
                                     <form method="POST" action="{{ $card['url'] }}" class="clever-market-card-form">
                                         @csrf
                                         <button type="submit" class="clever-market-card">
@@ -26,9 +28,16 @@
                                         @if(filled($card['status']))
                                             <x-filament::badge :color="$card['color']">{{ $card['status'] }}</x-filament::badge>
                                         @endif
-                                        <span class="clever-market-card__action">{{ $card['action'] }} <x-filament::icon icon="heroicon-m-arrow-right" aria-hidden="true" /></span>
+                                        @if($card['in_development'])
+                                            <span class="clever-market-card__development">В разработке</span>
+                                        @endif
+                                        @unless($card['locked'])
+                                            <span class="clever-market-card__action">{{ $card['action'] }} <x-filament::icon icon="heroicon-m-arrow-right" aria-hidden="true" /></span>
+                                        @endunless
                                     </div>
-                                @if($card['connect'])
+                                @if($card['locked'])
+                                    </div>
+                                @elseif($card['connect'])
                                         </button>
                                     </form>
                                 @else
@@ -74,7 +83,12 @@
             .clever-market-card-form {height: 100%;}
             button.clever-market-card {width: 100%; text-align: start; cursor: pointer;}
             .clever-market-card {display: flex; flex-direction: column; gap: 1.25rem; height: 100%; min-width: 0; padding: 1.125rem; border: 1px solid var(--market-border); border-radius: .875rem; background: var(--market-surface); box-shadow: 0 2px 4px rgb(28 25 23 / 3%);}
-            .clever-market-card:hover {border-color: #fb923c;}
+            .clever-market-card:not(.clever-market-card--locked):hover {border-color: #fb923c;}
+            .clever-market-card--locked {background: #f5f5f5; color: #525252; box-shadow: none; cursor: default;}
+            .clever-market-card--locked img {filter: grayscale(1); opacity: .72;}
+            .clever-market-card__development {display: inline-flex; border-radius: .375rem; background: #e5e5e5; color: #525252; padding: .25rem .625rem; font-size: .8125rem; font-weight: 600;}
+            .dark .clever-market-card--locked {background: #262626; color: #d4d4d4;}
+            .dark .clever-market-card__development {background: #404040; color: #e5e5e5;}
             .clever-market-card:focus-visible {outline: 2px solid #ea580c; outline-offset: 3px;}
             .clever-market-card__heading {display: flex; align-items: center; gap: .875rem; flex: 1; min-width: 0;}
             .clever-market-card__icon {display: grid; place-items: center; flex-shrink: 0; width: 3rem; height: 3rem;}

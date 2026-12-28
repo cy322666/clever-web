@@ -103,6 +103,11 @@ final class AmoCrmDisconnectService
                     'active' => false,
                 ])->save();
 
+                if ($account->widget === 'adesk') {
+                    \App\Models\Integrations\Adesk\Setting::where('user_id', $account->user_id)
+                        ->where('account_id', $account->id)->update(['enabled' => false]);
+                }
+
                 if ($account->widget === 'contact-merge') {
                     \App\Models\Integrations\ContactMerge\Setting::query()
                         ->where('user_id', $account->user_id)->where('account_id', $account->id)

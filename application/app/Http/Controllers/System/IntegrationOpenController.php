@@ -25,6 +25,8 @@ class IntegrationOpenController extends Controller
             abort(404, 'Integration is not supported.');
         }
 
+        abort_unless(App::allowsWidget($app->name, $user), 403);
+
         return $this->open($app, $definition, $provisioning);
     }
 
@@ -38,6 +40,8 @@ class IntegrationOpenController extends Controller
             app()->environment('production') ? true : null,
         )->get($widget);
         abort_unless(is_array($definition), 404, 'Integration is not supported.');
+
+        abort_unless(App::allowsWidget($widget, $user), 403);
 
         if (!($definition['requires_setting'] ?? true)) {
             return redirect()->to($definition['resource']::getUrl((string)($definition['open_page'] ?? 'index')));

@@ -81,7 +81,7 @@ class MarketCatalogTest extends TestCase
         );
 
         $this->assertEqualsCanonicalizing(
-            ['Автосклейка дублей контактов', 'Контроль ответов', 'Тильда', 'Распределение', 'Импорт Excel', 'Потоки'],
+            ['Adesk', 'Автосклейка дублей контактов', 'Контроль ответов', 'Тильда', 'Распределение', 'Импорт Excel', 'Потоки'],
             $titles('universal'),
         );
         $this->assertSame(['Ветменеджер', 'SQNS', 'YClients'], $titles('industry'));
@@ -114,6 +114,11 @@ class MarketCatalogTest extends TestCase
         $cards = $xpath->query('//form[@method="POST"]/button[@class="clever-market-card"]');
 
         $this->assertCount(9, $cards);
+        $locked = $xpath->query('//div[@aria-disabled="true" and .//h3="Adesk"]');
+        $this->assertCount(1, $locked);
+        $this->assertStringContainsString('В разработке', $locked->item(0)->textContent);
+        $this->assertSame(0, $xpath->query('.//button|.//a|.//form', $locked->item(0))->length);
+        $component->assertDontSee(route('integrations.connect', ['widget' => 'adesk']), false);
         foreach ($cards as $card) {
             $this->assertSame(1, $xpath->query('.//span[@class="clever-market-card__icon" and @aria-hidden="true"]/img[@alt="" and @width="48" and @height="48"]', $card)->length);
             $this->assertSame(1, $xpath->query('.//h3', $card)->length);
@@ -121,6 +126,24 @@ class MarketCatalogTest extends TestCase
         }
         $this->assertSame(0, $xpath->query('//*[contains(@class, "fi-badge")]')->length);
         $this->assertDatabaseCount('apps', 0);
+    }
+
+    public function test_adesk_preview_is_actionable_only_for_active_platform_admins(): void
+    {
+        $connect = route('integrations.connect', ['widget' => 'adesk']);
+        $this->post($connect)->assertForbidden();
+        $this->assertDatabaseCount('apps', 0);
+        $admin = (new User)->forceFill(['id' => 1, 'crm_provider' => 'amocrm', 'is_root' => true, 'active' => true]);
+        $this->actingAs($admin);
+        Livewire::test(Market::class)->assertSee('В разработке')->assertSee($connect, false);
+        $app = App::create(['user_id' => 1, 'name' => 'adesk', 'status' => App::STATE_ACTIVE]);
+        $open = route('integrations.open', ['app' => $app->id]);
+        Livewire::test(Market::class)->assertSee($open, false);
+        $admin->is_root = false;
+        Livewire::test(Market::class)->assertSee('В разработке')->assertDontSee($open, false);
+        $this->get($open)->assertForbidden();
+        $this->post($connect)->assertForbidden();
+        $this->assertNull($app->fresh()->setting_id);
     }
 
     public function test_explicit_setup_creates_only_the_selected_app_and_reuses_it_on_repeat(): void

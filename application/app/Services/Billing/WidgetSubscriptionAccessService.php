@@ -24,7 +24,7 @@ class WidgetSubscriptionAccessService
     {
         $userId = $this->resolveUserId($user);
 
-        if ($userId === null || !$this->widgetAvailable($widget)) {
+        if ($userId === null || !$this->widgetAvailable($widget) || !App::allowsWidget($widget, $userId)) {
             return false;
         }
 
@@ -60,7 +60,7 @@ class WidgetSubscriptionAccessService
             ];
         }
 
-        if (!$this->widgetAvailable($widget)) {
+        if (!$this->widgetAvailable($widget) || !App::allowsWidget($widget, $userId)) {
             return [
                 'active' => false,
                 'source' => 'none',
@@ -141,7 +141,7 @@ class WidgetSubscriptionAccessService
         $widget = trim($widget);
         $days = max(1, $days);
 
-        if ($userId === null || !$this->widgetAvailable($widget)) {
+        if ($userId === null || !$this->widgetAvailable($widget) || !App::allowsWidget($widget, $userId)) {
             return null;
         }
 
@@ -225,7 +225,7 @@ class WidgetSubscriptionAccessService
 
     public function syncSubscriptionToLegacyApp(WidgetSubscription $subscription): void
     {
-        if (!$this->widgetAvailable((string)$subscription->widget)) {
+        if (!$this->widgetAvailable((string)$subscription->widget) || !App::allowsWidget((string)$subscription->widget, (int)$subscription->user_id)) {
             return;
         }
 

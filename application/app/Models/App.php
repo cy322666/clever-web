@@ -48,6 +48,24 @@ class App extends Model
         return self::definitionNames(false);
     }
 
+    public static function inDevelopment(string $name): bool
+    {
+        return (bool) config("integrations.definitions.{$name}.in_development", false);
+    }
+
+    public static function allowsWidget(string $name, User|int|null $user): bool
+    {
+        if (! self::inDevelopment($name)) {
+            return true;
+        }
+
+        if ($user instanceof User) {
+            return $user->active && $user->is_root;
+        }
+
+        return $user && User::query()->whereKey($user)->where('active', true)->where('is_root', true)->exists();
+    }
+
     public static function definitionNames(?bool $public = null): array
     {
         return self::definitions($public)

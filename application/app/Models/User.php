@@ -203,7 +203,7 @@ class User extends Authenticatable implements FilamentUser
             ->latest('id')
             ->first();
 
-        if ($widget === 'contact-merge') {
+        if (in_array($widget, ['adesk', 'contact-merge'], true)) {
             return $specific;
         }
 

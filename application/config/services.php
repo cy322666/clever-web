@@ -44,6 +44,12 @@ return [
         'secrets_uri'  => env('AMO_SECRETS_URI'),
         'widgets' => [
             // Optional per-widget oauth credentials.
+            'adesk' => [
+                'client_id' => env('AMO_ADESK_CLIENT_ID'),
+                'client_secret' => env('AMO_ADESK_CLIENT_SECRET'),
+                'redirect_uri' => $widgetRedirectUri('AMO_ADESK_REDIRECT_URI', '/api/amocrm/install/adesk'),
+                'fallback_to_platform_credentials' => false,
+            ],
             'contact-merge' => [
                 'client_id' => env('AMO_CONTACT_MERGE_CLIENT_ID'),
                 'client_secret' => env('AMO_CONTACT_MERGE_CLIENT_SECRET'),

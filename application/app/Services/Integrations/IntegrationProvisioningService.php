@@ -35,7 +35,7 @@ class IntegrationProvisioningService
     public function provisionAppForUser(User $user, string $name): ?App
     {
         $definition = App::definitionsForCrmProvider($user->crm_provider)->get($name);
-        if ($definition === null) {
+        if ($definition === null || ! App::allowsWidget($name, $user)) {
             return null;
         }
 
@@ -72,7 +72,7 @@ class IntegrationProvisioningService
 
     public function ensureSettingForApp(App $app): App
     {
-        if (! $this->requiresSetting($app->name)) {
+        if (! $this->requiresSetting($app->name) || ! App::allowsWidget($app->name, (int) $app->user_id)) {
             return $app;
         }
 

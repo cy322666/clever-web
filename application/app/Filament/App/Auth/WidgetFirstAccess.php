@@ -33,6 +33,7 @@ class WidgetFirstAccess extends RequestPasswordReset
             return;
         }
 
+        abort_unless(\App\Models\App::allowsWidget($widget, $user), 403);
         $userId = (int) $user->getAuthIdentifier();
         $ownerId = AmoCrmWidgetEntry::expectedOwner($widget);
         abort_if($ownerId !== null && $ownerId !== $userId, 403, 'Войдите в кабинет Clever, к которому подключён этот виджет.');

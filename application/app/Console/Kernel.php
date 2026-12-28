@@ -39,6 +39,7 @@ class Kernel extends ConsoleKernel
             ->everyMinute()
             ->withoutOverlapping();
 
+        $schedule->command('adesk:dispatch')->everyMinute()->withoutOverlapping();
         $schedule->command('contact-merge:dispatch')->everyMinute()->withoutOverlapping();
         $schedule->command('contact-merge:check-webhooks')->everyFifteenMinutes()->withoutOverlapping();
 

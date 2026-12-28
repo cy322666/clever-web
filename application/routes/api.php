@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AdeskController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DistributionController;
 use App\Http\Controllers\Api\DistributionDigitalPipelineController;
@@ -18,6 +19,18 @@ use App\Http\Middleware\Api\ResolveYClientsWebhookOwner;
 use App\Http\Middleware\Api\ThrottleYClientsRecords;
 use App\Http\Middleware\Api\VerifyWorkflowAmoCrmActor;
 use Illuminate\Support\Facades\Route;
+
+Route::withoutMiddleware(\App\Http\Middleware\Api\StoreApiRequest::class)->group(function () {
+    Route::post('adesk/hook/{setting}/{signature}', [AdeskController::class, 'hook'])
+        ->whereNumber('setting')->where('signature', '[a-f0-9]{64}')
+        ->middleware('throttle:120,1')->name('adesk.hook');
+    Route::post('amocrm/adesk/card', [AdeskController::class, 'card'])
+        ->middleware('throttle:90,1')->name('amocrm.adesk.card');
+    Route::match(['get', 'post'], 'amocrm/install/adesk', [AuthController::class, 'installAdesk'])
+        ->middleware('throttle:30,1')->name('amocrm.adesk.install');
+    Route::match(['get', 'post'], 'amocrm/off/adesk', [AuthController::class, 'offAdesk'])
+        ->middleware('throttle:60,1')->name('amocrm.adesk.off');
+});
 
 Route::post('finder/hook/{setting}/{signature}', \App\Http\Controllers\Api\FinderWebhookController::class)
     ->middleware('throttle:120,1')

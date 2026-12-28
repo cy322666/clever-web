@@ -26,6 +26,9 @@ class AmoCrmWidgetInstallationService
     public function install(string $authorizationCode, string $referer, string $widget = 'workflows', ?int $platformUserId = null): array
     {
         $widget = Account::normalizeWidget($widget);
+        if (! \App\Models\App::allowsWidget($widget, $platformUserId)) {
+            throw new RuntimeException('Виджет в разработке.');
+        }
         ['domain' => $domain, 'oauth' => $oauth, 'token' => $token, 'account' => $accountData] =
             $this->exchangeAccountGrant($authorizationCode, $referer, $widget);
         $accessToken = trim((string) $token['access_token']);
@@ -42,6 +45,12 @@ class AmoCrmWidgetInstallationService
             ->get($domain['base_url'].'/api/v4/users/'.$currentUserId)
             ->throw()
             ->json();
+
+        if (\App\Models\App::inDevelopment($widget)
+            && ((int) ($amoUser['id'] ?? 0) !== $currentUserId
+                || ($amoUser['rights']['is_admin'] ?? null) !== true || ($amoUser['rights']['is_active'] ?? null) !== true)) {
+            throw new RuntimeException('Подключить виджет может только активный администратор amoCRM.');
+        }
 
         $email = AccountEmail::normalize(data_get($amoUser, 'email', ''));
         if (! AccountEmail::isValid($email)) {
@@ -98,9 +107,12 @@ class AmoCrmWidgetInstallationService
                 $account = $ownerAccounts->firstWhere('widget', $widget);
             }
 
-            $targetUser = in_array($widget, ['finder', 'workflows'], true) && $platformUserId
+            $targetUser = in_array($widget, ['adesk', 'finder', 'workflows'], true) && $platformUserId
                 ? User::query()->lockForUpdate()->findOrFail($platformUserId)
                 : null;
+            if (! \App\Models\App::allowsWidget($widget, $targetUser)) {
+                throw new RuntimeException('Виджет в разработке.');
+            }
             if ($targetUser && $ownerUserIds->isNotEmpty() && ! $ownerUserIds->contains($targetUser->id)) {
                 throw new RuntimeException('amoCRM account is already linked to another platform user.');
             }
@@ -215,6 +227,9 @@ class AmoCrmWidgetInstallationService
         $app = $provisioning->provisionAppForUser($user, $widget);
         if ($app) {
             $app = $provisioning->ensureSettingForApp($app);
+            if ($widget === 'adesk') {
+                \App\Services\Payments\Adesk\Installation::bind($app, $account);
+            }
             if ($widget === 'contact-merge') {
                 DB::transaction(function () use ($user, $account, $app): void {
                     $setting = \App\Models\Integrations\ContactMerge\Setting::query()->where('user_id', $user->id)

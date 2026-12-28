@@ -31,8 +31,9 @@ class Market extends Widget
             ? $user->apps()->whereIn('name', $definitions->keys())->get()->keyBy('name')
             : collect();
 
-        $cards = $definitions->map(function (array $definition, string $name) use ($apps): array {
+        $cards = $definitions->map(function (array $definition, string $name) use ($apps, $user): array {
             $app = $apps->get($name);
+            $locked = ! App::allowsWidget($name, $user);
             $status = $app ? self::effectiveStatus($app) : App::STATE_CREATED;
 
             return [
@@ -40,16 +41,18 @@ class Market extends Widget
                 'category' => $definition['category'] ?? 'universal',
                 'title' => App::getTitle($name, $definition['resource']),
                 'logo' => asset($definition['logo'] ?? 'logo/clever_mini_logo.png'),
-                'url' => $app ? route('integrations.open', ['app' => $app->id]) : route('integrations.connect', ['widget' => $name]),
-                'connect' => $app === null,
-                'status' => $app ? self::statusBadgeText($app) : null,
+                'in_development' => App::inDevelopment($name),
+                'locked' => $locked,
+                'url' => $locked ? null : ($app ? route('integrations.open', ['app' => $app->id]) : route('integrations.connect', ['widget' => $name])),
+                'connect' => ! $locked && $app === null,
+                'status' => ! $locked && $app ? self::statusBadgeText($app) : null,
                 'color' => match ($status) {
                     App::STATE_INACTIVE => 'warning',
                     App::STATE_ACTIVE => 'success',
                     App::STATE_EXPIRES => 'danger',
                     default => 'gray',
                 },
-                'action' => $status === App::STATE_CREATED ? 'Подключить' : 'Открыть',
+                'action' => $locked ? null : ($status === App::STATE_CREATED ? 'Подключить' : 'Открыть'),
             ];
         });
 

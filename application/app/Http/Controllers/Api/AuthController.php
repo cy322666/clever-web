@@ -33,6 +33,16 @@ use Throwable;
 
 class AuthController extends Controller
 {
+    public function installAdesk(Request $request)
+    {
+        return $this->installWidgetWithBrowserReturn($request, 'adesk', 'adesk');
+    }
+
+    public function offAdesk(Request $request)
+    {
+        return $this->disconnectWidget($request, 'adesk', 'adesk');
+    }
+
     public function installFlow(Request $request)
     {
         return $this->installWidgetWithBrowserReturn($request, 'workflows', 'flow');
@@ -138,6 +148,7 @@ class AuthController extends Controller
         try {
             $state = (string) $request->input('state', '');
             $platformUserId = match ($widget) {
+                'adesk' => \App\Services\Payments\Adesk\Installation::owner($state),
                 'finder' => app(\App\Services\Finder\InstallationContext::class)->userId($state),
                 'workflows' => app(\App\Services\Workflows\WorkflowAmoCrmInstallationContext::class)->consume($state),
                 default => null,
@@ -247,7 +258,7 @@ class AuthController extends Controller
     private function logWidgetLifecycleCallback(string $callback, string $event, Request $request): void
     {
         $payload = $request->all();
-        if ($callback === 'contact-merge') {
+        if (in_array($callback, ['adesk', 'contact-merge'], true)) {
             $payload = $request->only(['code', 'account_id', 'client_uuid', 'from_widget', 'signature']);
         }
         if (in_array($callback, ['finder', 'flow'], true) && isset($payload['state'])) {
@@ -301,6 +312,10 @@ class AuthController extends Controller
             $widget = Account::normalizeWidget(
                 $forcedWidget ?? (string) ($oauthState['widget'] ?? Account::DEFAULT_WIDGET)
             );
+
+            if (! \App\Models\App::allowsWidget($widget, $user)) {
+                return $this->oauthErrorRedirect($request, 'Виджет в разработке.', 403, $fallbackRedirect);
+            }
 
             if ($widget !== Account::DEFAULT_WIDGET && ! is_array(config("integrations.definitions.{$widget}"))) {
                 return $this->oauthErrorRedirect($request, 'Интеграция больше не поддерживается.', 404, $fallbackRedirect);
@@ -633,6 +648,8 @@ class AuthController extends Controller
         parse_str($query, $params);
 
         $widget = is_string($params['widget'] ?? null) ? strtolower(trim($params['widget'])) : '';
+        abort_if(\App\Models\App::inDevelopment($widget), 403);
+
         if (AmoCrmWidgetEntry::configured($widget)) {
             return redirect()->to(AmoCrmWidgetEntry::url($widget));
         }

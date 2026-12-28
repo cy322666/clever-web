@@ -12,6 +12,17 @@ return [
     'default_trial_days' => 7,
 
     'definitions' => [
+        'adesk' => [
+            'in_development' => true,
+            'marketplace_creates_account' => false,
+            'category' => 'universal',
+            'logo' => 'logo/clever_mini_logo.png',
+            'resource' => \App\Filament\Resources\Integrations\Adesk\AdeskResource::class,
+            'public' => true,
+            'crm_providers' => ['amocrm'],
+            'title' => 'Adesk',
+            'description' => 'Планируйте поступления и отслеживайте оплаты по каждой сделке.',
+        ],
         'contact-merge' => [
             'category' => 'universal',
             'logo' => 'logo/integrations/contact-merge.png',

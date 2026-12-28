@@ -10,6 +10,7 @@ return [
     ],
 
     'labels' => [
+        'adesk' => 'Adesk',
         'amocrm' => 'amoCRM',
         'workflows' => 'Потоки',
         'import-excel' => 'Импорт Excel',
