@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Operation extends Model
 {
+    public const IN_PROGRESS = ['queued', 'verifying', 'undo_queued', 'undo_verifying'];
+
     protected $table = 'contact_merge_operations';
 
     protected $guarded = [];
@@ -24,10 +26,23 @@ class Operation extends Model
         return $this->belongsTo(Setting::class);
     }
 
+    public function isPair(int $a, int $b): bool
+    {
+        return ($this->primary_id == $a && $this->secondary_id == $b)
+            || ($this->primary_id == $b && $this->secondary_id == $a);
+    }
+
     public static function forSetting(Setting $setting): Builder
     {
         return static::query()->where('setting_id', $setting->id)->where('account_id', $setting->account_id)
             ->where('amo_account_id', $setting->account?->amo_account_id);
+    }
+
+    public function scopeConfirmedMerge(Builder $query): Builder
+    {
+        return $query->whereNull('undo_submitted_at')->whereNull('restored')
+            ->where(fn (Builder $q) => $q->whereIn('status', ['merged', 'undo_queued'])
+                ->orWhere(fn (Builder $review) => $review->where('status', 'review')->whereNotNull('event_id')));
     }
 
     /** Keep archived operations available to the merge engine, deduplication and rollback. */

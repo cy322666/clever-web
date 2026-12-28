@@ -87,6 +87,7 @@ class PanelTest extends TestCase
         (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
         (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
         (require database_path('migrations/2026_12_18_120000_add_merge_limit_to_contact_merge_scans.php'))->up();
+        (require database_path('migrations/2026_12_28_190000_add_waiting_operation_to_contact_merge_discovery.php'))->up();
         (require database_path('migrations/2026_12_18_080000_add_archived_at_to_contact_merge_operations.php'))->up();
         $this->own = $this->tenant(1);
         $this->other = $this->tenant(2);

@@ -87,7 +87,7 @@ final class ContactMergeRules
         ];
     }
 
-    private function excluded(array $contact): bool
+    public function excluded(array $contact): bool
     {
         if ((int) ($contact['id'] ?? 0) <= 0 || ($contact['is_deleted'] ?? false)) {
             return true;

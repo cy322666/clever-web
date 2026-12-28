@@ -16,34 +16,92 @@ class Operations
 {
     public function __construct(private Access $access) {}
 
-    public function candidate(Setting $setting, array $a, array $b, string $mode, string $source, ?int $runId = null): bool
+    /** Return a new operation or the pending operation discovery must wait for. */
+    public function candidate(Setting $setting, array $a, array $b, string $mode, string $source, ?int $runId = null): ?Operation
     {
         $accountId = (int) $setting->account->amo_account_id;
         if (! $accountId || ($a['account_id'] ?? $accountId) != $accountId || ($b['account_id'] ?? $accountId) != $accountId) {
-            return false;
+            return null;
         }
         $rules = new ContactMergeRules($setting->options());
-        $reasons = $rules->matchReasons($a, $b);
-        if (! $reasons || ! in_array($mode, ['analyze', 'merge'], true)) {
-            return false;
+        if (! $rules->matchReasons($a, $b) || ! in_array($mode, ['analyze', 'merge'], true)) {
+            return null;
         }
-        $plan = $rules->plan($a, $b);
-        $pair = $this->pair($accountId, $a['id'], $b['id']);
-        if (DB::table('contact_merge_exclusions')->where($pair)->exists()) {
-            return false;
+        if ($mode === 'analyze') {
+            return DB::table('contact_merge_exclusions')->where($this->pair($accountId, $a['id'], $b['id']))->exists()
+                ? null : $this->record($setting, $rules->plan($a, $b), $mode, $source, $runId);
         }
+
+        return DB::transaction(function () use ($setting, $source, $runId, $rules, $a, $b) {
+            Setting::whereKey($setting->id)->lockForUpdate()->firstOrFail(['id']);
+            if ($this->excludedPair($setting, $a['id'], $b['id'])) {
+                return null;
+            }
+            $ids = [$a['id'], $b['id']];
+            $pending = Operation::forSetting($setting)->whereIn('status', Operation::IN_PROGRESS)
+                ->where(fn ($q) => $q->whereIn('primary_id', $ids)->orWhereIn('secondary_id', $ids))
+                ->orderBy('id')->first(['id', 'primary_id', 'secondary_id']);
+            if ($pending) {
+                return $pending;
+            }
+            // Claims retained after verification keep an unresolved pair out of new merges.
+            if (DB::table('contact_merge_claims')->where('amo_account_id', $setting->account->amo_account_id)->whereIn('contact_id', $ids)->exists()) {
+                return null;
+            }
+            $cards = [$a['id'] => $a, $b['id'] => $b];
+            foreach (Operation::forSetting($setting)->confirmedMerge()->whereIn('secondary_id', $ids)
+                ->get(['secondary_id', 'submitted_at']) as $merge) {
+                if ($merge->submitted_at && ($cards[$merge->secondary_id]['updated_at'] ?? 0) <= $merge->submitted_at->timestamp) {
+                    return null;
+                }
+            }
+
+            return $this->record($setting, $rules->plan($a, $b), 'merge', $source, $runId);
+        }, 3);
+    }
+
+    private function record(Setting $setting, array $plan, string $mode, string $source, ?int $runId): ?Operation
+    {
+        $accountId = (int) $setting->account->amo_account_id;
+        $pair = $this->pair($accountId, $plan['primary_id'], $plan['secondary_id']);
         $dedup = hash('sha256', json_encode([$setting->id, $pair, $mode, $mode === 'analyze' ? $runId : null]));
         $operation = Operation::firstOrCreate(['dedup_key' => $dedup], [
             'setting_id' => $setting->id, 'account_id' => $setting->account_id, 'amo_account_id' => $accountId,
             'primary_id' => $plan['primary_id'], 'secondary_id' => $plan['secondary_id'], 'run_id' => $runId,
-            'source' => $source, 'reasons' => $reasons, 'status' => $mode === 'analyze' ? 'analyzed' : 'queued',
+            'source' => $source, 'reasons' => $plan['reasons'], 'status' => $mode === 'analyze' ? 'analyzed' : 'queued',
             'due_at' => $mode === 'analyze' ? null : now()->addSeconds((int) $setting->options()['delay_seconds']),
         ]);
-        if ($operation->wasRecentlyCreated && $operation->due_at !== null) {
+        if (! $operation->wasRecentlyCreated) {
+            return null;
+        }
+        if ($operation->due_at !== null) {
             ProcessOperation::dispatchAfterCommit($operation->id, $operation->due_at);
         }
 
-        return $operation->wasRecentlyCreated;
+        return $operation;
+    }
+
+    private function excludedPair(Setting $setting, int $a, int $b): bool
+    {
+        $accountId = $setting->account->amo_account_id;
+        if (! DB::table('contact_merge_exclusions')->where('amo_account_id', $accountId)->exists()) {
+            return false;
+        }
+        // A third contact may now contain one side of a previously undone pair.
+        $merges = Operation::forSetting($setting)->confirmedMerge()->select('primary_id', 'secondary_id')->toBase();
+
+        return DB::selectOne("
+            WITH RECURSIVE members(side, contact_id) AS (
+                VALUES (1, CAST(? AS BIGINT)), (2, CAST(? AS BIGINT))
+                UNION
+                SELECT m.side, merges.secondary_id
+                FROM members m JOIN ({$merges->toSql()}) merges ON merges.primary_id = m.contact_id
+            )
+            SELECT 1 FROM contact_merge_exclusions e
+            JOIN members a ON a.contact_id = e.first_id
+            JOIN members b ON b.contact_id = e.second_id AND b.side <> a.side
+            WHERE e.amo_account_id = ? LIMIT 1
+        ", [$a, $b, ...$merges->getBindings(), $accountId]) !== null;
     }
 
     public function queueUndo(Setting $setting, array $ids): int
@@ -116,11 +174,12 @@ class Operations
                 $this->verify($api, $op);
             }
         } catch (Throwable $e) {
+            $op->refresh();
             // Response bodies may contain tokens, hashes or contact data.
             Log::warning('contact-merge.operation', ['operation_id' => $op->id, 'status' => $op->status, 'exception' => $e::class]);
             if (in_array($op->status, ['verifying', 'undo_verifying'], true)) {
                 $this->awaitVerification($op);
-            } else {
+            } elseif (in_array($op->status, ['queued', 'undo_queued'], true)) {
                 $message = 'Не удалось подготовить операцию. Проверьте доступ и формат полей amoCRM.';
                 if ($op->status === 'undo_queued') {
                     $this->stopUndo($op, $message);
@@ -137,9 +196,9 @@ class Operations
         $b = $api->contact($op->secondary_id);
         $setting->refresh();
         $rules = new ContactMergeRules($setting->options());
-        if (! $a || ! $b || ! $this->available($op, $setting) || ! $rules->matchReasons($a, $b)
-            || DB::table('contact_merge_exclusions')->where($this->pair($op->amo_account_id, $op->primary_id, $op->secondary_id))->exists()) {
-            $this->finish($op, 'skipped', 'Карточки или правила изменились.');
+        $reason = $this->skipReason($op, $setting, $rules, $a, $b);
+        if ($reason !== null) {
+            $this->finish($op, 'skipped', $reason);
 
             return;
         }
@@ -158,6 +217,28 @@ class Operations
         $op->update(['job_id' => $receipt['job_id']]);
     }
 
+    private function skipReason(Operation $op, Setting $setting, ContactMergeRules $rules, ?array $a, ?array $b): ?string
+    {
+        if (! $this->available($op, $setting)) {
+            return 'Обработка отключена.';
+        }
+        foreach ([$op->primary_id => $a, $op->secondary_id => $b] as $id => $card) {
+            if (! $card || ($card['is_deleted'] ?? false)) {
+                $target = Operation::forSetting($setting)->confirmedMerge()->where('secondary_id', $id)->latest('id')->value('primary_id');
+
+                return $target ? "Контакт №{$id} уже объединён с №{$target}." : "Контакт №{$id} отсутствует в amoCRM.";
+            }
+            if ($rules->excluded($card)) {
+                return "Контакт №{$id} подпадает под исключения из правил склейки.";
+            }
+        }
+        if ($this->excludedPair($setting, $op->primary_id, $op->secondary_id)) {
+            return 'Ранее отменённая склейка защищает эти контакты от повторного объединения.';
+        }
+
+        return $rules->matchReasons($a, $b) ? null : 'У контактов больше нет совпадения по полям поиска.';
+    }
+
     private function reserveMerge(Operation $op, array $options, array $plan, array $snapshot): bool
     {
         // All workers for this installation must see the previous reservation before
@@ -167,7 +248,12 @@ class Operations
             if (! Operation::whereKey($op->id)->where('status', 'queued')->exists()) {
                 return false;
             }
-            if (! $this->available($op, $setting) || $setting->options() !== $options) {
+            if (! $this->available($op, $setting)) {
+                $this->finish($op, 'skipped', 'Обработка отключена.');
+
+                return false;
+            }
+            if ($setting->options() !== $options) {
                 $this->finish($op, 'skipped', 'Во время сравнения настройки изменились.');
 
                 return false;
@@ -226,22 +312,23 @@ class Operations
         if ($op->status === 'verifying' && $main && ! $other) {
             $event = $api->mergeEvent($op->primary_id, $op->secondary_id, $op->submitted_at->timestamp);
             if ($event) {
-                $op->update(['after' => $main, 'event_id' => $event['event_id'], 'unmerge_hash' => $event['unmerge_hash']]);
-                if (CardSnapshot::values($main) !== $op->before['expected']) {
-                    $this->finish($op, 'review', 'Данные после склейки разошлись с ожидаемыми.');
-                } else {
-                    $this->finish($op, 'merged');
-                }
+                DB::transaction(function () use ($op, $main, $event) {
+                    Setting::whereKey($op->setting_id)->lockForUpdate()->firstOrFail(['id']);
+                    $op->update(['after' => $main, 'event_id' => $event['event_id'], 'unmerge_hash' => $event['unmerge_hash']]);
+                    $same = CardSnapshot::values($main) === $op->before['expected'];
+                    $this->finish($op, $same ? 'merged' : 'review', $same ? null : 'Данные после склейки разошлись с ожидаемыми.', [$main]);
+                });
 
                 return;
             }
         } elseif ($op->status === 'undo_verifying' && $main && $other) {
             DB::transaction(function () use ($op, $main, $other) {
+                Setting::whereKey($op->setting_id)->lockForUpdate()->firstOrFail(['id']);
                 DB::table('contact_merge_exclusions')->insertOrIgnore($this->pair($op->amo_account_id, $main['id'], $other['id']));
                 $op->update(['restored' => [$main, $other]]);
                 $same = CardSnapshot::values($main) === CardSnapshot::values($op->before[$main['id']])
                     && CardSnapshot::values($other) === CardSnapshot::values($op->before[$other['id']]);
-                $this->finish($op, $same ? 'undone' : 'review', $same ? null : 'После отмены карточки отличаются от исходных снимков.');
+                $this->finish($op, $same ? 'undone' : 'review', $same ? null : 'После отмены карточки отличаются от исходных снимков.', [$main, $other]);
             });
 
             return;
@@ -283,9 +370,10 @@ class Operations
         });
     }
 
-    private function finish(Operation $op, string $status, ?string $detail = null): void
+    private function finish(Operation $op, string $status, ?string $detail = null, array $cards = []): void
     {
-        DB::transaction(function () use ($op, $status, $detail) {
+        DB::transaction(function () use ($op, $status, $detail, $cards) {
+            $setting = Setting::whereKey($op->setting_id)->lockForUpdate()->firstOrFail();
             $changes = ['status' => $status, 'due_at' => null, 'detail' => $detail];
             if (in_array($status, ['skipped', 'failed'], true)) {
                 $changes['dedup_key'] = null;
@@ -294,6 +382,7 @@ class Operations
             if ($status !== 'review') {
                 DB::table('contact_merge_claims')->where('operation_id', $op->id)->delete();
             }
+            app(Discovery::class)->resumeAfterOperation($setting, $op, $cards);
         });
     }
 

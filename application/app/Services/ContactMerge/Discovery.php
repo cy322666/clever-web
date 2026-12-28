@@ -4,6 +4,7 @@ namespace App\Services\ContactMerge;
 
 use App\Jobs\ContactMerge\RefreshContact;
 use App\Jobs\ContactMerge\ScanContacts;
+use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
 use App\Services\ContactMerge\Rules\ContactMergeRules;
@@ -124,9 +125,9 @@ class Discovery
         return DB::table($table)->where('setting_id', $settingId)->where('scope', $scope);
     }
 
-    private function activeSetting(int $settingId, string $scope): ?Setting
+    private function activeSetting(int $settingId, string $scope, bool $lock = false): ?Setting
     {
-        $setting = Setting::query()->with('account')->find($settingId);
+        $setting = Setting::query()->with('account')->when($lock, fn ($query) => $query->lockForUpdate())->find($settingId);
 
         return $setting && $this->access->canRun($setting) && hash_equals($scope, $this->scope($setting))
             ? $setting : null;
@@ -134,20 +135,28 @@ class Discovery
 
     public function scanBatch(int $runId): bool
     {
-        $run = DB::table(self::SCANS)->where('id', $runId)->whereIn('status', self::RUNNING)->first();
+        $run = DB::table(self::SCANS)->where('id', $runId)->whereIn('status', self::RUNNING)->whereNull('waiting_operation_id')->first();
         if (! $run) {
             return false;
         }
         $setting = $this->activeSetting($run->setting_id, $run->scope);
-        if (! $setting || (in_array($run->mode, ['merge', self::LIMITED_MERGE], true) && TrialLimit::remaining($setting) === 0)) {
+        if (! $setting || (in_array($run->mode, ['merge', self::LIMITED_MERGE], true) && TrialLimit::remaining($setting) === 0
+            && ($run->merge_limit === null || $run->selected_pairs < $run->merge_limit))) {
             DB::table(self::SCANS)->where('id', $runId)->whereIn('status', self::RUNNING)->update(['status' => 'stopped', 'updated_at' => now()]);
 
             return false;
         }
         if ($run->status === 'matching') {
             // Commit the pairs, count and cursor together, even on job redelivery.
-            return DB::transaction(function () use ($setting, $runId): bool {
-                $locked = DB::table(self::SCANS)->where('id', $runId)->where('status', 'matching')->lockForUpdate()->first();
+            return DB::transaction(function () use ($run, $runId): bool {
+                $setting = $this->activeSetting($run->setting_id, $run->scope, lock: true);
+                $locked = DB::table(self::SCANS)->where('id', $runId)->where('status', 'matching')
+                    ->whereNull('waiting_operation_id')->lockForUpdate()->first();
+                if ($locked && ! $setting) {
+                    DB::table(self::SCANS)->where('id', $runId)->update(['status' => 'stopped', 'updated_at' => now()]);
+
+                    return false;
+                }
 
                 return $locked && $this->matchBatch($setting, $locked);
             }, 3);
@@ -156,14 +165,20 @@ class Discovery
         if ($page['next_page'] !== null && (int) $page['next_page'] !== (int) $run->page + 1) {
             throw new RuntimeException('amoCRM вернула неожиданный номер следующей страницы.');
         }
-        foreach ($page['contacts'] as $card) {
-            $this->writeCard($setting, $run->scope, $card, $runId);
-        }
 
-        return DB::transaction(function () use ($run, $setting, $page): bool {
+        return DB::transaction(function () use ($run, $page): bool {
+            $setting = $this->activeSetting($run->setting_id, $run->scope, lock: true);
             $locked = DB::table(self::SCANS)->where('id', $run->id)->lockForUpdate()->first();
-            if ($locked->status !== 'indexing') {
+            if (! $locked || $locked->status !== 'indexing' || $locked->page != $run->page) {
                 return false;
+            }
+            if (! $setting) {
+                DB::table(self::SCANS)->where('id', $run->id)->update(['status' => 'stopped', 'updated_at' => now()]);
+
+                return false;
+            }
+            foreach ($page['contacts'] as $card) {
+                $this->writeCard($setting, $run->scope, $card, $run->id);
             }
             $changes = ['processed' => $locked->processed + count($page['contacts']), 'updated_at' => now()];
             $status = 'indexing';
@@ -181,7 +196,7 @@ class Discovery
         });
     }
 
-    /** Resume even inside large duplicate groups. Each unordered pair is visited only once. */
+    /** Analyze all pairs, but wait for a merge to settle before planning another one. */
     private function matchBatch(Setting $setting, object $run): bool
     {
         $cards = $this->scoped(self::CARDS, $setting->id, $run->scope);
@@ -206,14 +221,20 @@ class Discovery
                 ->orderBy('id')->limit($limit)->get();
             $card = $this->readCard($row);
             foreach ($candidates as $candidate) {
-                $candidateCursor = $candidate->id;
-                if ($this->offer($setting, $card, $candidate, $mode, 'scan', $run->id) && $mode === 'merge') {
-                    $selected++;
-                    if ($run->merge_limit !== null && $selected >= $run->merge_limit) {
-                        $complete = true;
-                        break;
+                $operation = $this->offer($setting, $card, $candidate, $mode, 'scan', $run->id);
+                if ($operation && $mode === 'merge') {
+                    $checkpoint = ['waiting_operation_id' => $operation->id, 'updated_at' => now()];
+                    if ($operation->isPair($card['id'], $candidate->contact_id)) {
+                        $checkpoint += ['cursor' => $cursor, 'candidate_cursor' => $candidate->id];
                     }
+                    if ($operation->wasRecentlyCreated) {
+                        $checkpoint['selected_pairs'] = $selected + 1;
+                    }
+                    DB::table(self::SCANS)->where('id', $run->id)->update($checkpoint);
+
+                    return false;
                 }
+                $candidateCursor = $candidate->id;
             }
             $budget -= max(1, $candidates->count());
             if (! $complete && $candidates->count() < $limit) {
@@ -288,9 +309,46 @@ class Discovery
         return $cards;
     }
 
-    private function offer(Setting $setting, array $card, object $candidate, string $mode, string $source, ?int $runId): bool
+    private function offer(Setting $setting, array $card, object $candidate, string $mode, string $source, ?int $runId): ?Operation
     {
         return $this->operations->candidate($setting, $card, $this->readCard($candidate), $mode, $source, $runId);
+    }
+
+    /** Called while holding the setting lock, in the transaction that settles the operation. */
+    public function resumeAfterOperation(Setting $setting, Operation $operation, array $cards): void
+    {
+        $merged = count($cards) === 1;
+        $ids = [$operation->primary_id, $operation->secondary_id];
+        if ($cards && $setting->account_id == $operation->account_id && $setting->account?->amo_account_id == $operation->amo_account_id) {
+            $scope = $this->scope($setting);
+            $index = $this->scoped(self::CARDS, $setting->id, $scope)->whereIn('contact_id', $ids);
+            $rows = (clone $index)->orderBy('id')->lockForUpdate()->get()->keyBy('contact_id');
+            // Revisit confirmed cards at the end of a scan, including values inherited or restored by amoCRM.
+            $index->delete();
+            foreach ($cards as $card) {
+                $row = $rows->get($card['id']);
+                if ($merged && $row && $row->remote_updated_at > ($card['updated_at'] ?? 0)) {
+                    $card = $this->readCard($row);
+                }
+                $this->writeCard($setting, $scope, $card, $rows->max('seen_run'));
+            }
+        }
+        $scans = DB::table(self::SCANS)->where('setting_id', $setting->id)->where('waiting_operation_id', $operation->id);
+        $events = DB::table(self::EVENTS)->where('setting_id', $setting->id)->where('waiting_operation_id', $operation->id);
+        $scanIds = (clone $scans)->where('status', 'matching')->pluck('id');
+        $eventIds = (clone $events)->whereNull('completed_at')->whereNull('failed_at')->pluck('id');
+        if ($merged) {
+            (clone $events)->whereIn('contact_id', $ids)->update(['contact_id' => $operation->primary_id, 'cursor' => 0]);
+        }
+        $changes = ['waiting_operation_id' => null, 'updated_at' => now()];
+        $scans->update($changes);
+        $events->update($changes);
+        foreach ($scanIds as $id) {
+            ScanContacts::dispatch($id)->afterCommit();
+        }
+        foreach ($eventIds as $id) {
+            RefreshContact::dispatch($id)->afterCommit();
+        }
     }
 
     protected function api(Setting $setting): AmoContactMergeService
@@ -315,12 +373,32 @@ class Discovery
     {
         $cutoff = now()->subMinutes(10);
         $scans = DB::table(self::SCANS)->whereIn('status', self::RUNNING)->where('updated_at', '<=', $cutoff);
+        $events = DB::table(self::EVENTS)->whereNull('completed_at')->whereNull('failed_at')->where('updated_at', '<=', $cutoff);
+        // A worker from an older release may have finished without notifying the new checkpoints.
+        $waits = (clone $scans)->whereNotNull('waiting_operation_id')->select('waiting_operation_id')
+            ->union((clone $events)->whereNotNull('waiting_operation_id')->select('waiting_operation_id'));
+        $finished = Operation::whereIn('id', $waits)->whereNotIn('status', Operation::IN_PROGRESS)->limit(100)->get(['id', 'setting_id']);
+        foreach ($finished as $operation) {
+            DB::transaction(function () use ($operation, $scans, $events) {
+                $setting = Setting::whereKey($operation->setting_id)->lockForUpdate()->firstOrFail();
+                if (! (clone $scans)->where('waiting_operation_id', $operation->id)->exists()
+                    && ! (clone $events)->where('waiting_operation_id', $operation->id)->exists()) {
+                    return;
+                }
+                $operation->refresh();
+                if (! in_array($operation->status, Operation::IN_PROGRESS, true)) {
+                    $cards = $operation->restored ?? ($operation->event_id && $operation->after ? [$operation->after] : []);
+                    $this->resumeAfterOperation($setting, $operation, $cards);
+                }
+            }, 3);
+        }
+        $scans->whereNull('waiting_operation_id');
         foreach ((clone $scans)->orderBy('updated_at')->limit(100)->pluck('id') as $id) {
             if ((clone $scans)->where('id', $id)->update(['updated_at' => now()])) {
                 ScanContacts::dispatch($id);
             }
         }
-        $events = DB::table(self::EVENTS)->whereNull('completed_at')->whereNull('failed_at')->where('updated_at', '<=', $cutoff);
+        $events->whereNull('waiting_operation_id');
         foreach ((clone $events)->orderBy('updated_at')->limit(100)->pluck('id') as $id) {
             if ((clone $events)->where('id', $id)->update(['updated_at' => now()])) {
                 RefreshContact::dispatch($id);
@@ -364,7 +442,7 @@ class Discovery
     /** False asks the job to resume after initial indexing or with the next candidate batch. */
     public function refresh(int $eventId): bool
     {
-        $pending = DB::table(self::EVENTS)->where('id', $eventId)->whereNull('completed_at')->whereNull('failed_at');
+        $pending = DB::table(self::EVENTS)->where('id', $eventId)->whereNull('completed_at')->whereNull('failed_at')->whereNull('waiting_operation_id');
         $event = (clone $pending)->first();
         if (! $event) {
             return true;
@@ -385,30 +463,59 @@ class Discovery
                 throw new RuntimeException('Индекс контактов недоступен.');
             }
             $card = $this->api($setting)->contact($event->contact_id);
-            if ($card === null) {
-                $this->scoped(self::CARDS, $setting->id, $event->scope)->where('contact_id', $event->contact_id)->delete();
-            } else {
-                if ((int) ($card['id'] ?? 0) !== (int) $event->contact_id) {
-                    throw new RuntimeException('amoCRM вернула другой контакт.');
-                }
-                $id = $this->writeCard($setting, $event->scope, $card, $run->id);
-                // Keep the index current during the trial, even when merging is paused.
-                if (TrialLimit::remaining($setting) !== 0) {
-                    $row = DB::table(self::CARDS)->where('id', $id)->first();
-                    $batch = $this->candidates($row)->where('id', '>', $event->cursor)->orderBy('id')
-                        ->limit(self::PAIRS_PER_BATCH)->get();
-                    foreach ($batch as $other) {
-                        $this->offer($setting, $card, $other, 'merge', 'webhook', null);
-                    }
-                    if ($batch->count() === self::PAIRS_PER_BATCH) {
-                        DB::table(self::EVENTS)->where('id', $eventId)->update(['cursor' => $batch->last()->id]);
 
-                        return false;
+            return DB::transaction(function () use ($run, $event, $card, $pending): bool {
+                $setting = $this->activeSetting($event->setting_id, $event->scope, lock: true);
+                $current = (clone $pending)->lockForUpdate()->first();
+                if (! $current || $current->contact_id != $event->contact_id || $current->cursor != $event->cursor) {
+                    return true;
+                }
+                if (! $setting || ! $setting->options()['auto_enabled']) {
+                    $pending->update(['completed_at' => now()]);
+
+                    return true;
+                }
+                if ($card === null) {
+                    $this->scoped(self::CARDS, $setting->id, $event->scope)->where('contact_id', $event->contact_id)->delete();
+                } elseif ((int) ($card['id'] ?? 0) !== (int) $event->contact_id) {
+                    throw new RuntimeException('amoCRM вернула другой контакт.');
+                } else {
+                    $id = $this->writeCard($setting, $event->scope, $card, $run->id);
+                    if (TrialLimit::remaining($setting) !== 0) {
+                        return $this->matchEvent($setting, $id, $pending, (int) $event->cursor);
                     }
                 }
-            }
+                $pending->update(['completed_at' => now()]);
+
+                return true;
+            }, 3);
         }
-        DB::table(self::EVENTS)->where('id', $eventId)->update(['completed_at' => now()]);
+        $pending->update(['completed_at' => now()]);
+
+        return true;
+    }
+
+    private function matchEvent(Setting $setting, int $indexId, Builder $pending, int $cursor): bool
+    {
+        $row = DB::table(self::CARDS)->where('id', $indexId)->first();
+        $card = $this->readCard($row);
+        $batch = $this->candidates($row)->where('id', '>', $cursor)->orderBy('id')->limit(self::PAIRS_PER_BATCH)->get();
+        foreach ($batch as $other) {
+            $operation = $this->offer($setting, $card, $other, 'merge', 'webhook', null);
+            if ($operation) {
+                $pending->update(['waiting_operation_id' => $operation->id, 'updated_at' => now(),
+                    'cursor' => $operation->isPair($card['id'], $other->contact_id) ? $other->id : $cursor]);
+
+                return true;
+            }
+            $cursor = $other->id;
+        }
+        if ($batch->count() === self::PAIRS_PER_BATCH) {
+            $pending->update(['cursor' => $cursor]);
+
+            return false;
+        }
+        $pending->update(['completed_at' => now()]);
 
         return true;
     }

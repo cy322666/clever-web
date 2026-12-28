@@ -6,7 +6,6 @@ use App\Models\Integrations\ContactMerge\Operation;
 use App\Models\Integrations\ContactMerge\Setting;
 use App\Services\ContactMerge\Api\AmoContactMergeService;
 use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 
 final class HistoryContacts
@@ -72,10 +71,7 @@ final class HistoryContacts
             }
             $seen[$key] = true;
 
-            $merges = Operation::forSetting($setting)->whereIn('secondary_id', $ids)
-                ->whereNull('undo_submitted_at')->whereNull('restored')
-                ->where(fn (Builder $query) => $query->whereIn('status', ['merged', 'undo_queued'])
-                    ->orWhere(fn (Builder $review) => $review->where('status', 'review')->whereNotNull('event_id')))
+            $merges = Operation::forSetting($setting)->confirmedMerge()->whereIn('secondary_id', $ids)
                 ->distinct()->get(['secondary_id', 'primary_id']);
             if ($merges->isEmpty()) {
                 return count($ids) === 1 ? $baseUrl.'/contacts/detail/'.$ids[0] : null;

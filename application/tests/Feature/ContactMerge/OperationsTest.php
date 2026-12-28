@@ -50,6 +50,8 @@ class OperationsTest extends TestCase
             $t->unsignedBigInteger('amo_account_id');
         });
         (require database_path('migrations/2026_12_17_120000_create_contact_merge_tables.php'))->up();
+        (require database_path('migrations/2026_12_17_120100_create_contact_merge_discovery_tables.php'))->up();
+        (require database_path('migrations/2026_12_28_190000_add_waiting_operation_to_contact_merge_discovery.php'))->up();
         (require database_path('migrations/2026_12_18_080000_add_archived_at_to_contact_merge_operations.php'))->up();
         DB::table('users')->insert(['id' => 1]);
         DB::table('accounts')->insert(['id' => 2, 'amo_account_id' => 42]);
@@ -304,16 +306,16 @@ class OperationsTest extends TestCase
         $op = $this->offer();
         $this->compareAndSave();
         $this->process($op);
-        $this->service->candidate($this->setting, $this->a, array_replace($this->b, ['id' => 303]), 'merge', 'scan');
-        $other = Operation::latest('id')->first();
-        $this->process($other);
-        $this->assertSame('queued', $other->fresh()->status);
+        $blocked = $this->service->candidate($this->setting, $this->a, array_replace($this->b, ['id' => 303]), 'merge', 'scan');
+        $this->assertSame($op->id, $blocked->id);
+        $this->assertFalse($blocked->wasRecentlyCreated);
+        $this->assertSame(1, Operation::count());
         $this->assertSame(2, DB::table('contact_merge_claims')->count());
-        $this->assertTrue($other->fresh()->due_at->isFuture());
         $this->travel(35)->minutes();
         $this->service->process($op->fresh());
         $this->assertSame('review', $op->fresh()->status);
         $this->assertSame(2, DB::table('contact_merge_claims')->count());
+        $this->assertNull($this->service->candidate($this->setting, $this->a, array_replace($this->b, ['id' => 303]), 'merge', 'scan'));
     }
 
     public function test_subscription_loss_or_account_rebinding_prevents_any_write(): void
@@ -338,7 +340,23 @@ class OperationsTest extends TestCase
         $this->b['custom_fields_values'] = [];
         $this->process($op);
         $this->assertSame('skipped', $op->fresh()->status);
+        $this->assertSame('У контактов больше нет совпадения по полям поиска.', $op->fresh()->detail);
         $this->assertSame(0, DB::table('contact_merge_claims')->count());
+    }
+
+    public function test_overlapping_row_queued_by_an_older_worker_names_the_confirmed_winner(): void
+    {
+        $op = $this->offer();
+        $legacy = Operation::create(['setting_id' => $this->setting->id, 'account_id' => 2, 'amo_account_id' => 42,
+            'primary_id' => 202, 'secondary_id' => 303, 'status' => 'queued', 'source' => 'scan', 'reasons' => ['email'], 'due_at' => now()]);
+        $this->compareAndSave(completeImmediately: true);
+        $this->api->shouldReceive('mergeEvent')->once()->andReturn(['event_id' => 'confirmed', 'unmerge_hash' => null]);
+        $this->service->process($op);
+        $this->service->process($legacy);
+        $this->assertSame('merged', $op->fresh()->status);
+        $this->assertSame('skipped', $legacy->fresh()->status);
+        $this->assertSame('Контакт №202 уже объединён с №101.', $legacy->fresh()->detail);
+        $this->assertNull($legacy->fresh()->submitted_at);
     }
 
     #[DataProvider('preparationErrors')]
