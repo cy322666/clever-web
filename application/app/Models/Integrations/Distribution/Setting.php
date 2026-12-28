@@ -44,7 +44,7 @@ class Setting extends Model
         foreach ($templates as $index => $template) {
             $key = $template['queue_uuid'] ?? null;
             if (is_string($key) && $key !== '' && in_array($template['strategy'] ?? null, [
-                self::STRATEGY_ROTATION, self::STRATEGY_RANDOM, self::STRATEGY_SCHEDULE,
+                self::STRATEGY_ROTATION, self::STRATEGY_RANDOM, self::STRATEGY_SCHEDULE, self::STRATEGY_PERCENTAGE,
             ], true)) {
                 $queues[$key] = ['index' => (int) $index, 'template' => $template];
             }

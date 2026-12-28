@@ -135,9 +135,10 @@ class WidgetPipelineTest extends TestCase
         DB::table('distribution_schedulers')->where('queue_uuid', $this->queue)->where('staff_id',
             DB::table('amocrm_staffs')->where('staff_id', 52)->value('id'))->update(['settings' => '{"mode":"weekly","weekly_rules":[]}']);
         $this->app->bind(Client::class, fn () => $this->fail('No CRM call when no manager is available.'));
-        foreach (['rotation', 'random', 'schedule'] as $i => $strategy) {
+        foreach (['rotation', 'random', 'schedule', 'percentage'] as $i => $strategy) {
             $templates = json_decode($this->setting->settings, true);
             $templates[0]['strategy'] = $strategy;
+            $templates[0]['percentages'] = [51 => 20, 52 => 80];
             $this->setting->update(['settings' => json_encode($templates)]);
             $this->postJson(self::BASE.'/digital-pipeline', $this->delivery($queue, 50 + $i))->assertAccepted();
             Queue::pushed(ResponsibleSend::class)->last()->handle();
@@ -222,6 +223,35 @@ class WidgetPipelineTest extends TestCase
         $this->postJson(self::BASE.'/digital-pipeline', $event)->assertUnprocessable();
         Queue::assertNothingPushed();
         $this->assertDatabaseCount('distribution_transactions', 0);
+    }
+
+    public function test_percentage_queue_assigns_the_requested_shares_through_the_pipeline(): void
+    {
+        foreach ([53, 54, 55] as $id) {
+            DB::table('amocrm_staffs')->insert(['staff_id' => $id, 'user_id' => 1, 'name' => 'МОП '.$id, 'active' => true]);
+        }
+        $this->setting->update(['settings' => json_encode([[
+            'name' => 'По долям', 'strategy' => 'percentage', 'queue_uuid' => $this->queue,
+            'staffs' => ['51', '52', '53', '54', '55'], 'percentages' => [51 => 10, 52 => 10, 53 => 10, 54 => 10, 55 => 60],
+        ]])]);
+        $queue = $this->getJson(self::BASE.'/queues', $this->headersFor(50))->assertOk()
+            ->assertJsonPath('queues.0.name', 'По долям')->json('queues.0');
+        $lead = $this->fakeLead();
+        $deliver = function (int $id) use ($queue): void {
+            $this->postJson(self::BASE.'/digital-pipeline', $this->delivery($queue, $id))->assertAccepted();
+            $job = Queue::pushed(ResponsibleSend::class)->last();
+            $job->handle();
+            $job->handle();
+        };
+        foreach (range(1, 10) as $id) {
+            $deliver($id);
+        }
+        $this->assertEquals([51 => 1, 52 => 1, 53 => 1, 54 => 1, 55 => 6], array_count_values($lead->assignments));
+        $this->putJson(self::BASE.'/availability', ['available' => false], $this->headersFor(55))->assertOk();
+        foreach (range(11, 14) as $id) {
+            $deliver($id);
+        }
+        $this->assertEquals([51 => 1, 52 => 1, 53 => 1, 54 => 1], array_count_values(array_slice($lead->assignments, 10)));
     }
 
     private function fakeLead(bool $missing = false): object
