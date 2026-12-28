@@ -4,13 +4,36 @@ namespace App\Http\Controllers\System;
 
 use App\Http\Controllers\Controller;
 use App\Models\App;
+use App\Services\Integrations\AmoCrmWidgetEntry;
 use App\Services\Integrations\IntegrationProvisioningService;
+use App\Services\Integrations\IntegrationReturnTarget;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class IntegrationOpenController extends Controller
 {
+    public function fromWidget(string $widget, IntegrationReturnTarget $targets): RedirectResponse
+    {
+        abort_unless(AmoCrmWidgetEntry::configured($widget), 404);
+        $user = Auth::user();
+        if (! $user) {
+            AmoCrmWidgetEntry::rememberDestination($widget);
+
+            return redirect()->route('filament.app.auth.login');
+        }
+
+        abort_unless(App::allowsWidget($widget, $user), 403);
+        $userId = (int) $user->getAuthIdentifier();
+        $ownerId = AmoCrmWidgetEntry::expectedOwner($widget);
+        abort_if($ownerId !== null && $ownerId !== $userId, 403, 'Войдите в кабинет Clever, к которому подключён этот виджет.');
+
+        $target = $targets->forUser($userId, $widget);
+        session()->forget("amo_widget_owners.{$widget}");
+
+        return redirect()->to($target ?? route('filament.app.pages.dashboard'));
+    }
+
     public function __invoke(App $app, IntegrationProvisioningService $provisioning): RedirectResponse
     {
         $user = Auth::user();

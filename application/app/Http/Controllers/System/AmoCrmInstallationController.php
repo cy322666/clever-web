@@ -28,11 +28,9 @@ class AmoCrmInstallationController extends Controller
                 $state = 'account_conflict';
             } elseif ($widgetEntry && ! $browserUser) {
                 AmoCrmWidgetEntry::rememberOwner($widget, $ownerId);
-                $url = ($status['created_user'] ?? null) === false
-                    ? AmoCrmWidgetEntry::loginUrl($widget)
-                    : AmoCrmWidgetEntry::url($widget);
+                AmoCrmWidgetEntry::rememberDestination($widget);
 
-                return redirect()->to($url)->withHeaders($headers);
+                return redirect()->route('filament.app.auth.login')->withHeaders($headers);
             } elseif ($widget === 'workflows' && ! $browserUser) {
                 return redirect()->setIntendedUrl(route('amocrm.installation.status', ['token' => $token]))
                     ->route('filament.app.auth.login')->withHeaders($headers);

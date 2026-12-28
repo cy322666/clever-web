@@ -24,9 +24,7 @@ class ResetPassword extends \Filament\Auth\Pages\PasswordReset\ResetPassword
     {
         $response = parent::resetPassword();
         if ($response && $this->widget) {
-            $this->redirect(AmoCrmWidgetEntry::loginUrl($this->widget));
-
-            return null;
+            AmoCrmWidgetEntry::rememberDestination($this->widget);
         }
 
         return $response;

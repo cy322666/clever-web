@@ -18,19 +18,14 @@ class AmoCrmWidgetEntry
         return (bool) config("integrations.definitions.{$widget}.marketplace_creates_account", true);
     }
 
-    public static function label(string $widget): string
-    {
-        return config("widget_lifecycle.labels.{$widget}") ?? config("integrations.definitions.{$widget}.title", ucfirst($widget));
-    }
-
     public static function url(string $widget): string
     {
         return route('filament.app.widgets.start', ['widget' => $widget]);
     }
 
-    public static function loginUrl(string $widget): string
+    public static function rememberDestination(string $widget): void
     {
-        return route('filament.app.auth.login', ['widget' => $widget]);
+        session()->put('url.intended', self::url($widget));
     }
 
     /** Keep the signed-in owner check across the installation callback and login. */

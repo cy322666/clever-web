@@ -2,12 +2,12 @@
 
 namespace App\Providers\Filament;
 
-use App\Filament\App\Auth\WidgetFirstAccess;
 use App\Filament\App\Pages\Dashboard;
 use App\Filament\App\Pages\WorkflowAdmin;
 //use App\Filament\Resources\Billing\InvoiceRequestResource;
 use App\Filament\Resources\Core\UserResource;
 use App\Filament\WorkflowBuilder\CleverWorkflowsPlugin;
+use App\Http\Controllers\System\IntegrationOpenController;
 use App\Http\Controllers\WorkflowEditorAssetsController;
 use App\Http\Middleware\ApplyUserLocale;
 use Exception;
@@ -62,7 +62,7 @@ class AppPanelProvider extends PanelProvider
             ->login(\App\Filament\App\Auth\Login::class)
             ->registration(\App\Filament\App\Auth\Register::class)
             ->passwordReset(resetAction: \App\Filament\App\Auth\ResetPassword::class)
-            ->routes(fn () => Route::get('widgets/{widget}/start', WidgetFirstAccess::class)
+            ->routes(fn () => Route::get('widgets/{widget}/start', [IntegrationOpenController::class, 'fromWidget'])
                 ->where('widget', '[a-z0-9][a-z0-9-]*')->name('widgets.start'))
             ->brandName(fn (): string => request()->routeIs('filament.app.resources.workflows.*') ? '' : 'Clever')
             ->brandLogo(asset('logo/full_logo.png'))
