@@ -190,12 +190,57 @@ body.fi-body {
 
 .fi-section,
 .fi-wi-widget,
-.fi-dropdown-panel,
 .fi-modal-window {
     border-color: var(--clever-border) !important;
     background-color: rgb(255 255 255 / 0.96) !important;
     box-shadow: 0 1px 3px rgb(15 15 15 / 0.055) !important;
     border-radius: 0.5rem !important;
+}
+
+/* A painted edge keeps the popup aligned with the field without changing its size. */
+.fi-dropdown-panel,
+.workflow-value-suggestions {
+    --clever-list-hover: #ededed;
+    --clever-list-selected: var(--brand-accent-soft);
+    --clever-list-edge: #b8b8b8;
+    --clever-list-shadow: 0 3px 6px rgb(15 15 15 / 0.08), 0 12px 28px rgb(15 15 15 / 0.15);
+    background-color: var(--brand-white);
+    color: var(--clever-ink);
+    box-shadow: 0 0 0 1px var(--clever-list-edge), var(--clever-list-shadow);
+}
+
+.dark :is(.fi-dropdown-panel, .workflow-value-suggestions) {
+    --clever-list-hover: #404040;
+    --clever-list-selected: #54332d;
+    --clever-list-edge: var(--integration-input-outline, #696969);
+    --clever-list-shadow: 0 4px 8px rgb(0 0 0 / 0.3), 0 12px 28px rgb(0 0 0 / 0.5);
+    background-color: var(--workflow-dark-surface);
+}
+
+.fi-select-input-search-ctn {
+    background-color: var(--integration-input-background, var(--clever-surface-muted));
+    border-color: var(--clever-border);
+}
+
+.fi-select-input-search-ctn .fi-input::placeholder {
+    color: var(--clever-muted);
+    opacity: 1;
+}
+
+:where(.fi-dropdown-panel) .fi-dropdown-list-item:not(.fi-color, .fi-disabled, [disabled], [aria-disabled="true"]):is(:hover, :focus-visible, .fi-selected),
+.workflow-value-suggestions button:is(:hover, :focus-visible, [aria-selected="true"]) {
+    background-color: var(--clever-list-hover);
+}
+
+/* Filament moves .fi-selected with the arrow keys. aria-selected tracks the chosen value. */
+.fi-select-input-option.fi-selected {
+    outline: 1px solid var(--clever-list-edge);
+    outline-offset: -1px;
+}
+
+.fi-select-input-option[aria-selected="true"]:not(.fi-disabled) {
+    background-color: var(--clever-list-selected);
+    box-shadow: inset 3px 0 var(--integration-input-focus, var(--brand-accent));
 }
 
 .fi-fieldset:not(.fi-fieldset-not-contained),
@@ -367,7 +412,6 @@ body.fi-body {
 .dark .fi-section,
 .dark .fi-ta,
 .dark .fi-wi-widget,
-.dark .fi-dropdown-panel,
 .dark .fi-modal-window {
     border-color: var(--clever-border) !important;
     background-color: #191919 !important;
@@ -461,27 +505,6 @@ body.fi-body {
     color: var(--sqns-muted);
 }
 
-.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-select-input .fi-dropdown-panel {
-    background-color: #302c28 !important;
-    color: #f5f1eb;
-    box-shadow: 0 0 0 1px var(--sqns-input-outline), 0 10px 24px rgb(0 0 0 / 0.48) !important;
-}
-
-.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-select-input-search-ctn {
-    background-color: var(--sqns-input-background);
-    box-shadow: 0 1px 0 #5d554d;
-}
-
-.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page .fi-select-input-option-group .fi-dropdown-header {
-    color: var(--sqns-muted);
-}
-
-.dark .fi-resource-integrations-sqns.fi-resource-edit-record-page
-    .fi-select-input-option:not(.fi-disabled):is(:hover, .fi-selected, [aria-selected="true"]) {
-    background-color: #523b2c;
-    box-shadow: inset 2px 0 var(--sqns-focus);
-}
-
 .dark .fi-resource-edit-record-page:is(.fi-resource-integrations-sqns, .fi-resource-integrations-vetmanager) {
     --integration-input-background: #252321;
     --integration-input-outline: #837b72;
@@ -518,24 +541,18 @@ body.fi-body {
 }
 
 .dark .fi-resource-edit-record-page:is(.fi-resource-integrations-sqns, .fi-resource-integrations-vetmanager) .fi-select-input .fi-dropdown-panel {
-    background-color: #302c28 !important;
+    --clever-list-hover: #443a32;
+    --clever-list-selected: #523b2c;
+    background-color: #302c28;
     color: #f5f1eb;
-    box-shadow: 0 0 0 1px var(--integration-input-outline), 0 10px 24px rgb(0 0 0 / 0.48) !important;
 }
 
 .dark .fi-resource-edit-record-page:is(.fi-resource-integrations-sqns, .fi-resource-integrations-vetmanager) .fi-select-input-search-ctn {
-    background-color: var(--integration-input-background);
-    box-shadow: 0 1px 0 #5d554d;
+    border-color: #5d554d;
 }
 
 .dark .fi-resource-edit-record-page:is(.fi-resource-integrations-sqns, .fi-resource-integrations-vetmanager) .fi-select-input-option-group .fi-dropdown-header {
     color: var(--integration-input-muted);
-}
-
-.dark .fi-resource-edit-record-page:is(.fi-resource-integrations-sqns, .fi-resource-integrations-vetmanager)
-    .fi-select-input-option:not(.fi-disabled):is(:hover, .fi-selected, [aria-selected="true"]) {
-    background-color: #523b2c;
-    box-shadow: inset 2px 0 var(--integration-input-focus);
 }
 
 .workflow-list-badge .fi-badge,
@@ -6027,7 +6044,6 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
 .dark .workflow-node-settings :is(.fi-modal-description, .fi-fo-field-wrp-helper-text, .fi-fo-field-helper-text, .fi-section-header-description) { color: var(--workflow-dark-muted); }
 .dark .workflow-node-settings :is(.fi-section-header, .fi-fo-repeater-item-header) { border-color: var(--workflow-dark-line); }
 .dark .workflow-node-settings .fi-modal-footer .fi-btn:not(.fi-color-primary):not(.fi-color-danger) { background: var(--workflow-dark-surface); border-color: var(--workflow-dark-outline); color: var(--workflow-dark-text); }
-.dark body:has(:is(.workflow-editor-page, .workflow-list-page)) :is(.fi-dropdown-panel, .fi-select-input-dropdown) { background: var(--workflow-dark-surface) !important; border-color: var(--workflow-dark-line) !important; color: var(--workflow-dark-text); box-shadow: 0 8px 24px rgb(10 11 15 / 0.3) !important; }
 
 .dark :is(.workflow-debugger, .workflow-execution-note) { background: var(--workflow-dark-panel); border-color: var(--workflow-dark-line); color: var(--workflow-dark-text); }
 .dark :is(.workflow-debugger__bar, .workflow-debugger__stepbar) { background: var(--workflow-dark-panel); border-color: var(--workflow-dark-line); }
@@ -6214,12 +6230,9 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
 .workflow-value-field .fi-input-wrp-content-ctn { display: flex; align-items: center; min-width: 0; }
 .workflow-value-field select.fi-input { display: block; height: 40px; min-height: 40px; padding: 0 32px 0 12px; border: 0; border-radius: 0; background-color: transparent; box-shadow: none !important; outline: none !important; }
 .workflow-value-field input.fi-input { border: 0; background: transparent; box-shadow: none !important; outline: none !important; }
-.workflow-value-suggestions { position: fixed; top: 0; left: 0; right: auto; z-index: 90; max-height: 230px; overflow: auto; padding: 4px; border: 1px solid #d1d1d1; border-radius: 0; background: #fff; box-shadow: 0 6px 20px #0002; }
+.workflow-value-suggestions { position: fixed; top: 0; left: 0; right: auto; z-index: 90; max-height: 230px; overflow: auto; padding: 4px; border-radius: 0; }
 .workflow-value-suggestions button { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 8px; text-align: left; border-radius: 0; font-size: 12px; color: inherit; }
-.workflow-value-suggestions button[aria-selected=true], .workflow-value-suggestions button:hover { background: #f0f0f0; }
 .workflow-value-suggestions code { font-size: 11px; opacity: .7; overflow-wrap: anywhere; }
-.dark .workflow-value-suggestions { background: var(--workflow-dark-panel); border-color: var(--workflow-dark-line); color: var(--workflow-dark-text); }
-.dark .workflow-value-suggestions button[aria-selected=true], .dark .workflow-value-suggestions button:hover { background: var(--workflow-dark-hover); }
 .workflow-webhook-settings { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(300px, 1fr); gap: 24px; min-height: 50vh; padding: 24px; box-sizing: border-box; }
 .workflow-webhook-settings .workflow-workbench__quick-action { background: transparent; color: inherit; border: 1px solid #88888866; }
 .workflow-webhook-url { display: flex; align-items: center; gap: 8px; min-width: 0; }
