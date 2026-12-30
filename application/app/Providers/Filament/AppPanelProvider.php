@@ -67,6 +67,11 @@ class AppPanelProvider extends PanelProvider
             ->brandLogo(asset('logo/full_logo.png'))
             ->brandLogoHeight('2rem')
             ->renderHook(\Filament\View\PanelsRenderHook::HEAD_START, fn () => view('components.favicon'))
+            ->renderHook(
+                \Filament\View\PanelsRenderHook::SIMPLE_LAYOUT_START,
+                fn () => view('filament.app.auth.theme-switcher'),
+                scopes: [\App\Filament\App\Auth\Login::class, \App\Filament\App\Auth\Register::class],
+            )
             ->font(
                 'Mulish',
                 asset('fonts/clevercrm/clevercrm-brandbook-v2.css'),
