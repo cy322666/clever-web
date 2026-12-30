@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import postcss from 'postcss';
 
 const stylesheet = postcss.parse(readFileSync(new URL('../../resources/css/filament-workflows.css', import.meta.url), 'utf8'));
@@ -28,4 +29,33 @@ test('collapsed navigation keeps icons and click targets inside the compact rail
     assert.equal(nav['scrollbar-gutter'], 'auto');
     assert.equal(ruleFor(`${collapsedSidebar} .fi-sidebar-nav-groups`)['margin-inline'], '0');
     assert.equal(ruleFor(`${collapsedSidebar} .fi-sidebar-item-btn`)['min-height'], '2.75rem');
+});
+
+test('the desktop lock keeps the profile drawer accessible on mobile after resizing', () => {
+    const sidebar = {
+        isMobile: false, isOpen: true, isOpenDesktop: true,
+        open(trigger) {
+            this.previouslyFocusedElement = trigger;
+            this.isOpen = true;
+        },
+    };
+    const window = {Alpine: {store: () => sidebar}, confirm() {}, addEventListener() {}};
+    const script = readFileSync(new URL('../../resources/js/app.js', import.meta.url), 'utf8');
+    runInNewContext(script, {window, document: {addEventListener() {}}});
+
+    window.lockCleverSidebarCollapsed();
+    sidebar.open();
+    assert.equal(sidebar.isOpen, false);
+    assert.equal(sidebar.isOpenDesktop, false);
+
+    sidebar.isMobile = true;
+    const trigger = {};
+    sidebar.open(trigger);
+    window.lockCleverSidebarCollapsed();
+    assert.equal(sidebar.isOpen, true);
+    assert.equal(sidebar.previouslyFocusedElement, trigger);
+
+    sidebar.isMobile = false;
+    window.lockCleverSidebarCollapsed();
+    assert.equal(sidebar.isOpen, false);
 });

@@ -15,7 +15,6 @@ use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
-use Filament\Navigation\MenuItem;
 use Filament\Navigation\NavigationBuilder;
 use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
@@ -90,18 +89,19 @@ class AppPanelProvider extends PanelProvider
             ->renderHook(\Filament\View\PanelsRenderHook::USER_MENU_BEFORE, fn () => request()->routeIs('filament.app.resources.workflows.index', 'filament.app.resources.workflows.analytics')
                     ? view('filament.workflow-builder.workflow-theme-toggle')
                     : '')
-            ->userMenuItems([
-                'profile' => MenuItem::make()
-                    ->label('Профиль')
-                    ->icon('heroicon-o-user-circle')
-                    ->url(fn (): string => UserResource::getUrl('view', ['record' => Auth::id()])),
-            ])
             ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
 
                 return $builder->groups([
 
                     NavigationGroup::make('')
                         ->items([
+                            NavigationItem::make('Profile')
+                                ->label('Профиль')
+                                ->icon('heroicon-o-user-circle')
+                                ->url(fn (): string => UserResource::getUrl('view', ['record' => Auth::id()]))
+                                ->activeWhen(fn (): bool => request()->routeIs(UserResource::getNavigationItemActiveRoutePattern())
+                                    && (string) request()->route('record') === (string) Auth::id()),
+
                             NavigationItem::make('Market')
                                 ->label('Интеграции')
                                 ->icon('heroicon-o-squares-2x2')

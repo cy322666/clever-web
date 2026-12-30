@@ -10,6 +10,8 @@ window.confirm = (...args) => {
     return translated ? confirmInBrowser(translated) : confirmInBrowser(...args);
 };
 
+const lockedSidebars = new WeakSet();
+
 window.lockCleverSidebarCollapsed = () => {
     const sidebar = window.Alpine?.store?.('sidebar');
 
@@ -17,13 +19,20 @@ window.lockCleverSidebarCollapsed = () => {
         return false;
     }
 
-    const forceClosed = () => {
+    sidebar.isOpenDesktop = false;
+    if (!sidebar.isMobile) {
         sidebar.isOpen = false;
-        sidebar.isOpenDesktop = false;
-    };
+    }
 
-    forceClosed();
-    sidebar.open = forceClosed;
+    if (!lockedSidebars.has(sidebar)) {
+        const open = sidebar.open.bind(sidebar);
+        sidebar.open = (...args) => {
+            if (sidebar.isMobile) {
+                open(...args);
+            }
+        };
+        lockedSidebars.add(sidebar);
+    }
 
     return true;
 };
