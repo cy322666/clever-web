@@ -35,6 +35,18 @@ class WorkflowInspectorSchemaTest extends TestCase
         $this->assertSame('repeater',$fields['form_fields']['kind']);
         $this->assertContains(['value'=>'form','result'=>true],$fields['form_fields']['visible']['cases']);
         $this->assertSame('form_fields.*.name',$fields['form_fields']['children'][0]['path']);
+        $multipart = $fields['multipart_fields'];
+        $this->assertSame('repeater', $multipart['kind']);
+        $this->assertContains(['value' => 'multipart', 'result' => true], $multipart['visible']['cases']);
+        $parts = collect($multipart['children'])->keyBy('name');
+        $this->assertSame('text', $parts['type']['default']);
+        $this->assertSame('value', $parts['value']['kind']);
+        $this->assertGreaterThan(1, $parts['value']['rows']);
+        foreach (['filename', 'content_type'] as $name) {
+            $this->assertSame('multipart_fields.*.type', $parts[$name]['visible']['dependency']);
+            $this->assertContains(['value' => 'file', 'result' => true], $parts[$name]['visible']['cases']);
+            $this->assertContains(['value' => 'text', 'result' => false], $parts[$name]['visible']['cases']);
+        }
     }
 
     public function test_delay_bounds_are_exported_to_the_local_numeric_input(): void

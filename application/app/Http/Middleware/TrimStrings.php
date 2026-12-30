@@ -15,5 +15,8 @@ class TrimStrings extends Middleware
         'current_password',
         'password',
         'password_confirmation',
+        // Spaces and line breaks are part of the HTTP payload in the editor and debugger.
+        'document.definition.actions.*.config.multipart_fields.*.value',
+        'definition.actions.*.config.multipart_fields.*.value',
     ];
 }

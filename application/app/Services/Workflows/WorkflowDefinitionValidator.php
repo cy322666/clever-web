@@ -38,10 +38,7 @@ final class WorkflowDefinitionValidator
             }
             $config = $step['config'] ?? [];
             foreach (self::configIssues($type, $config) as $error) $errors[] = $prefix.$error;
-            if ($type === 'http_request') {
-                if (($config['body_format'] ?? 'json') === 'form') unset($config['body']);
-                else unset($config['form_fields']);
-            }
+            if ($type === 'http_request') $config = WorkflowHttpBody::activeConfig($config);
             if (($config['body_mode'] ?? '') !== 'json') unset($config['json_body']);
             unset($config['true_actions'], $config['false_actions'], $config['javascript_code']);
             array_walk_recursive($config, function ($value) use (&$errors, $prefix, $references): void {
@@ -127,9 +124,11 @@ final class WorkflowDefinitionValidator
             catch (\RuntimeException $error) { $errors[] = $error->getMessage(); }
             if (!in_array(strtoupper((string) ($config['method'] ?? 'GET')), ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'], true)) $errors[] = 'Недопустимый HTTP-метод.';
             try {
-                if (WorkflowHttpBody::format($config) === 'form') WorkflowHttpBody::form($config['form_fields'] ?? []);
+                $format = WorkflowHttpBody::format($config);
+                if ($format === 'form') WorkflowHttpBody::form($config['form_fields'] ?? []);
+                if ($format === 'multipart') WorkflowHttpBody::multipart($config['multipart_fields'] ?? [], template: true);
             } catch (\RuntimeException $error) { $errors[] = $error->getMessage(); }
-            foreach (($config['body_format'] ?? 'json') === 'form' ? ['headers'] : ['headers', 'body'] as $key) {
+            foreach (($config['body_format'] ?? 'json') === 'json' ? ['headers', 'body'] : ['headers'] as $key) {
                 if (is_string($config[$key] ?? null) && filled($config[$key]) && !self::expression($config[$key])) {
                     json_decode($config[$key], true);
                     if (json_last_error() !== JSON_ERROR_NONE) $errors[] = $key.': некорректный JSON.';

@@ -3,6 +3,7 @@
 namespace App\Workflows\Context;
 
 use BackedEnum;
+use App\Services\Workflows\WorkflowHttpBody;
 use App\Services\Workflows\WorkflowOutputView;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -196,9 +197,7 @@ class WorkflowContext extends BaseWorkflowContext
             // HTTP JSON is parsed before interpolation, so quotes in variable values
             // stay data and whole placeholders keep numbers, arrays and booleans.
             if (isset($value['url'], $value['method'])) {
-                // Preserve both formats in the editor, but only resolve the active body at runtime.
-                if (($value['body_format'] ?? 'json') === 'form') unset($value['body']);
-                else unset($value['form_fields']);
+                $value = WorkflowHttpBody::activeConfig($value);
                 foreach (['headers','body'] as $field) {
                     $json = $value[$field] ?? null;
                     if (is_string($json) && str_contains($json, '{{') && !preg_match('/^\s*\{\{.*\}\}\s*$/s', $json)) {
@@ -214,11 +213,26 @@ class WorkflowContext extends BaseWorkflowContext
             }
             $resolved = [];
             foreach ($value as $key => $item) {
+                if ($key === 'multipart_fields' && ($value['body_format'] ?? null) === 'multipart' && is_array($item)) {
+                    $resolved[$key] = array_map($this->resolveMultipartField(...), $item);
+                    continue;
+                }
                 $resolved[$key] = $key === 'javascript_code' ? $item : $this->resolve($item);
             }
             return $resolved;
         }
         return parent::resolve($value);
+    }
+
+    private function resolveMultipartField(mixed $field): mixed
+    {
+        if (!is_array($field) || !is_string($field['value'] ?? null)) return $this->resolve($field);
+
+        // A single expression followed by a newline is still a text template.
+        $text = $field['value'];
+        unset($field['value']);
+
+        return $this->resolve($field) + ['value' => $this->resolveString($text)];
     }
 
     private function expressionPath(string $path): string

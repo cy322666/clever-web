@@ -19,14 +19,14 @@ use RuntimeException;
 
 class WorkflowHttpRequestAction
 {
-    use WorkflowAction;
+    use WorkflowAction { executeInWorkflow as private executeLegacy; }
 
     public static function workflowType(): string { return 'http_request'; }
     public static function workflowName(): string { return 'HTTP-запрос'; }
     public static function workflowDescription(): string { return 'Запрос к внешнему API'; }
     public static function workflowIcon(): string { return 'heroicon-o-globe-alt'; }
     public static function workflowCategory(): string { return 'Управление потоком'; }
-    public static function workflowDefaultConfig(): array { return ['method'=>'GET', 'timeout'=>15, 'headers'=>'{}', 'body_format'=>'json', 'body'=>'', 'form_fields'=>[], 'allowed_status_codes'=>'']; }
+    public static function workflowDefaultConfig(): array { return ['method'=>'GET', 'timeout'=>15, 'headers'=>'{}', 'body_format'=>'json', 'body'=>'', 'form_fields'=>[], 'multipart_fields'=>[], 'allowed_status_codes'=>'']; }
     public static function workflowConfigSchema(?string $modelClass = null): array
     {
         return [
@@ -44,6 +44,21 @@ class WorkflowHttpRequestAction
                 WorkflowValueInput::make('value')->label('Значение'),
             ])->columns(2)->defaultItems(0)->addActionLabel('Добавить параметр')->reorderable(false)
                 ->visible(fn (Get $get): bool => $get('body_format') === 'form')->dehydratedWhenHidden(),
+            Repeater::make('multipart_fields')->label('Поля и файлы')->schema([
+                WorkflowValueInput::make('name')->label('Имя поля')->placeholder('file')
+                    ->required(fn (Get $get): bool => $get('../../body_format') === 'multipart'),
+                Select::make('type')->label('Тип')->options(['text' => 'Текст', 'file' => 'Файл из текста'])
+                    ->default('text')->live()->required(fn (Get $get): bool => $get('../../body_format') === 'multipart'),
+                WorkflowValueInput::make('filename')->label('Имя файла')->placeholder('conversion.csv')
+                    ->visible(fn (Get $get): bool => $get('type') === 'file')->dehydratedWhenHidden()
+                    ->required(fn (Get $get): bool => $get('../../body_format') === 'multipart' && $get('type') === 'file'),
+                WorkflowValueInput::make('content_type')->label('MIME-тип')->placeholder('text/csv')->default('text/plain')
+                    ->visible(fn (Get $get): bool => $get('type') === 'file')->dehydratedWhenHidden()
+                    ->required(fn (Get $get): bool => $get('../../body_format') === 'multipart' && $get('type') === 'file'),
+                WorkflowValueInput::make('value')->label('Значение')->multiline(4)->columnSpanFull(),
+            ])->columns(2)->defaultItems(0)->addActionLabel('Добавить поле')
+                ->extraAttributes(['class' => 'workflow-http-multipart'])
+                ->visible(fn (Get $get): bool => $get('body_format') === 'multipart')->dehydratedWhenHidden(),
             WorkflowValueInput::make('timeout')->label('Таймаут, секунд')->default(15),
             TextInput::make('allowed_status_codes')->label('Допустимые коды ответа')->placeholder('404, 409')
                 ->maxLength(255)
@@ -62,11 +77,26 @@ class WorkflowHttpRequestAction
         return array_values(array_unique(array_filter(array_map(fn ($r) => $r['ip'] ?? $r['ipv6'] ?? null, $records ?: []))));
     }
 
+    public function executeInWorkflow(array $config, WorkflowContext $context): array
+    {
+        // The engine has already interpolated these fields. Data containing {{ ... }} is literal.
+        if (($config['body_format'] ?? null) === 'multipart') {
+            return $this->send($config, $context, resolved: true);
+        }
+
+        return $this->executeLegacy($config, $context);
+    }
+
     public function handle(array $config, ?WorkflowContext $context = null): array
+    {
+        return $this->send($config, $context, resolved: false);
+    }
+
+    private function send(array $config, ?WorkflowContext $context, bool $resolved): array
     {
         try {
             $allowedStatusCodes = WorkflowHttpStatusCodes::parse($config['allowed_status_codes'] ?? null);
-            $config = $context ? $context->resolve($config) : $config;
+            if ($context && !$resolved) $config = $context->resolve($config);
             $url = (string)($config['url'] ?? '');
             $parts = parse_url($url);
             $host = strtolower(trim($parts['host'] ?? '', '[]'));
@@ -84,10 +114,12 @@ class WorkflowHttpRequestAction
             $format = WorkflowHttpBody::format($config);
             if ($format === 'form') {
                 $body = WorkflowHttpBody::form($config['form_fields'] ?? []);
+            } elseif ($format === 'multipart') {
+                $body = WorkflowHttpBody::multipart($config['multipart_fields'] ?? []);
             } else {
                 $body = $config['body'] ?? '';
                 if (is_string($body) && $body !== '') $body = trim($body) === '{}' ? (object)[] : json_decode($body, true, 64, JSON_THROW_ON_ERROR);
-                if (strlen(json_encode($body)) > 1048576) throw new RuntimeException('Тело запроса превышает 1 МБ.');
+                if (strlen(json_encode($body)) > WorkflowHttpBody::MAX_BYTES) throw new RuntimeException('Тело запроса превышает 1 МБ.');
             }
             if ($context?->getTriggerSource() === 'test' || $context?->getVariable('_dry_run') || $context?->getVariable('_test_mode')) {
                 return ['success'=>true, 'output'=>['dry_run'=>true, 'method'=>$method, 'message'=>'HTTP-запрос не отправлен в тестовом режиме.']];
@@ -105,12 +137,13 @@ class WorkflowHttpRequestAction
                 'curl'=>[CURLOPT_RESOLVE=>[$host.':'.$port.':'.$address]],
             ];
             $hasBody = !in_array($method, ['GET','HEAD'], true);
-            if ($hasBody && $format === 'form') {
+            if ($hasBody && $format !== 'json') {
                 // The selected format owns Content-Type, including saved mixed-case JSON headers.
                 $headers = array_filter($headers, fn ($key) => strtolower($key) !== 'content-type', ARRAY_FILTER_USE_KEY);
             }
             $request = Http::withHeaders($headers)->withHeaders(['Accept-Encoding'=>'identity'])->connectTimeout(5)->timeout($timeout);
             if ($hasBody && $format === 'form') $request->withBody($body, 'application/x-www-form-urlencoded');
+            elseif ($hasBody && $format === 'multipart') $options['body'] = $body;
             elseif ($hasBody && $body !== '') $options['json'] = $body;
             $response = $request->send($method, $url, $options);
             $stream = $response->toPsrResponse()->getBody();

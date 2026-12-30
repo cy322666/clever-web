@@ -92,6 +92,16 @@ body:has(#workflow-canvas [data-workflow-inspector-selected="true"] :focus-visib
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-header button { width: 22px; height: 22px; margin: 0; padding: 0; display: grid; place-items: center; }
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-header svg { width: 14px; height: 14px; grid-area: 1 / 1; flex: none; }
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-content { border-top: 0 !important; padding: 0 0 10px !important; }
+.workflow-inspector .workflow-http-multipart { container-type: inline-size; }
+@container (min-width: 340px) {
+    .workflow-inspector .workflow-http-multipart .fi-fo-repeater-item-content.fi-sc {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        column-gap: 10px;
+    }
+    .workflow-inspector .workflow-http-multipart .fi-fo-repeater-item-content.fi-sc > .fi-grid-col {
+        grid-column: var(--col-span-default, auto) !important;
+    }
+}
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-content > .fi-sc > :first-child :is(.workflow-value-field__header, .fi-fo-field-label-ctn) { padding-right: 30px; }
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-add .fi-btn { font-size: 12px; padding: 6px 10px; }
 .workflow-inspector .workflow-webhook-settings { grid-template-columns: minmax(0, 1fr); padding: 0; min-height: 0; }

@@ -1,0 +1,88 @@
+{
+    "format": "clever-flows",
+    "version": 1,
+    "name": "Отправка CSV через multipart",
+    "definition": {
+        "version": 2,
+        "description": "Замените URL в ноде «Отправить CSV» на адрес своего сервиса. Нода «Данные конверсии» задаёт пример значений для одной строки файла.",
+        "trigger": {
+            "type": "manual",
+            "config": []
+        },
+        "actions": [
+            {
+                "id": "conversion",
+                "type": "workflow_set_variable",
+                "name": "Данные конверсии",
+                "config": {
+                    "assignments": [
+                        {
+                            "name": "client_id",
+                            "value": "1234567890"
+                        },
+                        {
+                            "name": "target",
+                            "value": "qualified"
+                        },
+                        {
+                            "name": "timestamp",
+                            "value": "1700000000"
+                        }
+                    ]
+                }
+            },
+            {
+                "id": "upload",
+                "type": "http_request",
+                "name": "Отправить CSV",
+                "config": {
+                    "method": "POST",
+                    "url": "https://example.invalid/upload",
+                    "timeout": 15,
+                    "headers": "{}",
+                    "body_format": "multipart",
+                    "multipart_fields": [
+                        {
+                            "type": "text",
+                            "name": "comment",
+                            "value": "Конверсия {{ $vars.client_id }}"
+                        },
+                        {
+                            "type": "file",
+                            "name": "file",
+                            "filename": "conversion.csv",
+                            "content_type": "text/csv",
+                            "value": "ClientId,Target,DateTime\n{{ $vars.client_id }},{{ $vars.target }},{{ $vars.timestamp }}\n"
+                        }
+                    ]
+                }
+            }
+        ],
+        "connections": [
+            {
+                "sourceId": "trigger",
+                "sourcePort": "output",
+                "targetId": "action:conversion"
+            },
+            {
+                "sourceId": "action:conversion",
+                "sourcePort": "output",
+                "targetId": "action:upload"
+            }
+        ]
+    },
+    "layout": {
+        "trigger": {
+            "x": 0,
+            "y": 0
+        },
+        "action:conversion": {
+            "x": 250,
+            "y": 0
+        },
+        "action:upload": {
+            "x": 500,
+            "y": 0
+        }
+    }
+}
