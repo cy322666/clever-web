@@ -24,7 +24,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\File;
@@ -59,25 +58,6 @@ class ImportResource extends Resource
                 Section::make()
                     ->hiddenLabel()
                     ->schema([
-
-                        Section::make()
-                            ->label('Инструкция')
-                            ->schema([
-
-                                TextEntry::make('instruction')
-                                    ->hiddenLabel()
-                                    ->bulleted()
-                                    ->size(TextSize::Small)
-                                    ->state(fn() => ImportSetting::$instruction),
-
-                                TextEntry::make('ps')
-                                    ->hiddenLabel()
-                                    ->size(TextSize::ExtraSmall)
-                                    ->state(
-                                        fn(
-                                        ) => 'Если есть сложности то смотри Видео инструкцию (кнопка справа) или напиши в чат ниже'
-                                    ),
-                            ]),
 
                         Section::make('Стандартные параметры')
                             ->schema([
