@@ -21,7 +21,7 @@ use RuntimeException;
 class AmoCrmWidgetInstallationService
 {
     /**
-     * @return array{user: User, account: Account, created_user: bool}
+     * @return array{user: User, account: Account, created_user: bool, welcome_version: ?string, welcome_sent: bool}
      */
     public function install(string $authorizationCode, string $referer, string $widget = 'workflows', ?int $platformUserId = null): array
     {
@@ -268,22 +268,9 @@ class AmoCrmWidgetInstallationService
             }
         }
 
-        if ($result['createdUser']) {
-            try {
-                $passwordStatus = AmoCrmWidgetEntry::withPasswordLink($widget, fn () => Password::sendResetLink(['email' => $user->email]));
-                if ($passwordStatus !== Password::RESET_LINK_SENT) {
-                    Log::warning('amocrm.widget.install password setup email failed', [
-                        'user_id' => $user->id,
-                        'status' => $passwordStatus,
-                    ]);
-                }
-            } catch (\Throwable $exception) {
-                Log::warning('amocrm.widget.install password setup email failed', [
-                    'user_id' => $user->id,
-                    'exception_class' => $exception::class,
-                ]);
-            }
-        }
+        $welcomeVersion = $result['createdUser'] ? AmoCrmWidgetEntry::welcomeVersion($user) : null;
+        $welcomeSent = $result['createdUser']
+            && AmoCrmWidgetEntry::sendWelcome($user, $widget) === Password::RESET_LINK_SENT;
 
         try {
             Artisan::call('app:sync', ['account' => $account->id]);
@@ -302,6 +289,8 @@ class AmoCrmWidgetInstallationService
             'user' => $user->fresh(),
             'account' => $account->fresh(),
             'created_user' => (bool) $result['createdUser'],
+            'welcome_version' => $welcomeVersion,
+            'welcome_sent' => $welcomeSent,
         ];
     }
 

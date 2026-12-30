@@ -3,16 +3,21 @@
 namespace Tests\Unit\Integrations;
 
 use App\Exceptions\WorkflowAmoCrmAccountAlreadyLinked;
+use App\Jobs\Integrations\CompleteAmoCrmWidgetInstallation;
 use App\Jobs\Workflows\SynchronizeAmoCrmWebhooks;
 use App\Models\Core\Account;
 use App\Models\User;
 use App\Services\Billing\WidgetSubscriptionAccessService;
+use App\Services\Integrations\AmoCrmInstallationStatus;
 use App\Services\Integrations\AmoCrmWidgetInstallationService;
+use App\Services\Integrations\AmoCrmWidgetLifecycleTelegramNotifier;
 use App\Services\Integrations\IntegrationProvisioningService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -114,7 +119,7 @@ class AmoCrmWidgetInstallationServiceTest extends TestCase
 
         Password::shouldReceive('sendResetLink')
             ->once()
-            ->with(['email' => 'installer@example.com'])
+            ->with(['id' => 1, 'email' => 'installer@example.com'])
             ->andReturn(Password::RESET_LINK_SENT);
         Artisan::shouldReceive('call')->twice()->andReturn(0);
 
@@ -123,7 +128,11 @@ class AmoCrmWidgetInstallationServiceTest extends TestCase
         $second = $service->install('second-code', 'widgetscenario.amocrm.ru', 'workflows');
 
         $this->assertTrue($first['created_user']);
+        $this->assertTrue($first['welcome_sent']);
+        $this->assertNotEmpty($first['welcome_version']);
         $this->assertFalse($second['created_user']);
+        $this->assertFalse($second['welcome_sent']);
+        $this->assertNull($second['welcome_version']);
         $this->assertSame($first['user']->id, $second['user']->id);
         $this->assertSame($first['account']->id, $second['account']->id);
         $this->assertSame(1, DB::table('users')->count());
@@ -138,6 +147,44 @@ class AmoCrmWidgetInstallationServiceTest extends TestCase
         $this->assertNull($account->code);
         $this->assertTrue($account->active);
         Http::assertSentCount(6);
+    }
+
+    public function test_installation_job_sends_one_welcome_and_shows_the_matching_first_login_prompt(): void
+    {
+        config(['widget_lifecycle.install_status_store' => 'array', 'mail.default' => 'array']);
+        Schema::create('password_reset_tokens', function (Blueprint $table): void {
+            $table->string('email')->primary();
+            $table->string('token');
+            $table->timestamp('created_at')->nullable();
+        });
+        $this->fakeWorkflowAuthorization();
+        $this->mock(IntegrationProvisioningService::class)->shouldReceive('provisionAppForUser')
+            ->twice()->andReturnUsing(function (User $user, string $widget) {
+                DB::table('apps')->updateOrInsert(['user_id' => $user->id, 'name' => $widget]);
+
+                return null;
+            });
+        $this->mock(WidgetSubscriptionAccessService::class)->shouldReceive('ensureTrialForWidget')->twice()->andReturnNull();
+        $this->mock(AmoCrmWidgetLifecycleTelegramNotifier::class)->shouldReceive('notify')->twice();
+        Artisan::shouldReceive('call')->twice()->andReturn(0);
+
+        foreach (['first', 'repeat'] as $step) {
+            $token = app(AmoCrmInstallationStatus::class)->start('workflows');
+            $job = new CompleteAmoCrmWidgetInstallation(Crypt::encryptString($step), 'widgetscenario.amocrm.ru', 'workflows', $token);
+            $job->handle(app(AmoCrmWidgetInstallationService::class));
+            $page = $this->get(route('amocrm.installation.status', ['token' => $token]));
+            if ($step === 'first') {
+                $page->assertOk()->assertSee('Проверьте почту')->assertSee('i***@example.test')->assertSee('Потоки');
+                $this->travel(2)->minutes();
+            } else {
+                $page->assertRedirect(route('filament.app.auth.login'));
+            }
+        }
+
+        $message = Mail::mailer('array')->getSymfonyTransport()->messages()->sole()->getOriginalMessage();
+        $this->assertSame('installer@example.test', $message->getTo()[0]->getAddress());
+        $this->assertSame('Ваш аккаунт Clever создан', $message->getSubject());
+        $this->assertStringContainsString('widget=workflows', $message->getHtmlBody());
     }
 
     public function test_email_failure_does_not_turn_a_completed_installation_into_a_failed_job(): void
@@ -161,6 +208,8 @@ class AmoCrmWidgetInstallationServiceTest extends TestCase
 
         $result = app(AmoCrmWidgetInstallationService::class)->install('test-code', 'widgetscenario.amocrm.ru', 'workflows');
         $this->assertTrue($result['created_user']);
+        $this->assertFalse($result['welcome_sent']);
+        $this->assertNotEmpty($result['welcome_version']);
         $this->assertTrue($result['account']->active);
         $this->assertSame('access-token', $result['account']->access_token);
     }

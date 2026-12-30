@@ -43,6 +43,8 @@ Route::get('/auto-login/{user}', function (Request $request, User $user) {
 //че за общий инсталл?
 Route::get('/amocrm/installation/{token}', \App\Http\Controllers\System\AmoCrmInstallationController::class)
     ->whereUuid('token')->middleware('throttle:60,1')->name('amocrm.installation.status');
+Route::post('/amocrm/installation/{token}/resend', [\App\Http\Controllers\System\AmoCrmInstallationController::class, 'resend'])
+    ->whereUuid('token')->middleware('throttle:5,1,amo-welcome')->name('amocrm.installation.resend');
 
 //Установки виджетов
 

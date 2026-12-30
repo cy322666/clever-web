@@ -74,6 +74,8 @@ class CompleteAmoCrmWidgetInstallation implements ShouldQueue
                 'widget' => $this->widget,
                 'user_id' => (int) $result['user']->id,
                 'created_user' => $result['created_user'] ?? null,
+                'welcome_version' => $result['welcome_version'] ?? null,
+                'welcome_sent' => $result['welcome_sent'] ?? false,
             ]);
         }
 

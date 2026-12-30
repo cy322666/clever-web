@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Mail\PasswordResetLink;
+use App\Mail\WidgetWelcome;
 use App\Services\Integrations\AmoCrmWidgetEntry;
 // use Illuminate\Support\Facades\Gate;
 use Filament\Facades\Filament;
@@ -29,12 +30,15 @@ class AuthServiceProvider extends ServiceProvider
             fn ($user, string $token): string => Filament::getPanel('app')->getResetPasswordUrl($token, $user, AmoCrmWidgetEntry::passwordLinkParameters()),
         );
 
-        ResetPassword::toMailUsing(function ($user, string $token): PasswordResetLink {
-            return (new PasswordResetLink(
-                user: $user,
-                url: Filament::getPanel('app')->getResetPasswordUrl($token, $user, AmoCrmWidgetEntry::passwordLinkParameters()),
-                expiresInMinutes: (int) config('auth.passwords.' . config('auth.defaults.passwords') . '.expire'),
-            ))->to($user->getEmailForPasswordReset());
+        ResetPassword::toMailUsing(function ($user, string $token): PasswordResetLink|WidgetWelcome {
+            $parameters = AmoCrmWidgetEntry::passwordLinkParameters();
+            $url = Filament::getPanel('app')->getResetPasswordUrl($token, $user, $parameters);
+            $minutes = (int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire');
+            $mail = isset($parameters['welcome'])
+                ? new WidgetWelcome($user, $url, $minutes, $parameters['widget'] ?? null)
+                : new PasswordResetLink($user, $url, $minutes);
+
+            return $mail->to($user->getEmailForPasswordReset());
         });
     }
 }

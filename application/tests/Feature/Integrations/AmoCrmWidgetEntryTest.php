@@ -37,16 +37,20 @@ class AmoCrmWidgetEntryTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
     }
 
-    private function completedInstallation(bool $new, string $widget = 'finder'): string
+    private function completedInstallation(bool $new, string $widget = 'finder', bool $sent = true): string
     {
         $statuses = app(AmoCrmInstallationStatus::class);
         $token = $statuses->start($widget);
-        $statuses->put($token, ['status' => 'completed', 'widget' => $widget, 'user_id' => 1, 'created_user' => $new]);
+        $statuses->put($token, [
+            'status' => 'completed', 'widget' => $widget, 'user_id' => 1, 'created_user' => $new,
+            'welcome_version' => $new ? AmoCrmWidgetEntry::welcomeVersion(User::findOrFail(1)) : null,
+            'welcome_sent' => $sent,
+        ]);
 
         return route('amocrm.installation.status', ['token' => $token]);
     }
 
-    public function test_new_and_returning_excel_installers_use_the_shared_login(): void
+    public function test_only_new_excel_installers_get_instructions_before_the_shared_login(): void
     {
         $this->prepareLogin();
         $user = User::findOrFail(1);
@@ -59,8 +63,17 @@ class AmoCrmWidgetEntryTest extends TestCase
         $entry = AmoCrmWidgetEntry::url('import-excel');
         foreach ([false, true] as $new) {
             $this->app['session']->flush();
-            $this->get($this->completedInstallation($new, 'import-excel'))
-                ->assertRedirect($login)->assertSessionHas('url.intended', $entry);
+            $response = $this->get($this->completedInstallation($new, 'import-excel'))
+                ->assertSessionHas('url.intended', $entry);
+            if ($new) {
+                $response->assertOk()->assertSee('Проверьте почту')->assertSee('Импорт Excel')
+                    ->assertSee('f***@example.test')->assertDontSee($user->email)
+                    ->assertSee('Отправить письмо ещё раз')->assertSee($login)
+                    ->assertDontSee('type="password"', false)->assertDontSee('http-equiv="refresh"', false)
+                    ->assertHeader('Referrer-Policy', 'no-referrer');
+            } else {
+                $response->assertRedirect($login);
+            }
             $this->assertSharedLogin($login);
             $this->assertGuest();
         }
@@ -68,6 +81,54 @@ class AmoCrmWidgetEntryTest extends TestCase
         $this->get($entry)
             ->assertRedirect(route('integrations.open', ['app' => $excel->id]));
         $this->assertNull(AmoCrmWidgetEntry::expectedOwner('import-excel'));
+    }
+
+    public function test_resending_uses_only_the_new_owner_and_stops_after_setup(): void
+    {
+        $this->preparePasswordTokens();
+        $user = User::findOrFail(1);
+        $status = $this->completedInstallation(true, 'finder', false);
+        $resend = route('amocrm.installation.resend', ['token' => basename($status)]);
+        $mail = Mail::mailer('array')->getSymfonyTransport();
+        $this->post($resend)->assertForbidden();
+        $this->get($status.'?email=other@example.test')->assertOk()->assertSee('Не удалось отправить письмо')
+            ->assertSee('f***@example.test')->assertDontSee('other@example.test');
+        $this->get($status)->assertOk();
+        $this->assertCount(0, $mail->messages());
+        $this->post($resend, ['email' => 'other@example.test', 'widget' => 'workflows'])->assertRedirect($status);
+        $this->get($status)->assertSee('Письмо отправлено повторно');
+        $this->get($status)->assertSee('Проверьте почту')->assertDontSee('Не удалось отправить письмо');
+        $message = $mail->messages()->sole()->getOriginalMessage();
+        $this->assertSame($user->email, $message->getTo()[0]->getAddress());
+        $this->assertSame('Ваш аккаунт Clever создан', $message->getSubject());
+        $this->assertStringContainsString('widget=finder', $message->getHtmlBody());
+        $this->post($resend)->assertRedirect($status);
+        $this->get($status)->assertSee('Проверьте почту')->assertSee('через минуту');
+        $this->assertCount(1, $mail->messages());
+        $user->forceFill(['password' => Hash::make('new-password')])->save();
+        $this->travel(2)->minutes();
+        $this->post($resend)->assertForbidden();
+        $this->get($status)->assertRedirect(route('filament.app.auth.login'));
+        $this->assertCount(1, $mail->messages());
+        $this->assertGuest();
+    }
+
+    public function test_a_widget_url_or_an_expired_installation_cannot_trigger_welcome_mail(): void
+    {
+        $this->prepareLogin();
+        Mail::fake();
+        $returning = $this->completedInstallation(false);
+        $this->get($returning.'?created_user=1')->assertRedirect(route('filament.app.auth.login'));
+        $this->post(route('amocrm.installation.resend', ['token' => basename($returning)]))->assertForbidden();
+        $new = $this->completedInstallation(true);
+        $this->get($new)->assertOk();
+        $this->actingAs(User::findOrFail(2))->get($new)->assertStatus(409)->assertDontSee('f***@example.test');
+        $this->post(route('amocrm.installation.resend', ['token' => basename($new)]))->assertForbidden();
+        auth()->logout();
+        $this->travel(31)->minutes();
+        $this->get($new)->assertSee('Ссылка проверки устарела');
+        $this->post(route('amocrm.installation.resend', ['token' => basename($new)]))->assertForbidden();
+        Mail::assertNothingSent();
     }
 
     public function test_widget_buttons_and_legacy_login_links_use_the_same_form(): void
@@ -136,16 +197,21 @@ class AmoCrmWidgetEntryTest extends TestCase
         });
     }
 
-    public function test_signed_password_setup_returns_to_the_right_widget_via_shared_login(): void
+    private function preparePasswordTokens(): void
     {
-        $this->prepareLogin();
+        config(['mail.default' => 'array']);
         Schema::create('password_reset_tokens', function (Blueprint $table) {
             $table->string('email')->primary();
             $table->string('token');
             $table->timestamp('created_at')->nullable();
         });
+    }
+
+    public function test_signed_password_setup_returns_to_the_right_widget_via_shared_login(): void
+    {
+        $this->prepareLogin();
+        $this->preparePasswordTokens();
         $user = User::findOrFail(1);
-        config(['mail.default' => 'array']);
         $transport = Mail::mailer('array')->getSymfonyTransport();
         $status = AmoCrmWidgetEntry::withPasswordLink('workflows', fn () => Password::sendResetLink(['email' => $user->email]));
         $this->assertSame(Password::RESET_LINK_SENT, $status);
@@ -153,11 +219,15 @@ class AmoCrmWidgetEntryTest extends TestCase
         $this->assertGuest();
         $message = $transport->messages()->sole()->getOriginalMessage();
         $this->assertSame($user->email, $message->getTo()[0]->getAddress());
+        $this->assertSame('Ваш аккаунт Clever создан', $message->getSubject());
+        $this->assertStringContainsString('Задать пароль', $message->getHtmlBody());
+        $this->assertStringContainsString('Потоки', $message->getHtmlBody());
+        $this->assertStringNotContainsString('сброс', mb_strtolower($message->getHtmlBody()));
         $this->assertSame(1, preg_match('~href="([^"]*password-reset[^"]+)"~', $message->getHtmlBody(), $match));
         $resetUrl = html_entity_decode($match[1]);
         parse_str(parse_url($resetUrl, PHP_URL_QUERY), $params);
         $this->assertSame('workflows', $params['widget']);
-        $this->get($resetUrl)->assertOk();
+        $this->get($resetUrl)->assertOk()->assertSee('Задайте пароль')->assertSee('Задать пароль')->assertDontSee('Сбросить пароль');
         $this->get(str_replace('widget=workflows', 'widget=finder', $resetUrl))->assertForbidden();
         $this->app['session']->flush();
         Livewire::withQueryParams($params)->test(ResetPassword::class)
@@ -168,6 +238,17 @@ class AmoCrmWidgetEntryTest extends TestCase
         $this->signInThroughSharedLogin($user, AmoCrmWidgetEntry::url('workflows'));
         $this->get(AmoCrmWidgetEntry::url('workflows'))
             ->assertRedirect(route('integrations.open', ['app' => 2]));
+    }
+
+    public function test_ordinary_password_recovery_remains_separate_from_first_access(): void
+    {
+        $this->preparePasswordTokens();
+        $this->get(route('filament.app.auth.login', ['widget' => 'finder']))->assertOk();
+        Password::sendResetLink(['email' => User::findOrFail(1)->email]);
+        $message = Mail::mailer('array')->getSymfonyTransport()->messages()->sole()->getOriginalMessage();
+        $this->assertStringContainsString('Сброс пароля', $message->getSubject());
+        $this->assertStringNotContainsString('widget=', $message->getHtmlBody());
+        $this->assertStringNotContainsString('Ваш аккаунт Clever создан', $message->getHtmlBody());
     }
 
     private function signInThroughSharedLogin(User $user, string $expectedUrl): void
