@@ -43,6 +43,9 @@
     --clever-surface-muted: var(--brand-soft);
     --clever-border: var(--brand-border);
     --clever-border-strong: var(--brand-muted);
+    --clever-nested-surface: #f5f6f7;
+    --clever-nested-header: #eceef0;
+    --clever-nested-edge: #c8ccd0;
     --clever-orange: var(--brand-accent);
     --clever-orange-dark: var(--brand-accent-ink);
     --clever-orange-soft: var(--brand-accent-soft);
@@ -443,6 +446,32 @@ body.fi-body {
 .dark .fi-section-header {
     border-color: var(--clever-border) !important;
     background: #1d1d1d;
+}
+
+/* Keep outer cards and inputs intact. Paint the inner edge without moving fields or clipping menus. */
+:where(.fi-section-content, .fi-sc-fieldset, .fi-fo-repeater-item-content, .fi-sc-tabs.fi-contained)
+    .fi-sc-section > .fi-section:not(.fi-section-not-contained, .fi-aside, .workflow-node-settings *) {
+    background-color: var(--clever-nested-surface) !important;
+    box-shadow: 0 0 0 1px var(--clever-nested-edge) !important;
+
+    & > .fi-section-header {
+        background-color: var(--clever-nested-header);
+        border-radius: inherit;
+    }
+
+    &:not(.fi-collapsed) > .fi-section-header {
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+}
+
+.fi-section-content .fi-sc-fieldset:not(.fi-fieldset-not-contained, .workflow-node-settings *) {
+    background-color: var(--clever-nested-surface) !important;
+    border-color: var(--clever-nested-edge) !important;
+}
+
+.fi-section-content .fi-fo-repeater-items > .fi-fo-repeater-item:not(:where(.distribution-queue-list *, .workflow-node-settings *)) {
+    box-shadow: 0 0 0 1px var(--clever-nested-edge);
 }
 
 .dark .fi-input-wrp,
@@ -5875,6 +5904,9 @@ body:has(.workflow-history-page) :is(.fi-main, .fi-page, .fi-page-main, .fi-page
     --clever-surface-muted: #202020;
     --clever-border: #303030;
     --clever-border-strong: #3f3f3f;
+    --clever-nested-surface: #242424;
+    --clever-nested-header: #2d2d2d;
+    --clever-nested-edge: #505050;
     --clever-shadow: none;
     --clever-shadow-soft: none;
     --workflow-dark-canvas: #080808;
