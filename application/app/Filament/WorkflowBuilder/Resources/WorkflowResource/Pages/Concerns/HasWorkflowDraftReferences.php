@@ -53,10 +53,4 @@ trait HasWorkflowDraftReferences
             $this->refreshSharedInspector = true;
         }
     }
-
-    public function workflowEditorFolderOptions(): array
-    {
-        $key = 'folders:'.auth()->id();
-        return $this->workflowReferenceCacheRows[$key] ??= \App\Services\Workflows\WorkflowFolders::options();
-    }
 }

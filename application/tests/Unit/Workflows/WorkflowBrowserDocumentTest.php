@@ -22,6 +22,8 @@ class WorkflowBrowserDocumentTest extends TestCase
     public function test_compact_creation_menu_keeps_hidden_metadata_for_existing_nodes(): void
     {
         $boot = app(WorkflowBrowserDocument::class)->boot();
+        $this->assertArrayNotHasKey('folders', $boot);
+        $this->assertArrayNotHasKey('group_name', $boot['document']);
         $this->assertTrue($boot['triggers']['amocrm-add-lead']['catalog_visible']);
         $this->assertSame('Добавлена сделка', $boot['triggers']['amocrm-add-lead']['name']);
         $this->assertFalse($boot['triggers']['amocrm-delete-contact']['catalog_visible']);
@@ -54,9 +56,13 @@ class WorkflowBrowserDocumentTest extends TestCase
         $workflow = $this->workflow();
         $service = app(WorkflowBrowserDocument::class);
         $document = $service->document($workflow);
+        $this->assertArrayNotHasKey('group_name', $document);
+        $document['group_name'] = 'Старая папка';
         $document['name'] = 'Новое название';
         $this->putJson('/workflow-editor/'.$workflow->id.'/document', ['document' => $document, 'version' => $service->version($workflow)])
-            ->assertOk()->assertJsonPath('document.name', 'Новое название');
+            ->assertOk()->assertJsonPath('document.name', 'Новое название')
+            ->assertJsonMissingPath('document.group_name');
+        $this->assertArrayNotHasKey('group_name', $workflow->fresh()->getAttributes());
         $saved = $workflow->fresh();
         $this->assertSame('{"Authorization":"test-private-key"}', data_get($saved->definition, 'actions.0.config.headers'));
         $this->assertSame(['keep' => true], data_get($saved->definition, 'actions.0.config.unknown_setting'));

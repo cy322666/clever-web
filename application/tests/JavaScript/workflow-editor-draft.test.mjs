@@ -35,7 +35,7 @@ function fixture() {
 }
 test('local editing never requests persistence and preserves nested branches and unknown keys', () => {
     const {draft, wire, definition, remote, writes} = fixture();
-    draft.renameWorkflow('Переименован'); draft.setWorkflowFolder('Папка');
+    draft.renameWorkflow('Переименован');
     draft.renameWorkflowNode('a', 'Ожидание');
     assert.equal(wire.workflowActions[0].config.true_actions[0].name, 'Ожидание');
     assert.equal(wire.workflowActions[1].config.seconds, '{{ $("Ожидание").seconds }}');
@@ -43,7 +43,7 @@ test('local editing never requests persistence and preserves nested branches and
     assert.deepEqual(wire.definition.vendor_metadata, definition.vendor_metadata);
     assert.deepEqual(wire.definition.canvas_areas, definition.canvas_areas);
     assert.equal('connections' in wire.definition, false, 'A rename must not convert a legacy tree');
-    assert.equal(wire.data.group_name, 'Папка');
+    assert.equal(wire.data.name, 'Переименован');
     assert.equal(wire.definition.actions, wire.workflowActions);
     assert.equal(wire.definition.trigger, wire.trigger);
     assert.deepEqual(remote.definition, definition);
@@ -79,6 +79,8 @@ test('only an action that needs the draft receives a snapshot, and acknowledges 
     const sent = message.payload.updates;
     assert.deepEqual(JSON.parse(message.request.options.body).components[0].updates, sent);
     assert.equal(sent['data.name'], 'Новый поток');
+    assert.equal('data.group_name' in sent, false);
+    assert.equal('folder' in sent, false);
     assert.equal(sent.workflowActions[0].config.true_actions[0].name, 'Ожидание');
     assert.deepEqual(sent.workflowLocalInspectorDirty, {'action:a': true});
     assert.deepEqual(writes, []);

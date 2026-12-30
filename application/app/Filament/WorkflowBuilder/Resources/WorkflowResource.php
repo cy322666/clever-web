@@ -6,7 +6,6 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Schemas\WorkflowForm;
 use App\Models\Workflows\Workflow as AppWorkflow;
 use App\Services\Workflows\WorkflowDependencyMap;
-use App\Services\Workflows\WorkflowFolders;
 use App\Services\Workflows\WorkflowNodeCatalog;
 use App\Services\Workflows\WorkflowSubscriptionAccess;
 use App\Workflows\Actions\WorkflowAmoCrmActionCatalog;
@@ -33,8 +32,6 @@ use Throwable;
 
 class WorkflowResource extends BaseWorkflowResource
 {
-    public const GROUP_FILTER_EMPTY = WorkflowFolders::WITHOUT_FOLDER;
-
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
@@ -195,37 +192,8 @@ class WorkflowResource extends BaseWorkflowResource
                 position: RecordActionsPosition::AfterColumns,
             )
             ->emptyStateHeading('Сценариев пока нет')
-            ->emptyStateDescription('Создайте сценарий или перенесите его сюда из другой папки.')
-            ->emptyStateIcon('heroicon-o-folder');
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public static function workflowGroupFilterOptions(): array
-    {
-        $options = AppWorkflow::groupOptions();
-
-        asort($options);
-
-        return $options;
-    }
-
-    public static function applyGroupHeaderFilter(Builder $query, ?string $group): Builder
-    {
-        if ($group === static::GROUP_FILTER_EMPTY) {
-            return $query->where(function (Builder $query): void {
-                $query
-                    ->whereNull('group_name')
-                    ->orWhere('group_name', '');
-            });
-        }
-
-        if (filled($group)) {
-            return $query->where('group_name', $group);
-        }
-
-        return $query;
+            ->emptyStateDescription('Создайте сценарий или импортируйте его из JSON-файла.')
+            ->emptyStateIcon('heroicon-o-rectangle-stack');
     }
 
     private static function updateWorkflowActivation(Workflow $record, bool $state): bool

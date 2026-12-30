@@ -938,7 +938,6 @@ window.workflowWorkbench = () => ({
         const wire = window.workflowEditorWire(this.$wire);
         const state = {
             name: wire.data?.name ?? '',
-            group_name: wire.data?.group_name ?? null,
             definition: {...wire.definition, trigger: wire.trigger, actions: wire.workflowActions},
         };
         // These two fields are dictionaries. PHP serializes an empty dictionary

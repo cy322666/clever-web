@@ -31,7 +31,6 @@ class WorkflowHistoryFilterTest extends TestCase
         $this->actingAs(User::findOrFail(1));
         foreach ([[1, 1], [2, 1], [3, 2]] as [$id, $owner]) {
             $flow = (new Workflow)->forceFill(['id' => $id, 'user_id' => $owner, 'name' => 'Поток '.$id,
-                'group_name' => $id === 2 ? 'Продажи' : null,
                 'is_active' => false, 'definition' => ['trigger' => ['type' => $id === 2 ? 'schedule' : 'manual'], 'actions' => []]]);
             $flow->save();
         }
@@ -100,39 +99,30 @@ class WorkflowHistoryFilterTest extends TestCase
             ->assertRedirect(WorkflowRunResource::debugUrl(WorkflowRun::findOrFail(1)));
     }
 
-    public function test_account_history_has_no_sidebar_and_keeps_legacy_folder_and_start_type_links(): void
+    public function test_history_ignores_legacy_folders_and_keeps_start_type_filtering(): void
     {
-        $page = Livewire::test(ListWorkflowRuns::class)
+        $page = Livewire::withQueryParams(['folder' => 'Продажи'])->test(ListWorkflowRuns::class)
+            ->assertActionDoesNotExist('createFolder')
+            ->assertDontSee('folder=', false)
             ->assertDontSee('workflow-folders', false)
             ->assertDontSee('Группы сценариев');
 
         $this->assertSame(4, $page->instance()->getTableRecords()->total());
-        $page->call('selectFolder', 'Продажи')
-            ->assertSet('workflowGroupFilter', 'Продажи')
-            ->assertSet('workflowLaunchFilter', null)
-            ->assertSee('folder=', false);
-        $this->assertSame([4], $page->instance()->getTableRecords()->pluck('id')->all());
         $this->assertStringEndsWith('/history/4/editor', $page->instance()->getHistoryRunUrl(WorkflowRun::findOrFail(4)));
-        $this->assertStringContainsString('folder=', $page->instance()->getHistoryIndexUrl());
+        $this->assertStringNotContainsString('folder=', $page->instance()->getHistoryIndexUrl());
 
         $page->call('selectLaunchType', 'schedule')->assertSet('workflowLaunchFilter', 'schedule');
         $this->assertSame([4], $page->instance()->getTableRecords()->pluck('id')->all());
 
         $page->call('selectLaunchType', 'manual')
-            ->assertSet('workflowGroupFilter', null)
             ->assertSet('workflowLaunchFilter', 'manual');
         $this->assertSame(3, $page->instance()->getTableRecords()->total());
         $this->assertStringEndsWith('/history/1/editor', $page->instance()->getHistoryRunUrl(WorkflowRun::findOrFail(1)));
 
         $page->set('workflowLaunchFilter', 'unknown');
         $this->assertSame(0, $page->instance()->getTableRecords()->total());
-
-        $page->call('selectFolder', null)->assertSet('workflowLaunchFilter', null);
+        $page->set('workflowLaunchFilter', null);
         $this->assertSame(4, $page->instance()->getTableRecords()->total());
-        $page->callAction('createFolder', ['name' => 'Новая папка'])
-            ->assertHasNoActionErrors()
-            ->assertSet('workflowGroupFilter', 'Новая папка');
-        $this->assertSame(0, $page->instance()->getTableRecords()->total());
         Http::assertNothingSent();
     }
 

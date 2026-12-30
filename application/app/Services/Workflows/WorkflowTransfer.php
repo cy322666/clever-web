@@ -65,13 +65,12 @@ final class WorkflowTransfer
         return ['name'=>trim($file['name']), 'definition'=>$definition];
     }
 
-    public static function import(string $json, ?string $folder = null): Workflow
+    public static function import(string $json): Workflow
     {
         abort_unless(Auth::id(), 403);
-        if (filled($folder)) WorkflowFolders::assertFolderExists($folder);
         $data = self::decode($json);
         // Never trust owner, activation, IDs or credentials from the uploaded file.
-        return Workflow::create($data + ['user_id'=>Auth::id(),'created_by'=>Auth::id(),'is_active'=>false,'group_name'=>$folder ?: null]);
+        return Workflow::create($data + ['user_id'=>Auth::id(),'created_by'=>Auth::id(),'is_active'=>false]);
     }
 
     private static function layout(mixed $layout): array

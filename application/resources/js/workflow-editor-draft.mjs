@@ -69,7 +69,7 @@ const draftActions = new Set([
 ]);
 
 const aliases = {trigger: 'definition.trigger', workflowActions: 'definition.actions'};
-const transportPaths = ['definition', 'workflowActions', 'trigger', 'data.name', 'data.group_name', 'folder',
+const transportPaths = ['definition', 'workflowActions', 'trigger', 'data.name',
     'workflowLocalInspectorDirty', 'editingActionId'];
 const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const copy = value => value === undefined ? undefined : clone(value);
@@ -113,13 +113,12 @@ export class WorkflowEditorDraft {
     constructor(wire, catalog, render = () => {}, announce = () => {}, canvas = () => null, reactive = value => value) {
         this.state = reactive({
             definition: this.readDefinition(wire),
-            data: {name: wire.data?.name, group_name: wire.data?.group_name},
+            data: {name: wire.data?.name},
             workflowLocalInspectorDirty: copy(wire.workflowLocalInspectorDirty) ?? {},
             insertConnection: null,
             insertActionPath: null,
             insertActionIndex: null,
             targetPath: null,
-            folder: typeof wire.folder === 'function' ? undefined : wire.folder,
             editingActionId: wire.editingActionId,
             editingTriggerNodeId: wire.editingTriggerNodeId,
         });
@@ -160,7 +159,7 @@ export class WorkflowEditorDraft {
             const dirty = clone(this.state.workflowLocalInspectorDirty);
             const values = {
                 definition: sent, workflowActions: sent.actions, trigger: sent.trigger,
-                'data.name': identity.name, 'data.group_name': identity.group_name, folder: this.state.folder,
+                'data.name': identity.name,
                 workflowLocalInspectorDirty: Object.keys(dirty).length ? Object.fromEntries(Object.keys(dirty).map(id => [id, true])) : [],
                 editingActionId: this.state.editingActionId,
             };
@@ -188,7 +187,7 @@ export class WorkflowEditorDraft {
         const current = this.state.definition;
         const received = this.readDefinition(server);
         const next = reconcile(sent, current, received);
-        this.state.data = reconcile(identity, this.state.data, {name: server.data?.name, group_name: server.data?.group_name});
+        this.state.data = reconcile(identity, this.state.data, {name: server.data?.name});
         const configs = nodeConfigs(next), acknowledged = nodeConfigs(received);
         this.state.workflowLocalInspectorDirty = Object.fromEntries(Object.entries(this.state.workflowLocalInspectorDirty).filter(([id, revision]) =>
             revision !== dirty[id] || server.workflowLocalInspectorDirty?.[id] || !equal(configs.get(id), acknowledged.get(id))));
@@ -469,10 +468,6 @@ export class WorkflowEditorDraft {
         name = name.trim();
         if (!name || [...name].length > 255) throw new Error('Введите название от 1 до 255 символов.');
         this.wire.$set('data.name', name, false);
-    }
-    setWorkflowFolder(folder) {
-        this.wire.$set('data.group_name', folder || null, false);
-        if (this.wire.folder !== undefined) this.wire.$set('folder', folder || null, false);
     }
     updateWorkflowDescription(description) { this.wire.$set('definition.description', description.slice(0, 10000), false); }
 }

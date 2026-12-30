@@ -1,6 +1,6 @@
 <x-filament-panels::page class="workflow-list-page workflow-account-history-page">
     <div class="workflow-history-page">
-        @include('filament.workflow-builder.workflow-overview-nav', ['active' => 'history', 'folder' => $this->workflowGroupFilter, 'launch' => $this->workflowLaunchFilter])
+        @include('filament.workflow-builder.workflow-overview-nav', ['active' => 'history', 'launch' => $this->workflowLaunchFilter])
 
         <div class="workflow-overview workflow-account-history-overview">
             <main class="workflow-account-history-list" aria-label="Запуски всех сценариев клиента">

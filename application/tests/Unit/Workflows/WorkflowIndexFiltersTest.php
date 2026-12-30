@@ -26,7 +26,6 @@ class WorkflowIndexFiltersTest extends TestCase
         foreach ([[1, 1, true], [2, 1, false], [3, 1, true], [4, 2, false]] as [$id, $owner, $active]) {
             (new Workflow)->forceFill([
                 'id' => $id, 'user_id' => $owner, 'name' => 'Сценарий '.$id,
-                'group_name' => $id === 2 ? 'Продажи' : null,
                 'is_active' => $active, 'trigger_type' => 'manual',
                 'definition' => ['trigger' => ['type' => 'manual', 'config' => []], 'actions' => []],
             ])->saveQuietly();
@@ -106,15 +105,15 @@ class WorkflowIndexFiltersTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_removed_filter_state_is_ignored_and_search_respects_account_and_folder(): void
+    public function test_legacy_filter_state_is_ignored_and_search_is_scoped_to_the_account(): void
     {
-        $page = Livewire::test(ListWorkflows::class)
+        $page = Livewire::withQueryParams(['folder' => 'Продажи'])->test(ListWorkflows::class)
             ->set('tableFilters', ['is_active' => ['value' => '0'], 'last_run_status' => ['value' => 'failed']]);
         $this->assertEqualsCanonicalizing([1, 2, 3], $page->instance()->getTableRecords()->modelKeys());
 
-        $page->call('selectFolder', 'Продажи');
-        $this->assertSame([2], $page->instance()->getTableRecords()->modelKeys());
         $page->set('tableSearch', 'Сценарий 1');
+        $this->assertSame([1], $page->instance()->getTableRecords()->modelKeys());
+        $page->set('tableSearch', 'Сценарий 4');
         $this->assertSame([], $page->instance()->getTableRecords()->modelKeys());
         Http::assertNothingSent();
     }

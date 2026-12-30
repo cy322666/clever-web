@@ -9,7 +9,7 @@ function fixture() {
     runInNewContext(source.slice(source.indexOf('const workflowEditorDrafts ='), source.indexOf('window.workflowNodeCanvas =')), {window});
     const workbench = window.workflowWorkbench();
     workbench.$wire = {
-        data: {name: 'Flow', group_name: null},
+        data: {name: 'Flow'},
         definition: {version: 2, canvas_layout: [], canvas_edge_routes: []},
         trigger: {type: 'manual', config: []},
         workflowActions: [{id: 'node', type: 'http_request', config: {body: [], timeout: 5}}],
@@ -47,10 +47,15 @@ test('absolute layout ignores derived offsets after reload but tracks real node 
     assert.equal(workbench.hasUnsavedChanges,false);
 });
 
+test('retired folder metadata does not mark a draft dirty', () => {
+    const {workbench, wire} = fixture();
+    wire.data.group_name = 'Legacy';
+    assert.equal(workbench.hasUnsavedChanges, false);
+});
+
 test('actual edits stay dirty until acknowledged; reverting restores clean state', () => {
     for (const change of [
         wire => {wire.data.name = 'Renamed';},
-        wire => {wire.data.group_name = 'Folder';},
         wire => {wire.workflowActions[0].config.timeout = 10;},
         wire => {wire.workflowActions[0].config.body = {};},
         wire => {wire.trigger.type = 'schedule';},

@@ -17,9 +17,6 @@ class WorkflowConnections extends Page
     protected static ?string $title = 'Подключения';
     protected Width|string|null $maxContentWidth = Width::Full;
 
-    #[Url(as: 'folder')]
-    public ?string $workflowGroupFilter = null;
-
     #[Url(as: 'launch')]
     public ?string $workflowLaunchFilter = null;
 

@@ -1,5 +1,5 @@
 <x-filament-panels::page class="workflow-list-page workflow-connections-page">
-    @include('filament.workflow-builder.workflow-overview-nav', ['active' => 'connections', 'folder' => $this->workflowGroupFilter, 'launch' => $this->workflowLaunchFilter])
+    @include('filament.workflow-builder.workflow-overview-nav', ['active' => 'connections', 'launch' => $this->workflowLaunchFilter])
     <section class="workflow-overview__content">
         @include('filament.workflow-builder.workflow-credentials', [
             'showProviderFilter' => false,

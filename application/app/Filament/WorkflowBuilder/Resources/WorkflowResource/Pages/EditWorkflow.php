@@ -86,7 +86,7 @@ class EditWorkflow extends BaseEditWorkflow
 
     private function recordVersion(\Illuminate\Database\Eloquent\Model $record): string
     {
-        return hash('sha256', json_encode([$record->name, $record->group_name, $record->is_active, $record->failure_strategy, $record->definition, (string) $record->updated_at]));
+        return hash('sha256', json_encode([$record->name, $record->is_active, $record->failure_strategy, $record->definition, (string) $record->updated_at]));
     }
 
     protected function refreshWorkflowRecordForSave(): void
@@ -174,9 +174,7 @@ class EditWorkflow extends BaseEditWorkflow
         $data = parent::mutateFormDataBeforeSave($data);
         // The empty canvas schema intentionally has no identity fields.
         $data['name'] = $this->data['name'] ?? $this->getRecord()->name;
-        $data['group_name'] = $this->data['group_name'] ?? null;
-        \Illuminate\Support\Facades\Validator::make($data, ['name' => 'required|string|max:255', 'group_name' => 'nullable|string|max:255'])->validate();
-        if (filled($data['group_name'])) \App\Services\Workflows\WorkflowFolders::assertFolderExists($data['group_name']);
+        \Illuminate\Support\Facades\Validator::make($data, ['name' => 'required|string|max:255'])->validate();
         // The canvas form has no fields, so Filament strips data.is_active on dehydration.
         $data['is_active'] = $this->requestedActivation ?? (bool) $this->getRecord()->is_active;
         $data = WorkflowResource::forceInactiveWhenActivationInvalid($data, $this->record, notify: true);

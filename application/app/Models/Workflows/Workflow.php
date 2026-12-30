@@ -7,7 +7,6 @@ use App\Workflows\Triggers\AmoCrmButtonTrigger;
 use App\Workflows\Triggers\DigitalPipelineCustomerTrigger;
 use App\Workflows\Triggers\DigitalPipelineTrigger;
 use App\Workflows\Triggers\GenericWebhookTrigger;
-use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -76,25 +75,6 @@ class Workflow extends BaseWorkflow
         static::deleting(static function (Workflow $workflow): void {
             static::deleteRuntimeData($workflow->getKey());
         });
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    public function getFillable(): array
-    {
-        return array_values(array_unique([
-            ...parent::getFillable(),
-            'group_name',
-        ]));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public static function groupOptions(): array
-    {
-        return \App\Services\Workflows\WorkflowFolders::options();
     }
 
     /**
@@ -199,17 +179,6 @@ class Workflow extends BaseWorkflow
         $this->trigger_type = TriggerType::WEBHOOK;
         $this->trigger_event = null;
         $this->trigger_model_type = null;
-    }
-
-    protected function groupName(): Attribute
-    {
-        return Attribute::make(
-            set: static function (?string $value): ?string {
-                $value = trim((string) $value);
-
-                return $value !== '' ? $value : null;
-            },
-        );
     }
 
     private static function deleteRuntimeData(int|string $workflowId): void

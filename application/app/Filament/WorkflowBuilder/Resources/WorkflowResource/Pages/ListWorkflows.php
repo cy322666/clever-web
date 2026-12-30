@@ -9,24 +9,20 @@ use App\Services\Workflows\WorkflowAmoCrmInstallationContext;
 use App\Services\Workflows\WorkflowAmoCrmWebhookService;
 use App\Services\Workflows\WorkflowConnectionAccess;
 use App\Services\Workflows\WorkflowEditorAssets;
-use App\Services\Workflows\WorkflowFolders;
 use App\Services\Workflows\WorkflowSidebar;
 use App\Support\Crm\CrmProvider;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\RenderHook;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
-use Filament\Support\Exceptions\Halt;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Redirect;
-use Illuminate\Validation\ValidationException;
 use Leek\FilamentWorkflows\Resources\WorkflowResource\Pages\ListWorkflows as BaseListWorkflows;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -41,9 +37,6 @@ class ListWorkflows extends BaseListWorkflows
     protected Width|string|null $maxContentWidth = Width::Full;
 
     protected string $view = 'filament.workflow-builder.workflow-list-page';
-
-    #[Url(as: 'folder')]
-    public ?string $workflowGroupFilter = null;
 
     #[Url(as: 'launch')]
     public ?string $workflowLaunchFilter = null;
@@ -79,13 +72,13 @@ class ListWorkflows extends BaseListWorkflows
         // the snapshot. Refresh relative dates even when no records change.
         $hash = hash_init('xxh128');
         hash_update($hash, serialize([
-            $this->workflowAssetsUrl, $this->workflowGroupFilter, $this->workflowLaunchFilter,
+            $this->workflowAssetsUrl, $this->workflowLaunchFilter,
             $this->tableSearch, $this->tableSort, intdiv(now()->timestamp, 60),
         ]));
         foreach ($this->getTableRecords() as $record) {
             $run = $record->latestRun;
             hash_update($hash, serialize([
-                $record->getKey(), $record->name, $record->is_active, $record->group_name,
+                $record->getKey(), $record->name, $record->is_active,
                 $record->getRawOriginal('updated_at'), $record->getRawOriginal('trigger_type'),
                 $record->queued_runs_count, $run?->getKey(), $run?->getRawOriginal('status'),
                 $run?->getRawOriginal('started_at'), $run?->getRawOriginal('created_at'),
@@ -106,29 +99,12 @@ class ListWorkflows extends BaseListWorkflows
         return [];
     }
 
-    public function selectFolder(?string $name): void
-    {
-        if ($name !== null && $name !== WorkflowFolders::WITHOUT_FOLDER) {
-            WorkflowFolders::assertFolderExists($name);
-        }
-
-        $this->workflowGroupFilter = $name;
-        $this->workflowLaunchFilter = null;
-        $this->resetPage();
-    }
-
     public function selectLaunchType(string $key): void
     {
         abort_unless(array_key_exists($key, $this->launchTypeGroups()), 404);
 
         $this->workflowLaunchFilter = $key;
-        $this->workflowGroupFilter = null;
         $this->resetPage();
-    }
-
-    public function folderOverview(): array
-    {
-        return WorkflowSidebar::folderOverview();
     }
 
     /**
@@ -137,61 +113,6 @@ class ListWorkflows extends BaseListWorkflows
     public function launchTypeOverview(): array
     {
         return WorkflowSidebar::launchTypeOverview();
-    }
-
-    public function createFolderAction(): Action
-    {
-        return Action::make('createFolder')
-            ->label('Создать папку')->icon('heroicon-o-folder-plus')->color('gray')->iconButton()
-            ->modalHeading('Новая папка')->modalWidth('sm')->modalSubmitActionLabel('Создать')
-            ->schema([TextInput::make('name')->label('Название')->required()->maxLength(100)->autofocus()])
-            ->action(function (array $data): void {
-                $this->selectFolder($this->runFolderMutation(fn () => WorkflowFolders::create($data['name'])));
-                Notification::make()->title('Папка создана')->success()->send();
-            });
-    }
-
-    public function renameFolderAction(): Action
-    {
-        return Action::make('renameFolder')
-            ->label('Переименовать папку')->icon('heroicon-o-pencil')->color('gray')->iconButton()
-            ->visible(fn (): bool => filled($this->workflowGroupFilter) && $this->workflowGroupFilter !== WorkflowFolders::WITHOUT_FOLDER)
-            ->modalHeading('Переименовать папку')->modalWidth('sm')->modalSubmitActionLabel('Сохранить')
-            ->fillForm(fn (): array => ['name' => $this->workflowGroupFilter])
-            ->schema([TextInput::make('name')->label('Название')->required()->maxLength(100)->autofocus()])
-            ->action(function (array $data): void {
-                $this->selectFolder($this->runFolderMutation(fn () => WorkflowFolders::rename((string) $this->workflowGroupFilter, $data['name'])));
-            });
-    }
-
-    public function deleteFolderAction(): Action
-    {
-        return Action::make('deleteFolder')
-            ->label('Удалить папку')->icon('heroicon-o-trash')->color('gray')->iconButton()
-            ->visible(fn (): bool => filled($this->workflowGroupFilter) && $this->workflowGroupFilter !== WorkflowFolders::WITHOUT_FOLDER)
-            ->requiresConfirmation(false)->modal(false)
-            ->action(function (): void {
-                $this->runFolderMutation(fn () => WorkflowFolders::remove((string) $this->workflowGroupFilter));
-                $this->selectFolder(null);
-                Notification::make()->title('Папка удалена. Сценарии сохранены.')->success()->send();
-            });
-    }
-
-    private function runFolderMutation(callable $callback): mixed
-    {
-        try {
-            return $callback();
-        } catch (ValidationException $exception) {
-            $messages = collect($exception->errors())->flatten()->all();
-            $statePath = $this->getMountedActionSchema()?->getStatePath();
-
-            if ($statePath) {
-                throw ValidationException::withMessages([$statePath.'.name' => $messages]);
-            }
-
-            Notification::make()->title('Не удалось изменить папку')->body(implode(' ', $messages))->warning()->send();
-            throw new Halt;
-        }
     }
 
     public function getHeading(): string|Htmlable|null
@@ -203,20 +124,14 @@ class ListWorkflows extends BaseListWorkflows
     {
         $query = parent::getTableQuery();
 
-        if ($query instanceof Builder) {
-            $query = WorkflowResource::applyGroupHeaderFilter($query, $this->workflowGroupFilter);
+        if ($query instanceof Builder && $this->workflowLaunchFilter !== null) {
+            $types = $this->launchTypeGroups()[$this->workflowLaunchFilter]['types'] ?? [];
 
-            if ($this->workflowLaunchFilter !== null) {
-                $types = $this->launchTypeGroups()[$this->workflowLaunchFilter]['types'] ?? [];
-
-                $query->where(function (Builder $query) use ($types): void {
-                    foreach ($types as $type) {
-                        $query->orWhere(fn (Builder $query): Builder => $query->withStartType($type));
-                    }
-                });
-            }
-
-            return $query;
+            $query->where(function (Builder $query) use ($types): void {
+                foreach ($types as $type) {
+                    $query->orWhere(fn (Builder $query): Builder => $query->withStartType($type));
+                }
+            });
         }
 
         return $query;
@@ -270,9 +185,7 @@ class ListWorkflows extends BaseListWorkflows
                 ->extraAttributes(['wire:navigate' => true])
                 ->icon('heroicon-o-plus')->iconButton()->tooltip('Новый сценарий')
                 ->color('gray')
-                ->url(fn (): string => WorkflowResource::getUrl('create', [
-                    'folder' => $this->workflowGroupFilter !== WorkflowFolders::WITHOUT_FOLDER ? $this->workflowGroupFilter : null,
-                ])),
+                ->url(fn (): string => WorkflowResource::getUrl('create')),
 
             $this->workflowAmoCrmHeaderAction(),
         ];
@@ -317,7 +230,6 @@ class ListWorkflows extends BaseListWorkflows
                     $notification->send();
 
                     $this->redirect(WorkflowResource::getUrl('index', [
-                        'folder' => $this->workflowGroupFilter,
                         'launch' => $this->workflowLaunchFilter,
                     ]));
                 }),

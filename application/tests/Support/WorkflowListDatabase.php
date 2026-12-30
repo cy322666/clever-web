@@ -26,8 +26,6 @@ class WorkflowListDatabase
             $table->timestamps();
         });
         (require database_path('migrations/2026_06_09_160732_create_workflows_table.php'))->up();
-        (require database_path('migrations/2026_06_13_130000_add_group_name_to_workflows_table.php'))->up();
-        (require database_path('migrations/2026_09_11_160000_create_workflow_folders_table.php'))->up();
         Schema::create('workflow_runs', function (Blueprint $table): void {
             $table->id();
             $table->integer('user_id')->nullable();

@@ -7,23 +7,6 @@ use App\Workflows\Triggers\AmoCrmWebhookTriggerCatalog;
 
 final class WorkflowSidebar
 {
-    public static function folderOverview(): array
-    {
-        $rows = Workflow::query()->where('user_id', auth()->id())
-            ->selectRaw('group_name, count(*) as aggregate')->groupBy('group_name')
-            ->get();
-        $counts = $rows->pluck('aggregate', 'group_name');
-
-        return [
-            'total' => $rows->sum('aggregate'),
-            'root' => (int) $rows->filter(fn (Workflow $row): bool => blank($row->group_name))->sum('aggregate'),
-            'folders' => collect(WorkflowFolders::options())->map(fn (string $name): array => [
-                'name' => $name,
-                'count' => (int) ($counts[$name] ?? 0),
-            ])->values()->all(),
-        ];
-    }
-
     /**
      * @return array<int, array{key: string, label: string, icon: string, count: int}>
      */

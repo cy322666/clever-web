@@ -10,7 +10,7 @@ function fixture(name = 'Исходный') {
     });
     const writes = [];
     const state = window.workflowInlineWorkflowName();
-    state.$wire = {data: {name, group_name: 'Папка'}, $set(path, value, live) {
+    state.$wire = {data: {name}, $set(path, value, live) {
         assert.equal(path, 'data.name');
         assert.equal(live, false, 'Renaming must never request the server or autosave');
         writes.push(value);
@@ -32,7 +32,7 @@ test('typing updates the browser draft immediately; confirming trims without a s
     assert.equal(state.commitRename(), true);
     assert.equal(state.editing, false);
     assert.equal(state.workflowName, 'Новое название');
-    assert.equal(state.$wire.data.group_name, 'Папка');
+    assert.deepEqual(state.$wire.data, {name: 'Новое название'});
     assert.deepEqual(writes, ['  Новое название  ', 'Новое название']);
     state.commitRename();
     assert.equal(writes.length, 2, 'Outside pointerdown followed by focusout must not commit twice');

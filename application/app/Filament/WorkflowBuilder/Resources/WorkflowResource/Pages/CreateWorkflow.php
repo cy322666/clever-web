@@ -7,11 +7,9 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns\HasCo
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns\HasWorkflowPageActions;
 use App\Workflows\FailureStrategies;
 use App\Workflows\Triggers\WorkflowCompletedTrigger;
-use App\Services\Workflows\WorkflowFolders;
 use Filament\Support\Enums\Width;
 use Illuminate\Contracts\Support\Htmlable;
 use Leek\FilamentWorkflows\Resources\WorkflowResource\Pages\CreateWorkflow as BaseCreateWorkflow;
-use Livewire\Attributes\Url;
 
 class CreateWorkflow extends BaseCreateWorkflow
 {
@@ -23,9 +21,6 @@ class CreateWorkflow extends BaseCreateWorkflow
     protected Width|string|null $maxContentWidth = Width::Full;
 
     protected string $view = 'filament.workflow-builder.workflow-create-page';
-
-    #[Url]
-    public ?string $folder = null;
 
     protected function getHeaderActions(): array
     {
@@ -57,16 +52,10 @@ class CreateWorkflow extends BaseCreateWorkflow
     {
         $data = parent::mutateFormDataBeforeCreate($data);
         $data['name'] = $this->data['name'] ?? $data['name'] ?? null;
-        $data['group_name'] = $this->data['group_name'] ?? $this->folder;
         $data['name'] = filled($data['name'] ?? null) ? $data['name'] : 'Новый процесс';
-        \Illuminate\Support\Facades\Validator::make($data, ['name' => 'required|string|max:255', 'group_name' => 'nullable|string|max:255'])->validate();
+        \Illuminate\Support\Facades\Validator::make($data, ['name' => 'required|string|max:255'])->validate();
         $data['is_active'] = (bool)($data['is_active'] ?? false);
         $data['failure_strategy'] = $data['failure_strategy'] ?? FailureStrategies::STOP;
-
-        if (filled($this->folder)) {
-            WorkflowFolders::assertFolderExists($this->folder);
-            $data['group_name'] = $this->folder;
-        }
 
         if (data_get($data, 'definition.trigger.type') === WorkflowCompletedTrigger::type()) {
             data_set($data, 'definition.trigger.config', []);

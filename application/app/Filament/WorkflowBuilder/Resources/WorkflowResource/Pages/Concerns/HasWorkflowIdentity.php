@@ -2,7 +2,6 @@
 
 namespace App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns;
 
-use App\Services\Workflows\WorkflowFolders;
 use App\Services\Workflows\WorkflowTransfer;
 use Illuminate\Support\Facades\Validator;
 
@@ -14,15 +13,6 @@ trait HasWorkflowIdentity
         Validator::make(['name'=>$name],['name'=>'required|string|max:255'])->validate();
         $this->identityRecord();
         $this->data['name'] = $name;
-    }
-
-    public function setWorkflowFolder(?string $folder): void
-    {
-        $folder = filled($folder) ? $folder : null;
-        if ($folder !== null) WorkflowFolders::assertFolderExists($folder);
-        $this->identityRecord();
-        $this->data['group_name'] = $folder;
-        if (property_exists($this, 'folder')) $this->folder = $folder;
     }
 
     public function exportCurrentWorkflow(array $layout = [])

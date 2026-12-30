@@ -19,8 +19,6 @@ class WorkflowQuietSaveTest extends TestCase
         $delete = (fn () => $this->deleteWorkflowAction())->call(new EditWorkflow);
         $this->assertFalse($delete->isConfirmationRequired());
         $this->assertFalse($delete->shouldOpenModal());
-        $folder = (new \App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ListWorkflows)->deleteFolderAction();
-        $this->assertFalse($folder->shouldOpenModal());
     }
 
     public function test_workflow_save_does_not_generate_a_success_toast(): void
@@ -48,7 +46,11 @@ class WorkflowQuietSaveTest extends TestCase
             'user_id' => 1, 'name' => 'До сохранения', 'is_active' => false,
             'definition' => ['trigger' => ['type' => 'manual', 'config' => []], 'actions' => []],
         ]);
-        Livewire::test(EditWorkflow::class, ['record' => $record->id])
+        $editor = Livewire::test(EditWorkflow::class, ['record' => $record->id]);
+        $this->assertArrayNotHasKey('group_name', $editor->get('workflowRecordSnapshot'));
+        $this->assertArrayNotHasKey('group_name', $editor->get('data'));
+        $this->assertFalse(method_exists($editor->instance(), 'setWorkflowFolder'));
+        $editor
             ->set('definition.description', 'После сохранения')
             ->set('definition.canvas_areas', [['id' => 'contact', 'title' => 'Контакт', 'x' => -40, 'y' => 24, 'width' => 640, 'height' => 360]])
             ->call('save')

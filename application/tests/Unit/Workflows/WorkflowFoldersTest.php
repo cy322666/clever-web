@@ -6,14 +6,13 @@ use App\Filament\WorkflowBuilder\Resources\WorkflowResource;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\ListWorkflows;
 use App\Models\User;
 use App\Models\Workflows\Workflow;
-use App\Models\Workflows\WorkflowFolder;
-use App\Services\Workflows\WorkflowFolders;
-use Illuminate\Support\Facades\Auth;
+use App\Services\Workflows\WorkflowTransfer;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\WorkflowListDatabase;
 use Tests\TestCase;
 
@@ -26,79 +25,10 @@ class WorkflowFoldersTest extends TestCase
         $this->actingAs(User::findOrFail(1));
     }
 
-    public function test_empty_folders_persist_and_existing_groups_remain_available(): void
-    {
-        $this->workflow('Старый сценарий', 'Старая группа');
-        WorkflowFolders::create('  Продажи  ');
-        $this->assertSame(['Продажи' => 'Продажи', 'Старая группа' => 'Старая группа'], Workflow::groupOptions());
-        $this->assertDatabaseHas('workflow_folders', ['user_id' => 1, 'name' => 'Продажи']);
-        $this->assertSame(0, Workflow::where('group_name', 'Продажи')->count());
-    }
-
-    public function test_move_rename_and_remove_preserve_definition_and_activation(): void
-    {
-        $workflow = $this->workflow('Сценарий', null);
-        $definition = $workflow->definition;
-        WorkflowFolders::create('Продажи');
-        WorkflowFolders::move($workflow, 'Продажи');
-        WorkflowFolders::rename('Продажи', 'Отдел продаж');
-        $this->assertSame('Отдел продаж', $workflow->fresh()->group_name);
-        WorkflowFolders::remove('Отдел продаж');
-        $fresh = $workflow->fresh();
-        $this->assertNull($fresh->group_name);
-        $this->assertTrue($fresh->is_active);
-        $this->assertSame($definition, $fresh->definition);
-        $this->assertFalse($fresh->trashed());
-        $this->assertSame([], WorkflowFolders::options());
-    }
-
-    public function test_folder_changes_are_scoped_to_the_owner(): void
-    {
-        $own = $this->workflow('Свой', 'Продажи');
-        $other = $this->workflow('Чужой', 'Продажи', 2);
-        WorkflowFolder::create(['user_id' => 2, 'name' => 'Чужая папка']);
-        $this->assertArrayNotHasKey('Чужая папка', WorkflowFolders::options());
-        WorkflowFolders::rename('Продажи', 'Моя папка');
-        $this->assertSame('Продажи', $other->fresh()->group_name);
-        $this->assertSame('Моя папка', $own->fresh()->group_name);
-        $this->expectException(HttpException::class);
-        WorkflowFolders::move($other, 'Моя папка');
-    }
-
-    public function test_duplicate_names_are_rejected(): void
-    {
-        WorkflowFolders::create('Продажи');
-        $this->expectException(ValidationException::class);
-        WorkflowFolders::create(' продажи ');
-    }
-
-    public function test_unknown_destinations_are_rejected(): void
-    {
-        $workflow = $this->workflow('Сценарий');
-        $this->expectException(ValidationException::class);
-        WorkflowFolders::move($workflow, 'Несуществующая папка');
-    }
-
-    public function test_missing_migration_does_not_break_existing_groups(): void
-    {
-        $this->workflow('Сценарий', 'Старая группа');
-        Schema::drop('workflow_folders');
-        $this->assertSame(['Старая группа' => 'Старая группа'], WorkflowFolders::options());
-        $this->expectException(ValidationException::class);
-        WorkflowFolders::create('Новая');
-    }
-
-    public function test_anonymous_requests_never_receive_folder_names(): void
-    {
-        WorkflowFolders::create('Личная папка');
-        Auth::forgetGuards();
-        $this->assertSame([], WorkflowFolders::options());
-    }
-
-    public function test_list_manages_folders_without_a_move_action_in_the_workflow_menu(): void
+    public function test_list_and_import_dialog_have_no_folder_controls_or_actions(): void
     {
         $record = $this->workflow('Входящие заявки');
-        $page = Livewire::test(ListWorkflows::class)
+        $page = Livewire::withQueryParams(['folder' => 'old'])->test(ListWorkflows::class)
             ->assertStatus(200)->assertSee('Входящие заявки')
             ->assertDontSee('workflow-metrics', false)
             ->assertTableActionDoesNotExist('move_workflow')
@@ -106,35 +36,97 @@ class WorkflowFoldersTest extends TestCase
             ->assertTableActionVisible('workflow_history', $record)
             ->assertTableActionVisible('duplicate_workflow', $record)
             ->assertTableActionVisible('delete', $record)
-            ->callAction('createFolder', ['name' => 'Новая папка'])
-            ->assertHasNoActionErrors()
-            ->assertSet('workflowGroupFilter', 'Новая папка')
-            ->assertSee('Новая папка')->assertDontSee('Входящие заявки')
-            ->call('selectFolder', null);
-        WorkflowFolders::move($record, 'Новая папка');
-        $page->call('selectFolder', 'Новая папка')
-            ->assertSee('Входящие заявки')
-            ->callAction('renameFolder', ['name' => 'Переименованная'])
-            ->assertHasNoActionErrors()->assertSet('workflowGroupFilter', 'Переименованная')
-            ->callAction('deleteFolder')->assertSet('workflowGroupFilter', null);
-        $this->assertNull($record->fresh()->group_name);
-        $this->assertSame([], WorkflowFolders::options());
+            ->assertActionDoesNotExist('createFolder')
+            ->assertActionDoesNotExist('renameFolder')
+            ->assertActionDoesNotExist('deleteFolder')
+            ->assertDontSee('folder=', false)
+            ->mountAction('importWorkflow')
+            ->assertActionMounted('importWorkflow');
+        $component = $page->instance();
+        $this->assertSame('Импорт потока', $component->getMountedAction()->getModalHeading());
+        $schema = $component->getSchema($component->getMountedActionSchemaName());
+        $this->assertSame(['file'], array_keys($schema->getFlatFields(withHidden: true)));
+        $html = $schema->toHtml();
+        $this->assertStringContainsString('JSON-файл', $html);
+        $this->assertStringNotContainsString('Папка', $html);
+        $this->assertStringNotContainsString('Без папки', $html);
+        $this->assertFalse(method_exists($component, 'selectFolder'));
+
+        $json = WorkflowTransfer::encode('Копия из JSON', $record->definition);
+        $page->set('mountedActions.0.data.file', [UploadedFile::fake()->createWithContent('scenario.json', $json)])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+        $imported = Workflow::where('name', 'Копия из JSON')->sole();
+        $this->assertFalse($imported->is_active);
+        $this->assertSame(1, $imported->user_id);
+        $page->assertRedirect(WorkflowResource::getUrl('edit', ['record' => $imported]));
     }
 
-    public function test_list_reports_duplicate_folder_names_inside_the_form(): void
+    public function test_removal_backs_up_memberships_and_preserves_all_workflows_and_runs(): void
     {
-        WorkflowFolders::create('Продажи');
-        Livewire::test(ListWorkflows::class)
-            ->callAction('createFolder', ['name' => 'Продажи'])
-            ->assertHasActionErrors(['name']);
+        $disk = Storage::fake('local');
+        $migration = require database_path('migrations/2026_12_30_111500_remove_workflow_folders.php');
+        $migration->down();
+        DB::table('workflow_folders')->insert([
+            ['user_id' => 1, 'name' => 'Архив'],
+            ['user_id' => 2, 'name' => 'Архив'],
+        ]);
+        $record = $this->workflow('Входящие заявки');
+        $other = $this->workflow('Заявки с сайта');
+        $foreign = $this->workflow('Чужой сценарий', 2);
+        $deleted = $this->workflow('Удалённый сценарий');
+        DB::table('workflows')->where('id', $deleted->id)->update(['deleted_at' => now()]);
+        DB::table('workflows')->whereIn('id', [$record->id, $foreign->id, $deleted->id])->update(['group_name' => 'Архив']);
+        DB::table('workflow_runs')->insert(['user_id' => 1, 'workflow_id' => $record->id, 'status' => 'completed']);
+        $before = DB::table('workflows')->orderBy('id')->get()->map(fn ($row) => Arr::except((array) $row, 'group_name'));
+        $runs = DB::table('workflow_runs')->get();
+        $backup = [
+            'folders' => DB::table('workflow_folders')->orderBy('id')->get()->all(),
+            'memberships' => DB::table('workflows')->whereNotNull('group_name')->orderBy('id')->get(['id', 'user_id', 'group_name'])->all(),
+        ];
+
+        $migration->up();
+
+        $this->assertFalse(Schema::hasTable('workflow_folders'));
+        $this->assertFalse(Schema::hasColumn('workflows', 'group_name'));
+        $files = $disk->files('private/backups/workflow-folders');
+        $this->assertCount(1, $files);
+        $this->assertEquals((object) $backup, json_decode($disk->get($files[0]), flags: JSON_THROW_ON_ERROR));
+        $this->assertSame($before->all(), DB::table('workflows')->orderBy('id')->get()->map(fn ($row) => (array) $row)->all());
+        $this->assertEquals($runs, DB::table('workflow_runs')->get());
+
+        $page = Livewire::withQueryParams(['folder' => 'Архив'])->test(ListWorkflows::class)
+            ->assertSee($record->name)->assertSee($other->name)->assertDontSee('Чужой сценарий')
+            ->assertDontSee('Архив')->assertDontSee('folder=', false);
+        $this->assertEqualsCanonicalizing([$record->id, $other->id], $page->instance()->getTableRecords()->modelKeys());
+        $copy = WorkflowResource::duplicateWorkflow($record->refresh());
+        $this->assertArrayNotHasKey('group_name', $copy->fresh()->getAttributes());
+    }
+
+    public function test_failed_backup_stops_removal_before_schema_changes(): void
+    {
+        $migration = require database_path('migrations/2026_12_30_111500_remove_workflow_folders.php');
+        $migration->down();
+        DB::table('workflow_folders')->insert(['user_id' => 1, 'name' => 'Архив']);
+        Storage::shouldReceive('disk')->with('local')->once()->andReturnSelf();
+        Storage::shouldReceive('put')->once()->andReturnFalse();
+
+        try {
+            $migration->up();
+            $this->fail('Expected the migration to stop.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Failed to verify workflow folder backup.', $e->getMessage());
+        }
+        $this->assertTrue(Schema::hasColumn('workflows', 'group_name'));
+        $this->assertSame('Архив', DB::table('workflow_folders')->sole()->name);
     }
 
     public function test_list_has_no_sidebar_and_keeps_legacy_launch_type_filtering(): void
     {
         $manual = $this->workflow('Ручной сценарий');
-        $button = $this->workflow('Сценарий кнопки', null, 1, 'amo-button');
-        $webhook = $this->workflow('Сценарий вебхука', null, 1, 'generic-webhook');
-        $this->workflow('Чужой Digital Pipeline', null, 2, 'digital-pipeline');
+        $button = $this->workflow('Сценарий кнопки', 1, 'amo-button');
+        $webhook = $this->workflow('Сценарий вебхука', 1, 'generic-webhook');
+        $this->workflow('Чужой Digital Pipeline', 2, 'digital-pipeline');
 
         Livewire::test(ListWorkflows::class)
             ->assertStatus(200)
@@ -147,7 +139,6 @@ class WorkflowFoldersTest extends TestCase
             ->assertDontSee('Расписание')
             ->call('selectLaunchType', 'buttons')
             ->assertSet('workflowLaunchFilter', 'buttons')
-            ->assertSet('workflowGroupFilter', null)
             ->assertSee($button->name)
             ->assertDontSee($manual->name)
             ->assertDontSee($webhook->name);
@@ -170,24 +161,6 @@ class WorkflowFoldersTest extends TestCase
             ->assertSee('Несколько запусков');
     }
 
-    public function test_selecting_a_folder_or_launch_type_clears_the_other_grouping(): void
-    {
-        $this->workflow('Сценарий', 'Продажи', 1, 'manual');
-
-        Livewire::test(ListWorkflows::class)
-            ->call('selectLaunchType', 'manual')
-            ->assertSet('workflowLaunchFilter', 'manual')
-            ->call('selectFolder', 'Продажи')
-            ->assertSet('workflowGroupFilter', 'Продажи')
-            ->assertSet('workflowLaunchFilter', null)
-            ->call('selectLaunchType', 'manual')
-            ->assertSet('workflowGroupFilter', null)
-            ->assertSet('workflowLaunchFilter', 'manual')
-            ->call('selectFolder', null)
-            ->assertSet('workflowGroupFilter', null)
-            ->assertSet('workflowLaunchFilter', null);
-    }
-
     public function test_list_shows_only_runs_waiting_for_processing_in_the_queue_badge(): void
     {
         $workflow = $this->workflow('Очередь заявок');
@@ -207,7 +180,7 @@ class WorkflowFoldersTest extends TestCase
 
         $this->assertSame(2, $record->queued_runs_count);
 
-        $page = Livewire::test(ListWorkflows::class)
+        $page = Livewire::withQueryParams(['folder' => 'old'])->test(ListWorkflows::class)
             ->assertStatus(200)
             ->assertSee('В очереди 2')
             ->assertDontSee('Открыть редактор');
@@ -216,19 +189,10 @@ class WorkflowFoldersTest extends TestCase
         $this->assertStringNotContainsString('fi-ta-cell-queued_runs_count', $page->html());
     }
 
-    public function test_list_explains_missing_folder_storage_without_a_server_error(): void
-    {
-        Schema::drop('workflow_folders');
-        $page = Livewire::test(ListWorkflows::class)
-            ->callAction('createFolder', ['name' => 'Продажи'])
-            ->assertHasActionErrors(['name']);
-        $this->assertContains('Сохранение папок станет доступно после обновления базы.', $page->instance()->getErrorBag()->all());
-    }
-
-    private function workflow(string $name, ?string $group = null, int $owner = 1, string $triggerType = 'manual'): Workflow
+    private function workflow(string $name, int $owner = 1, string $triggerType = 'manual'): Workflow
     {
         $record = (new Workflow)->forceFill([
-            'user_id' => $owner, 'name' => $name, 'group_name' => $group,
+            'user_id' => $owner, 'name' => $name,
             'is_active' => true, 'trigger_type' => in_array($triggerType, ['generic-webhook', 'digital-pipeline'], true) ? 'webhook' : 'manual',
             'definition' => ['trigger' => ['type' => $triggerType, 'config' => []], 'actions' => [
                 ['id' => 'note', 'type' => 'amocrm_add_note', 'config' => ['text' => 'Тест']],

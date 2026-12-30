@@ -15,19 +15,19 @@ final class WorkflowBrowserDocument
 {
     public function version(Workflow $workflow): string
     {
-        return hash('sha256', json_encode([$workflow->getKey(), $workflow->name, $workflow->group_name,
+        return hash('sha256', json_encode([$workflow->getKey(), $workflow->name,
             $workflow->is_active, $workflow->failure_strategy, $workflow->definition, (string) $workflow->updated_at], JSON_THROW_ON_ERROR));
     }
 
-    public function document(?Workflow $workflow = null, ?string $folder = null): array
+    public function document(?Workflow $workflow = null): array
     {
         return ['id' => $workflow?->getKey(), 'name' => $workflow?->name ?? 'Новый процесс',
-            'group_name' => $workflow?->group_name ?? $folder, 'is_active' => (bool) $workflow?->is_active,
+            'is_active' => (bool) $workflow?->is_active,
             'failure_strategy' => $workflow?->failure_strategy ?? 'stop',
             'definition' => $this->forBrowser($workflow?->definition ?? ['trigger' => null, 'actions' => [], 'connections' => []])];
     }
 
-    public function boot(?Workflow $workflow = null, ?string $folder = null): array
+    public function boot(?Workflow $workflow = null): array
     {
         $actions = [];
         foreach (app(ActionRegistry::class)->getAllWithMetadata() as $item) {
@@ -56,10 +56,10 @@ final class WorkflowBrowserDocument
         }
         unset($operation);
 
-        return ['document' => $this->document($workflow, $folder), 'version' => $workflow ? $this->version($workflow) : null,
+        return ['document' => $this->document($workflow), 'version' => $workflow ? $this->version($workflow) : null,
             'actions' => $actions, 'triggers' => $triggers, 'operations' => $operations,
             'readLibrary' => WorkflowNodeCatalog::readOperations(), 'references' => $this->references(),
-            'folders' => WorkflowFolders::options(), 'csrf' => csrf_token(),
+            'csrf' => csrf_token(),
             'codeEditorUrl' => \Filament\Support\Facades\FilamentAsset::getAlpineComponentSrc('code-editor', 'filament/forms'),
             'baseUrl' => url('/workflow-editor'), 'listUrl' => \App\Filament\WorkflowBuilder\Resources\WorkflowResource::getUrl('index'),
             'historyUrl' => $workflow ? \App\Filament\WorkflowBuilder\Resources\WorkflowRunResource::getUrl('index', ['workflow_id' => $workflow->getKey()]) : null,
@@ -87,7 +87,7 @@ final class WorkflowBrowserDocument
     public function save(?Workflow $workflow, array $payload, ?Workflow $copySource = null): array
     {
         Validator::make($payload, ['version' => 'nullable|string|size:64', 'document' => 'required|array',
-            'document.name' => 'required|string|max:255', 'document.group_name' => 'nullable|string|max:255',
+            'document.name' => 'required|string|max:255',
             'document.is_active' => 'required|boolean', 'document.failure_strategy' => 'required|in:stop,continue,telegram_report',
             'document.definition' => 'required|array', 'document.definition.actions' => 'present|array|max:500',
             'document.definition.trigger' => 'nullable|array', 'document.definition.additional_triggers' => 'sometimes|array|max:20',
@@ -109,9 +109,6 @@ final class WorkflowBrowserDocument
                     $workflow = $locked;
                 }
             }
-            if (filled($data['group_name'] ?? null)) {
-                WorkflowFolders::assertFolderExists($data['group_name']);
-            }
             $definition = $this->restoreSecrets($data['definition'], $locked?->definition ?? []);
             // Drafts may contain unfinished fields, but never broken graph identities/connections.
             try {
@@ -121,7 +118,7 @@ final class WorkflowBrowserDocument
                 throw ValidationException::withMessages(['document.definition' => $error->getMessage()]);
             }
             $model = $workflow ?? new Workflow(['user_id' => auth()->id(), 'created_by' => auth()->id()]);
-            $model->fill(array_intersect_key($data, array_flip(['name', 'group_name', 'is_active', 'failure_strategy'])));
+            $model->fill(array_intersect_key($data, array_flip(['name', 'is_active', 'failure_strategy'])));
             $model->definition = $definition;
             $model->updated_by = auth()->id();
             // Retain the same activation validation and save hooks as the existing editor.

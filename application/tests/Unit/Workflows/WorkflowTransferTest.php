@@ -5,7 +5,6 @@ namespace Tests\Unit\Workflows;
 use App\Models\User;
 use App\Models\Workflows\Workflow;
 use App\Services\Workflows\WorkflowTransfer;
-use App\Services\Workflows\WorkflowFolders;
 use App\Filament\WorkflowBuilder\Resources\WorkflowResource\Pages\Concerns\HasWorkflowIdentity;
 use Illuminate\Support\Facades\Http;
 use Tests\Support\WorkflowListDatabase;
@@ -20,18 +19,21 @@ class WorkflowTransferTest extends TestCase
             'actions'=>[['id'=>'http','type'=>'http_request','config'=>['url'=>'https://example.test','method'=>'GET','headers'=>'{"Authorization":"Bearer secret"}']]],
             'connections'=>[['sourceId'=>'trigger','sourcePort'=>'output','targetId'=>'action:http']]];
     }
-    public function test_roundtrip_creates_a_new_draft_with_graph_layout_and_one_owned_folder(): void
+    public function test_roundtrip_creates_a_new_draft_with_graph_layout_and_no_folder(): void
     {
-        WorkflowFolders::create('Продажи');
         $json = WorkflowTransfer::encode('Мой поток',$this->definition(),['action:http'=>['x'=>12,'y'=>25]]);
         $this->assertStringNotContainsString('Bearer secret',$json);
-        $first = WorkflowTransfer::import($json,'Продажи');
+        $legacy = json_decode($json, true);
+        $legacy['group_name'] = 'Продажи';
+        $legacy['definition']['group_name'] = 'Продажи';
+        $first = WorkflowTransfer::import(json_encode($legacy));
         $second = WorkflowTransfer::import($json);
         $this->assertNotSame($first->id,$second->id);
         $this->assertSame(1,$first->user_id);
         $this->assertFalse($first->is_active);
-        $this->assertSame('Продажи',$first->group_name);
-        $this->assertNull($second->group_name);
+        $this->assertArrayNotHasKey('group_name', $first->getAttributes());
+        $this->assertArrayNotHasKey('group_name', $first->definition);
+        $this->assertArrayNotHasKey('group_name', $second->getAttributes());
         $this->assertEquals(['action:http'=>['x'=>12,'y'=>25]],$first->definition['canvas_layout']);
         $this->assertArrayNotHasKey('tags',$first->definition);
         $this->assertSame($this->definition()['connections'],$first->definition['connections']);
@@ -122,17 +124,13 @@ class WorkflowTransferTest extends TestCase
         };
         $editor->definition['actions'][0]['config']['url']='https://unsaved.test';
         $editor->renameWorkflow('Новое');
-        WorkflowFolders::create('Папка A'); WorkflowFolders::create('Папка B');
-        $editor->setWorkflowFolder('Папка A'); $editor->setWorkflowFolder('Папка B');
+        $this->assertFalse(method_exists($editor, 'setWorkflowFolder'));
         $fresh = $flow->fresh();
         $this->assertSame('Новое',$editor->data['name']);
-        $this->assertSame('Папка B',$editor->data['group_name']);
         $this->assertSame('Старое',$fresh->name);
-        $this->assertNull($fresh->group_name);
         $this->assertFalse($fresh->is_active);
         $this->assertSame('https://example.test',$fresh->definition['actions'][0]['config']['url']);
         $this->assertSame('https://unsaved.test',$editor->definition['actions'][0]['config']['url']);
-        $editor->setWorkflowFolder(null); $this->assertNull($flow->fresh()->group_name);
         $this->actingAs(User::findOrFail(2));
         $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
         $editor->renameWorkflow('Чужое');

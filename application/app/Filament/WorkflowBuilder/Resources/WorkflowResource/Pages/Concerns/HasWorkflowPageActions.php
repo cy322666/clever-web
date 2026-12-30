@@ -43,7 +43,6 @@ trait HasWorkflowPageActions
     {
         return [
             'name' => $this->data['name'] ?? '',
-            'group_name' => $this->data['group_name'] ?? null,
             'definition' => array_merge($this->definition, ['trigger' => $this->trigger, 'actions' => $this->workflowActions]),
         ];
     }
