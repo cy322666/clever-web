@@ -200,11 +200,17 @@ abstract class Contacts extends Client
         }
 
         if (key_exists('cf', $arrayFields)) {
-            foreach ($arrayFields['cf'] as $fieldsName => $fieldValue) {
-                CustomFields::set($contact, $fieldsName, $fieldValue);
+            foreach ($arrayFields['cf'] as $field => $fieldValue) {
+                if (is_int($field)) {
+                    CustomFields::setById($contact, $field, $fieldValue);
+                } else {
+                    CustomFields::set($contact, $field, $fieldValue);
+                }
             }
         }
-        $contact->save();
+        if (!$contact->save()) {
+            throw new \RuntimeException('amoCRM не подтвердила сохранение контакта.');
+        }
 
         return $contact;
     }

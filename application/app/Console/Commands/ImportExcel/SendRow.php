@@ -72,9 +72,9 @@ class SendRow extends Command
             $contactName = $importRecord->getValueForDefaultKey($setting->contact_name);
             $companyName = $importRecord->getValueForDefaultKey($setting->company_name);
 
-            $rowDataLeads = $this->prepareRowData($setting->fields_leads);
-            $rowDataContacts = $this->prepareRowData($setting->fields_contacts);
-            $rowDataCompanies = $this->prepareRowData($setting->fields_companies);
+            $rowDataLeads = $this->prepareRowData($setting->fields_leads, $setting->user_id, 'leads');
+            $rowDataContacts = $this->prepareRowData($setting->fields_contacts, $setting->user_id, 'contacts');
+            $rowDataCompanies = $this->prepareRowData($setting->fields_companies, $setting->user_id, 'companies');
 
             $leadSale = $importRecord->getValueForDefaultKey($setting->default_sale);
             $leadName = $importRecord->getValueForDefaultKey($setting->lead_name);
@@ -241,46 +241,51 @@ class SendRow extends Command
         return preg_replace('/\s+/u', ' ', $name) ?? $name;
     }
 
-    protected function prepareRowData(array $mapping): bool|array
+    protected function prepareRowData(?array $mapping, int $userId, string $entityType): bool|array
     {
         $data = [];
         $multiPhoneNames = ['Телефон', 'Phone'];
         $multiEmailNames = ['Почта', 'Email', 'E-mail'];
 
-        if (count($mapping) === 0) {
+        if (!$mapping) {
             return false;
         }
 
         foreach ($mapping as $map) {
-            $value = $this->row[$map['excel_column']] ?? null;
-            if ($value !== null && $value !== '') {
-                $value = trim((string)$value);
-            }
-            if ($value === '') {
+            $value = $this->normalizeTextValue($this->row[$map['excel_column']] ?? null);
+            if ($value === null) {
                 continue;
             }
 
             $field = Field::query()
+                ->where('user_id', $userId)
+                ->where('entity_type', $entityType)
+                ->where('active', true)
                 ->where('field_id', $map['field_id'])
                 ->first();
 
             if (!$field) {
-                continue;
+                throw new \RuntimeException("Поле amoCRM для столбца «{$map['excel_column']}» не найдено. Проверьте настройки импорта.");
             }
 
             $name = $field->name;
             $value = $this->normalizeMappedFieldValue($field, $value);
 
             if ($value === null || $value === '' || $value === []) {
+                if ($entityType === 'contacts') {
+                    throw new \RuntimeException("Не удалось распознать значение поля контакта «{$name}».");
+                }
                 continue;
             }
 
-            if (in_array($name, $multiPhoneNames, true)) {
+            if ($field->code === 'PHONE' || (!$field->code && $field->type === 'multitext' && in_array($name, $multiPhoneNames, true))) {
                 $data['Телефоны'] = $data['Телефоны'] ?? [];
                 $data['Телефоны'][] = $value;
-            } elseif (in_array($name, $multiEmailNames, true)) {
+            } elseif ($field->code === 'EMAIL' || (!$field->code && $field->type === 'multitext' && in_array($name, $multiEmailNames, true))) {
                 $data['Emails'] = $data['Emails'] ?? [];
                 $data['Emails'][] = $value;
+            } elseif ($entityType === 'contacts') {
+                $data['cf'][(int) $field->field_id] = $value;
             } else {
                 $data[$name] = $value;
             }
