@@ -5,7 +5,6 @@ namespace App\Jobs\ImportExcel;
 use App\Jobs\Concerns\BuildsHorizonTags;
 use App\Models\Core\Account;
 use App\Models\Integrations\ImportExcel\ImportRecord;
-use App\Models\Integrations\ImportExcel\ImportSetting;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -22,18 +21,12 @@ class ProcessImportRow implements ShouldQueue, ShouldBeUnique
     public int $tries = 1;
     public int $uniqueFor = 900;
 
-    public ?Account $account = null;
-
     public function __construct(
         public int $settingId,
         public int $recordId,
+        public ?Account $account = null,
     ) {
         $this->onQueue('import_excel');
-
-        $setting = ImportSetting::query()
-            ->find($settingId);
-
-        $this->account = $setting?->amoAccount(false, 'import-excel');
     }
 
     public function tags(): array

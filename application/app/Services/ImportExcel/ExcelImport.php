@@ -2,11 +2,9 @@
 
 namespace App\Services\ImportExcel;
 
-use App\Jobs\ImportExcel\ProcessImportRow;
 use App\Models\Integrations\ImportExcel\ImportRecord;
 use App\Models\Integrations\ImportExcel\ImportSetting;
-use Carbon\Carbon;
-use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithChunkReading;
@@ -14,12 +12,12 @@ use Maatwebsite\Excel\Concerns\WithHeadingRow;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Maatwebsite\Excel\Imports\HeadingRowFormatter;
 
-class ExcelImport implements ToCollection, WithHeadingRow, WithChunkReading, WithMultipleSheets//, ShouldQueue
+class ExcelImport implements ToCollection, WithHeadingRow, WithChunkReading, WithMultipleSheets
 {
-    public function __construct(
-        public ImportSetting $setting,
-//        public ?ImportRecord $importRecord = null
-    )
+    /** @var list<int> */
+    private array $recordIds = [];
+
+    public function __construct(public ImportSetting $setting)
     {
         // Оставляем заголовки как в файле (кириллица), без преобразования в slug/латиницу
         HeadingRowFormatter::default(HeadingRowFormatter::FORMATTER_NONE);
@@ -45,7 +43,7 @@ class ExcelImport implements ToCollection, WithHeadingRow, WithChunkReading, Wit
         ini_set('memory_limit', '512M');
 
         $userId = $this->setting->user->id;
-        $filename = explode('.', $this->setting->file_path)[0];
+        $filename = pathinfo($this->setting->file_path, PATHINFO_FILENAME);
         $dataToInsert = [];
 
         foreach ($rows as $row) {
@@ -60,21 +58,38 @@ class ExcelImport implements ToCollection, WithHeadingRow, WithChunkReading, Wit
                 'user_id' => $userId,
                 'filename' => $filename,
                 'status' => ImportRecord::STATUS_PROCESSING,
-                'row_data' => json_encode($rowData), // Важно, если в БД тип json
+                'row_data' => json_encode($rowData, JSON_THROW_ON_ERROR),
                 'created_at' => now(),
                 'updated_at' => now(),
             ];
+        }
 
-            // Чтобы не переполнить память даже массивом, вставляем пачками по 500 строк
-            if (count($dataToInsert) >= 200) {
-                ImportRecord::query()->insert($dataToInsert);
-                $dataToInsert = [];
+        if ($dataToInsert === []) {
+            return;
+        }
+
+        // Имя файла и статус могут совпадать у разных запусков. Берём ID из самой вставки.
+        $query = ImportRecord::query()->toBase();
+        $connection = $query->getConnection();
+        if (in_array($connection->getDriverName(), ['pgsql', 'sqlite'], true)) {
+            $sql = $query->getGrammar()->compileInsert($query, $dataToInsert).' returning id';
+            $inserted = $connection->selectFromWriteConnection($sql, Arr::flatten($dataToInsert, 1));
+            foreach ($inserted as $record) {
+                $this->recordIds[] = (int) $record->id;
             }
+
+            return;
         }
 
-        if (!empty($dataToInsert)) {
-            ImportRecord::query()->insert($dataToInsert);
+        foreach ($dataToInsert as $record) {
+            $this->recordIds[] = $query->insertGetId($record);
         }
+    }
+
+    /** @return list<int> */
+    public function recordIds(): array
+    {
+        return $this->recordIds;
     }
 
     public function headingRow(): int

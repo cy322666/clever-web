@@ -7,12 +7,10 @@ use App\Filament\Resources\Integrations\ImportExcel\ImportResource;
 use App\Jobs\ImportExcel\ProcessImportRow;
 use App\Models\Integrations\ImportExcel\ImportRecord;
 use App\Models\Integrations\ImportExcel\ImportSetting;
-use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction as ActionsBulkAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
-use Filament\Actions\BulkAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -142,7 +140,7 @@ class ListImport extends ListRecords
             ->recordUrl(null)
             ->filters([
                 SelectFilter::make('status')->options([
-                    ImportRecord::STATUS_PROCESSING => 'Ждет выгрузки',
+                    ImportRecord::STATUS_PROCESSING => 'В процессе',
                     ImportRecord::STATUS_COMPLETED => 'Успешно выгружен',
                     ImportRecord::STATUS_FAILED => 'Ошибка выгрузки',
                 ])
@@ -160,7 +158,11 @@ class ListImport extends ListRecords
                                 && $record->row_data
                                 && $record->status !== ImportRecord::STATUS_COMPLETED
                             ) {
-                                ProcessImportRow::dispatch($record->import_id, $record->id);
+                                ProcessImportRow::dispatch(
+                                    $record->import_id,
+                                    $record->id,
+                                    $record->import?->amoAccount(false, 'import-excel'),
+                                );
                                 $count++;
                             }
                         }
@@ -207,31 +209,6 @@ class ListImport extends ListRecords
                         : ImportResource::getUrl('list')
                 )
                 ->color('gray'),
-
-            Action::make('import_all')
-                ->label('Выгрузить все')
-                ->action(function () {
-                    $setting = ImportSetting::query()
-                        ->where('user_id', Auth::user()->id)
-                        ->first();
-
-                    $records = ImportRecord::query()
-                        ->where('user_id', Auth::user()->id)
-                        ->where('status', '!=', ImportRecord::STATUS_COMPLETED)
-                        ->whereNotNull('row_data')
-                        ->get();
-
-                    foreach ($records as $record) {
-                        ProcessImportRow::dispatch($setting->id, $record->id);
-                    }
-
-                    Notification::make()
-                        ->title('Импорт запущен')
-                        ->body('Данные импортируются в фоновом режиме. Проверьте результаты через некоторое время')
-                        ->success()
-                        ->send();
-                })
-                ->color('primary'),
 
             Action::make('cancel_all')
                 ->label('Отменить все')

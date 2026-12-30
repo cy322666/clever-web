@@ -7,11 +7,11 @@ use App\Filament\Resources\Integrations\ImportExcel\ImportResource;
 use App\Helpers\Actions\UpdateButton;
 use App\Helpers\Traits\SyncAmoCRMPage;
 use App\Jobs\ImportExcel\ParseImportFile;
-use App\Models\Integrations\ImportExcel\ImportSetting;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 class EditImport extends EditRecord
 {
@@ -21,11 +21,9 @@ class EditImport extends EditRecord
 
     public function import(): void
     {
-        $setting = ImportSetting::query()
-            ->where('user_id', Auth::id())
-            ->first();
+        $setting = $this->getRecord();
 
-        if (!$setting || !$setting->active) {
+        if ($setting->user_id !== Auth::id() || !$setting->active) {
             Notification::make()
                 ->title('Ошибка')
                 ->body('Настройки не активны или не найдены')
@@ -34,7 +32,9 @@ class EditImport extends EditRecord
             return;
         }
 
-        if (!$setting->file_path) {
+        $this->save(shouldRedirect: false, shouldSendSavedNotification: false);
+
+        if (!$setting->file_path || !Storage::disk('exports')->exists($setting->file_path)) {
             Notification::make()
                 ->title('Ошибка')
                 ->body('Выберите файл для импорта')
@@ -44,11 +44,11 @@ class EditImport extends EditRecord
         }
 
         try {
-            ParseImportFile::dispatch($setting->id);
+            ParseImportFile::dispatch($setting->id, $setting->file_path)->afterCommit();
 
             Notification::make()
                 ->title('Импорт запущен')
-                ->body('Файл поставлен в очередь на обработку. Обновите историю импорта через несколько секунд.')
+                ->body('После чтения файла строки автоматически отправятся в amoCRM. Статусы появятся в истории импорта.')
                 ->success()
                 ->send();
 

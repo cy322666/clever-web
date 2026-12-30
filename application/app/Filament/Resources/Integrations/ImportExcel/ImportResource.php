@@ -29,6 +29,7 @@ use Filament\Tables\Table;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\ToArray;
 use Maatwebsite\Excel\Concerns\WithLimit;
 use Maatwebsite\Excel\Facades\Excel;
@@ -326,6 +327,8 @@ class ImportResource extends Resource
                                     ])
                                     ->maxSize(10240)
                                     ->disk('exports')
+                                    ->directory(fn (): string => 'imports/'.Str::uuid())
+                                    ->preventFilePathTampering()
                                     ->preserveFilenames()
                                     ->deletable()
                                     ->removeUploadedFileButtonPosition('right')
