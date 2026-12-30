@@ -195,7 +195,7 @@ abstract class Contacts extends Client
             $contact->responsible_user_id = $arrayFields['Ответственный'];
         }
 
-        if (key_exists('Имя', $arrayFields)) {
+        if (isset($arrayFields['Имя']) && $arrayFields['Имя'] !== '') {
             $contact->name = $arrayFields['Имя'];
         }
 
@@ -237,7 +237,9 @@ abstract class Contacts extends Client
 
         $contact->name = !$name ? 'Неизвестно' : $name;
 
-        $contact->save();
+        if (!$contact->save() || !$contact->id) {
+            throw new \RuntimeException('amoCRM не подтвердила создание контакта.');
+        }
 
         return $contact;
     }

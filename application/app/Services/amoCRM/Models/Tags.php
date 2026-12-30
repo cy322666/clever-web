@@ -26,7 +26,9 @@ class Tags
 
             for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
                 try {
-                    $lead->save();
+                    if (!$lead->save()) {
+                        throw new \RuntimeException('amoCRM не подтвердила сохранение тегов.');
+                    }
                     break;
                 } catch (Throwable $e) {
                     $isStale = str_contains($e->getMessage(), 'Last modified date is older than in database');

@@ -48,7 +48,8 @@ class SendRow extends Command
         $importRecord = ImportRecord::query()->find($this->argument('record_id'));
         $setting = ImportSetting::query()->find($this->argument('setting_id'));
 
-        if (!$importRecord || !$setting || $importRecord->status === ImportRecord::STATUS_COMPLETED) {
+        if (!$importRecord || !$setting || $importRecord->status === ImportRecord::STATUS_COMPLETED
+            || $importRecord->import_id !== $setting->id || $importRecord->user_id !== $setting->user_id) {
             return;
         }
 
@@ -67,17 +68,21 @@ class SendRow extends Command
                 throw new \RuntimeException('amoCRM аккаунт для import-excel не подключен или не активен.');
             }
 
-            $amoApi = new Client($amoAccount);
+            $amoApi = app(Client::class, ['account' => $amoAccount]);
 
-            $contactName = $importRecord->getValueForDefaultKey($setting->contact_name);
-            $companyName = $importRecord->getValueForDefaultKey($setting->company_name);
+            $contactName = $this->normalizeTextValue($importRecord->getValueForDefaultKey($setting->contact_name));
+            $companyName = $this->normalizeTextValue($importRecord->getValueForDefaultKey($setting->company_name));
 
             $rowDataLeads = $this->prepareRowData($setting->fields_leads, $setting->user_id, 'leads');
             $rowDataContacts = $this->prepareRowData($setting->fields_contacts, $setting->user_id, 'contacts');
             $rowDataCompanies = $this->prepareRowData($setting->fields_companies, $setting->user_id, 'companies');
 
-            $leadSale = $importRecord->getValueForDefaultKey($setting->default_sale);
-            $leadName = $importRecord->getValueForDefaultKey($setting->lead_name);
+            $rawSale = $this->normalizeTextValue($importRecord->getValueForDefaultKey($setting->default_sale));
+            $leadSale = $this->normalizeNumericValue($rawSale);
+            if ($rawSale !== null && $leadSale === null) {
+                throw new \RuntimeException('Бюджет сделки должен быть числом.');
+            }
+            $leadName = $this->normalizeTextValue($importRecord->getValueForDefaultKey($setting->lead_name));
             $responsibleUserId = $this->resolveResponsibleUserId($setting, $importRecord);
             $entityTags = $this->normalizeTagValues($setting->tag);
             $leadTags = $this->normalizeTagValues(
@@ -85,82 +90,121 @@ class SendRow extends Command
             );
             $leadNote = $this->normalizeTextValue($importRecord->getValueForDefaultKey($setting->lead_note_column));
 
-            $objectStatus = Status::getObject($setting->default_status_id);
+            $objectStatus = $setting->default_status_id ? Status::getObject($setting->default_status_id) : null;
 
-            if ($rowDataContacts || $contactName) {
-                $contact = $rowDataContacts ? Contacts::search($rowDataContacts, $amoApi) : null;
-
+            $retry = $importRecord->status === ImportRecord::STATUS_FAILED;
+            $contact = null;
+            if ($rowDataContacts || $contactName || $importRecord->contact_id) {
+                $contact = $importRecord->contact_id
+                    ? Contacts::get($amoApi, $importRecord->contact_id)
+                    : ($rowDataContacts ? Contacts::search($rowDataContacts, $amoApi) : null);
+                if (!$contact && $importRecord->contact_id) {
+                    throw new \RuntimeException('Ранее созданный контакт не найден в amoCRM.');
+                }
                 if (!$contact) {
                     $contact = Contacts::create($amoApi, $contactName);
-                } else {
+                } elseif (!$importRecord->contact_id) {
                     $importRecord->searched_contact = true;
                 }
 
-                $contact = Contacts::update(
-                    $contact,
-                    ($rowDataContacts ?: [])
-                    + ['Имя' => $contactName]
-                    + ($responsibleUserId !== null ? ['Ответственный' => $responsibleUserId] : [])
-                );
-
                 $importRecord->contact_id = $contact->id;
-
-                Tags::add($contact, $entityTags);
+                $importRecord->save();
+                if (!$importRecord->searched_contact || $setting->update_existing_contacts !== false) {
+                    $contact = Contacts::update(
+                        $contact,
+                        ['cf' => $rowDataContacts['cf'] ?? []]
+                        + ['Имя' => $contactName]
+                        + ($responsibleUserId !== null ? ['Ответственный' => $responsibleUserId] : [])
+                    );
+                    $contact = Tags::add($contact, $entityTags);
+                }
             }
 
-            $lead = Leads::create($contact ?? null, [
-                'responsible_user_id' => $responsibleUserId,
-                'pipeline_id' => $objectStatus->pipeline_id,
-                'status_id' => $objectStatus->status_id,
-                'sale' => $leadSale,
-            ], $leadName, $amoApi);
-
-            $lead = Leads::update($lead, [], $rowDataLeads ?: []);
-
-            Tags::add($lead, $entityTags);
-            Tags::add($lead, $leadTags);
-
-            if ($leadNote !== null) {
-                Notes::addOne($lead, $leadNote);
+            if ($importRecord->lead_id) {
+                $lead = Leads::get($amoApi, $importRecord->lead_id);
+                if (!$lead) {
+                    throw new \RuntimeException('Ранее созданная сделка не найдена в amoCRM.');
+                }
+            } else {
+                $lead = Leads::create($contact, [
+                    'responsible_user_id' => $responsibleUserId,
+                    'pipeline_id' => $objectStatus?->pipeline_id,
+                    'status_id' => $objectStatus?->status_id,
+                    'sale' => $leadSale,
+                ], $leadName, $amoApi);
+                $importRecord->lead_id = $lead->id;
+                $importRecord->save();
             }
 
-            if ($rowDataCompanies || $companyName) {
-                $company = $rowDataCompanies ? Companies::search($rowDataCompanies, $amoApi) : null;
+            if ($rowDataLeads) {
+                $lead = Leads::update($lead, [], $rowDataLeads['cf']);
+            }
+            $lead = Tags::add($lead, array_values(array_unique([...$entityTags, ...$leadTags])));
 
+            if ($rowDataCompanies || $companyName || $importRecord->company_id) {
+                $company = $importRecord->company_id
+                    ? Companies::get($amoApi, $importRecord->company_id)
+                    : ($rowDataCompanies ? Companies::search($rowDataCompanies, $amoApi) : null);
+                if (!$company && $importRecord->company_id) {
+                    throw new \RuntimeException('Ранее созданная компания не найдена в amoCRM.');
+                }
                 if (!$company) {
                     $company = Companies::create($amoApi, $companyName);
-                } else
+                } elseif (!$importRecord->company_id) {
                     $importRecord->searched_company = true;
-
-                $company = Companies::update(
-                    $company,
-                    ($rowDataCompanies ?: [])
-                    + ['Имя' => $companyName]
-                    + ($responsibleUserId !== null ? ['Ответственный' => $responsibleUserId] : [])
-                );
+                }
 
                 $importRecord->company_id = $company->id;
                 $importRecord->save();
-
+                $company = Companies::update(
+                    $company,
+                    ['cf' => $rowDataCompanies['cf'] ?? []]
+                    + ['Имя' => $companyName]
+                    + ($responsibleUserId !== null ? ['Ответственный' => $responsibleUserId] : [])
+                );
                 Tags::add($company, $entityTags);
 
-                $lead->attachCompany($company->id);
-                $lead->save();
+                if (!$lead->hasCompany($company->id)) {
+                    $lead->attachCompany($company->id);
+                    if (!$lead->save()) {
+                        throw new \RuntimeException('amoCRM не подтвердила привязку компании к сделке.');
+                    }
+                }
             }
 
-            $importRecord->lead_id = $lead->id;
+            if ($leadNote !== null && (!$retry || !$this->hasNote($amoApi, $lead->id, $leadNote))) {
+                Notes::addOne($lead, $leadNote);
+            }
+
+            $importRecord->error_message = null;
             $importRecord->status = ImportRecord::STATUS_COMPLETED;
             $importRecord->save();
         } catch (\Throwable $e) {
-            $importRecord->lead_id = !empty($lead) ? $lead->id : null;
-            $importRecord->contact_id = !empty($contact) ? $contact->id : null;
-            $importRecord->company_id = !empty($company) ? $company->id : null;
             $importRecord->error_message = $e->getMessage();
             $importRecord->status = ImportRecord::STATUS_FAILED;
             $importRecord->save();
         } finally {
             optional($lock)->release();
         }
+    }
+
+    private function hasNote(Client $api, int $leadId, string $text): bool
+    {
+        $page = 1;
+        do {
+            $response = $api->requestV4('GET', "/api/v4/leads/{$leadId}/notes", query: [
+                'filter' => ['note_type' => 'common'],
+                'page' => $page++,
+                'limit' => 100,
+            ]);
+            foreach ($response['_embedded']['notes'] ?? [] as $note) {
+                if (($note['params']['text'] ?? null) === $text) {
+                    return true;
+                }
+            }
+        } while (isset($response['_links']['next']));
+
+        return false;
     }
 
     protected function resolveResponsibleUserId(ImportSetting $setting, ImportRecord $importRecord): ?int
@@ -252,7 +296,16 @@ class SendRow extends Command
         }
 
         foreach ($mapping as $map) {
-            $value = $this->normalizeTextValue($this->row[$map['excel_column']] ?? null);
+            $column = $map['excel_column'] ?? null;
+            $fieldId = (int) ($map['field_id'] ?? 0);
+            if ($column === null || $column === '' || !$fieldId) {
+                throw new \RuntimeException('Проверьте сопоставление столбцов Excel с полями amoCRM.');
+            }
+            if (!array_key_exists($column, $this->row)) {
+                throw new \RuntimeException("Столбец «{$column}» не найден в файле. Проверьте настройки импорта.");
+            }
+
+            $value = $this->normalizeTextValue($this->row[$column]);
             if ($value === null) {
                 continue;
             }
@@ -261,34 +314,36 @@ class SendRow extends Command
                 ->where('user_id', $userId)
                 ->where('entity_type', $entityType)
                 ->where('active', true)
-                ->where('field_id', $map['field_id'])
+                ->where('field_id', $fieldId)
                 ->first();
 
             if (!$field) {
-                throw new \RuntimeException("Поле amoCRM для столбца «{$map['excel_column']}» не найдено. Проверьте настройки импорта.");
+                throw new \RuntimeException("Поле amoCRM №{$fieldId} для столбца «{$column}» не найдено. Проверьте настройки импорта.");
             }
 
             $name = $field->name;
             $value = $this->normalizeMappedFieldValue($field, $value);
 
             if ($value === null || $value === '' || $value === []) {
-                if ($entityType === 'contacts') {
-                    throw new \RuntimeException("Не удалось распознать значение поля контакта «{$name}».");
-                }
+                throw new \RuntimeException("Не удалось распознать значение поля «{$name}» (№{$fieldId}) из столбца «{$column}».");
+            }
+
+            if ($field->type === 'multitext') {
+                $key = match (true) {
+                    $entityType === 'leads' => throw new \RuntimeException("Тип поля «{$name}» не поддерживается при импорте."),
+                    $field->code === 'PHONE', !$field->code && in_array($name, $multiPhoneNames, true) => 'Телефоны',
+                    $field->code === 'EMAIL', !$field->code && in_array($name, $multiEmailNames, true) => 'Emails',
+                    default => throw new \RuntimeException("Тип поля «{$name}» не поддерживается при импорте."),
+                };
+                $data[$key][] = $value;
+                $data['cf'][$fieldId][] = $value;
                 continue;
             }
 
-            if ($field->code === 'PHONE' || (!$field->code && $field->type === 'multitext' && in_array($name, $multiPhoneNames, true))) {
-                $data['Телефоны'] = $data['Телефоны'] ?? [];
-                $data['Телефоны'][] = $value;
-            } elseif ($field->code === 'EMAIL' || (!$field->code && $field->type === 'multitext' && in_array($name, $multiEmailNames, true))) {
-                $data['Emails'] = $data['Emails'] ?? [];
-                $data['Emails'][] = $value;
-            } elseif ($entityType === 'contacts') {
-                $data['cf'][(int) $field->field_id] = $value;
-            } else {
-                $data[$name] = $value;
+            if (isset($data['cf'][$fieldId]) && $data['cf'][$fieldId] !== $value) {
+                throw new \RuntimeException("Полю «{$name}» (№{$fieldId}) назначено несколько разных значений.");
             }
+            $data['cf'][$fieldId] = $value;
         }
 
         return $data ?: false;
@@ -302,7 +357,8 @@ class SendRow extends Command
             'date_time' => $this->normalizeDateValue($value, true),
             'checkbox' => $this->normalizeCheckboxValue($value),
             'select', 'multiselect', 'radiobutton', 'category' => $this->normalizeEnumFieldValue($field, $value),
-            default => $this->normalizeTextValue($value),
+            'text', 'textarea', 'streetaddress', 'tracking_data', 'url', 'multitext' => $this->normalizeTextValue($value),
+            default => throw new \RuntimeException("Тип «{$field->type}» поля «{$field->name}» не поддерживается при импорте."),
         };
     }
 
@@ -316,9 +372,10 @@ class SendRow extends Command
             foreach ($values as $item) {
                 $resolvedValue = $this->resolveEnumValue($field, $item);
 
-                if ($resolvedValue !== null) {
-                    $resolvedValues[] = $resolvedValue;
+                if ($resolvedValue === null) {
+                    return null;
                 }
+                $resolvedValues[] = $resolvedValue;
             }
 
             return array_values(array_unique($resolvedValues));
@@ -339,9 +396,9 @@ class SendRow extends Command
 
         $value = str_replace(["\xc2\xa0", ' '], '', $value);
         $value = str_replace(',', '.', $value);
-        $value = preg_replace('/[^0-9.\-]/', '', $value) ?? '';
+        $value = preg_replace('/(?:руб\.?|₽)$/iu', '', $value) ?? '';
 
-        if ($value === '' || !is_numeric($value)) {
+        if ($value === '' || !is_numeric($value) || !is_finite((float) $value)) {
             return null;
         }
 
@@ -359,11 +416,11 @@ class SendRow extends Command
         }
 
         if (is_numeric($value)) {
-            $timestamp = ((float)$value - 25569) * 86400;
-
-            if ($timestamp > 0) {
-                return gmdate($withTime ? 'Y-m-d H:i:s' : 'Y-m-d', (int)$timestamp);
+            if ((float) $value < 1 || (float) $value > 2958465) {
+                return null;
             }
+            $timestamp = (int) round(((float) $value - 25569) * 86400);
+            return gmdate($withTime ? 'Y-m-d H:i:s' : 'Y-m-d', $timestamp);
         }
 
         $formats = [
@@ -379,16 +436,14 @@ class SendRow extends Command
         ];
 
         foreach ($formats as $format) {
-            $date = \DateTimeImmutable::createFromFormat($format, $value);
+            $date = \DateTimeImmutable::createFromFormat('!' . $format, $value);
 
-            if ($date instanceof \DateTimeImmutable) {
+            if ($date instanceof \DateTimeImmutable && \DateTimeImmutable::getLastErrors() === false) {
                 return $date->format($withTime ? 'Y-m-d H:i:s' : 'Y-m-d');
             }
         }
 
-        $timestamp = strtotime($value);
-
-        return $timestamp ? date($withTime ? 'Y-m-d H:i:s' : 'Y-m-d', $timestamp) : null;
+        return null;
     }
 
     protected function normalizeCheckboxValue(mixed $value): ?int
@@ -401,7 +456,11 @@ class SendRow extends Command
 
         $value = $this->normalizeEnumText($value);
 
-        return in_array($value, ['1', 'yes', 'y', 'true', 'да', 'д', 'истина'], true) ? 1 : 0;
+        return match ($value) {
+            '1', 'yes', 'y', 'true', 'да', 'д', 'истина' => 1,
+            '0', 'no', 'n', 'false', 'нет', 'н', 'ложь' => 0,
+            default => null,
+        };
     }
 
     protected function resolveEnumValue(Field $field, string $value): ?string
@@ -413,26 +472,15 @@ class SendRow extends Command
             return null;
         }
 
-        $candidates = [];
-
+        $matches = [];
         foreach ($enums as $enum) {
             $enumValue = trim((string)($enum['value'] ?? $enum['name'] ?? ''));
-            $normalizedEnum = $this->normalizeEnumText($enumValue);
-
-            if ($normalizedEnum === '') {
-                continue;
-            }
-
-            if ($normalizedEnum === $normalizedValue) {
-                return $enumValue;
-            }
-
-            if (str_contains($normalizedEnum, $normalizedValue) || str_contains($normalizedValue, $normalizedEnum)) {
-                $candidates[$enumValue] = $enumValue;
+            if ($enumValue !== '' && $this->normalizeEnumText($enumValue) === $normalizedValue) {
+                $matches[] = $enumValue;
             }
         }
 
-        return count($candidates) === 1 ? reset($candidates) : null;
+        return count($matches) === 1 ? $matches[0] : null;
     }
 
     protected function normalizeEnumText(string $value): string

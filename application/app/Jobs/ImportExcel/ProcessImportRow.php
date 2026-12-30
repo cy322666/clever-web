@@ -12,6 +12,8 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Queue\TimeoutExceededException;
+use Throwable;
 
 class ProcessImportRow implements ShouldQueue, ShouldBeUnique
 {
@@ -57,5 +59,19 @@ class ProcessImportRow implements ShouldQueue, ShouldBeUnique
             'setting_id' => $this->settingId,
             'record_id' => $this->recordId,
         ]);
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        ImportRecord::query()
+            ->whereKey($this->recordId)
+            ->where('import_id', $this->settingId)
+            ->where('status', ImportRecord::STATUS_PROCESSING)
+            ->update([
+                'status' => ImportRecord::STATUS_FAILED,
+                'error_message' => $exception instanceof TimeoutExceededException
+                    ? 'Превышено время выгрузки. Перед повтором проверьте созданные карточки в amoCRM.'
+                    : 'Выгрузка прервана. Проверьте данные строки и повторите отправку.',
+            ]);
     }
 }

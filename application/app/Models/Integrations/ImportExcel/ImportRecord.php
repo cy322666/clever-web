@@ -43,13 +43,14 @@ class ImportRecord extends Model
     //по столбцу записи в бд получаем значение
     public function getValueForDefaultKey(?string $key)
     {
-        if ($key) {
-            foreach ($this->row_data as $keyRow => $valueRow) {
-                if ($keyRow == $key) {
-                    return $valueRow;
-                }
-            }
+        if ($key === null || $key === '') {
+            return null;
         }
+        if (!array_key_exists($key, $this->row_data ?? [])) {
+            throw new \RuntimeException("Столбец «{$key}» не найден в файле. Проверьте настройки импорта.");
+        }
+
+        return $this->row_data[$key];
     }
 
     public function import(): BelongsTo

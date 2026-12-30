@@ -127,7 +127,7 @@ abstract class Leads
 
         $lead->name = $leadname ?? 'Новая сделка';
 
-        if(!empty($params['sale']))
+        if (isset($params['sale']))
             $lead->sale = $params['sale'];
 
         if(!empty($params['responsible_user_id']))
@@ -142,7 +142,9 @@ abstract class Leads
         if ($contact)
             $lead->contacts_id = $contact->id;
 
-        $lead->save();
+        if (!$lead->save() || !$lead->id) {
+            throw new \RuntimeException('amoCRM не подтвердила создание сделки.');
+        }
 
         return $lead;
     }
@@ -279,13 +281,13 @@ abstract class Leads
         if(!empty($params['sale']))
             $lead->sale = $params['sale'];
 
-        if ($fields) {
-            foreach ($fields as $key => $field) {
-                CustomFields::set($lead, $key, $field);
-            }
+        foreach ($fields as $fieldId => $value) {
+            CustomFields::setById($lead, $fieldId, $value);
         }
 
-        $lead->save();
+        if (!$lead->save()) {
+            throw new \RuntimeException('amoCRM не подтвердила сохранение сделки.');
+        }
 
         return $lead;
     }

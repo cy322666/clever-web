@@ -10,15 +10,25 @@ use App\Jobs\ImportExcel\ProcessImportRow;
 use App\Models\Integrations\ImportExcel\ImportRecord;
 use App\Models\Integrations\ImportExcel\ImportSetting;
 use App\Models\User;
+use App\Services\amoCRM\Client;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
+use Ufee\Amo\Models\Company;
+use Ufee\Amo\Models\Contact;
+use Ufee\Amo\Models\Lead;
+use Ufee\Amo\Models\Note;
+use Ufee\Amo\Oauthapi;
+use Ufee\Amo\Services\Companies;
+use Ufee\Amo\Services\Contacts;
+use Ufee\Amo\Services\Leads;
 
 class ImportExcelStartTest extends TestCase
 {
@@ -70,6 +80,133 @@ class ImportExcelStartTest extends TestCase
             'resource_name' => ImportResource::class, 'name' => 'import-excel', 'status' => 1]);
         $this->actingAs(User::findOrFail(1));
         Filament::setCurrentPanel(Filament::getPanel('app'));
+    }
+
+    public function test_failed_tag_or_note_save_reuses_the_lead_and_does_not_duplicate_the_note(): void
+    {
+        $this->setting->update([
+            'lead_name' => 'Название',
+            'lead_note_column' => 'Заметка',
+            'lead_tag_column' => 'Теги',
+            'tag' => 'Общий, Новые',
+            'default_status_id' => '12.34',
+            'default_sale' => 'Бюджет',
+        ]);
+        $record = $this->setting->records()->create([
+            'user_id' => 1,
+            'row_data' => [
+                'Название' => 'Тест', 'Заметка' => 'Текст', 'Теги' => 'Новые, VIP, , VIP', 'Бюджет' => '0',
+            ],
+        ]);
+        $lead = $this->createMock(Lead::class);
+        $lead->method('__get')->willReturnMap([['id', 44]]);
+        $lead->expects($this->exactly(3))->method('attachTags')->with(['Общий', 'Новые', 'VIP']);
+        $lead->expects($this->exactly(4))->method('save')->willReturnOnConsecutiveCalls(true, false, true, true);
+        $note = $this->createMock(Note::class);
+        $lead->expects($this->once())->method('createNote')->with(4)->willReturn($note);
+        $note->expects($this->once())->method('__set')->with('text', 'Текст');
+        $note->expects($this->once())->method('save')->willReturn(false);
+
+        $leads = $this->createMock(Leads::class);
+        $leads->expects($this->once())->method('create')->willReturn($lead);
+        $leads->expects($this->exactly(2))->method('find')->with(44)->willReturn($lead);
+        $client = $this->createMock(Client::class);
+        $client->service = $this->createMock(Oauthapi::class);
+        $client->service->method('__call')->with('leads', [])->willReturn($leads);
+        $client->expects($this->exactly(2))->method('requestV4')->with('GET', '/api/v4/leads/44/notes')
+            ->willReturnOnConsecutiveCalls([], ['_embedded' => ['notes' => [['params' => ['text' => 'Текст']]]]]);
+        $this->app->bind(Client::class, fn () => $client);
+
+        $job = new ProcessImportRow($this->setting->id, $record->id);
+        $job->handle();
+        $this->assertSame(ImportRecord::STATUS_FAILED, $record->refresh()->status);
+        $this->assertStringContainsString('тегов', $record->error_message);
+        $this->assertSame(44, $record->lead_id);
+
+        $job->handle();
+        $this->assertSame(ImportRecord::STATUS_FAILED, $record->refresh()->status);
+        $this->assertStringContainsString('примечания', $record->error_message);
+
+        $job->handle();
+        $this->assertSame(ImportRecord::STATUS_COMPLETED, $record->refresh()->status);
+        $this->assertNull($record->error_message);
+        $this->assertSame(44, $record->lead_id);
+    }
+
+    public function test_failed_company_link_keeps_all_ids_and_retries_without_creating_duplicates(): void
+    {
+        $this->setting->update([
+            'contact_name' => 'Имя', 'company_name' => 'Компания', 'lead_name' => 'Название',
+            'default_status_id' => '12.34', 'tag' => 'Импорт',
+        ]);
+        $record = $this->setting->records()->create([
+            'user_id' => 1, 'row_data' => ['Имя' => 'Иван', 'Компания' => 'ООО', 'Название' => 'Тест'],
+        ]);
+
+        $contact = $this->createMock(Contact::class);
+        $contact->method('__get')->willReturnMap([['id', 11]]);
+        $contact->method('save')->willReturn(true);
+        $contact->expects($this->exactly(2))->method('attachTags')->with(['Импорт']);
+        $lead = $this->createMock(Lead::class);
+        $lead->method('__get')->willReturnMap([['id', 22]]);
+        $contact->expects($this->once())->method('createLead')->willReturn($lead);
+        $lead->expects($this->exactly(2))->method('attachCompany')->with(33);
+        $lead->method('save')->willReturnOnConsecutiveCalls(true, true, false, true, true);
+        $company = $this->createMock(Company::class);
+        $company->method('__get')->willReturnMap([['id', 33]]);
+        $company->method('save')->willReturn(true);
+        $company->expects($this->exactly(2))->method('attachTags')->with(['Импорт']);
+
+        $contacts = $this->createMock(Contacts::class);
+        $contacts->expects($this->once())->method('create')->willReturn($contact);
+        $contacts->expects($this->once())->method('find')->with(11)->willReturn($contact);
+        $leads = $this->createMock(Leads::class);
+        $leads->expects($this->once())->method('find')->with(22)->willReturn($lead);
+        $companies = $this->createMock(Companies::class);
+        $companies->expects($this->once())->method('create')->willReturn($company);
+        $companies->expects($this->once())->method('find')->with(33)->willReturn($company);
+        $client = $this->createMock(Client::class);
+        $client->service = $this->createMock(Oauthapi::class);
+        $client->service->method('__call')->willReturnMap([
+            ['contacts', [], $contacts], ['leads', [], $leads], ['companies', [], $companies],
+        ]);
+        $this->app->bind(Client::class, fn () => $client);
+
+        $job = new ProcessImportRow($this->setting->id, $record->id);
+        $job->handle();
+        $this->assertSame(ImportRecord::STATUS_FAILED, $record->refresh()->status);
+        $this->assertStringContainsString('привязку компании', $record->error_message);
+        $this->assertSame([11, 22, 33], [$record->contact_id, $record->lead_id, $record->company_id]);
+
+        $job->handle();
+        $this->assertSame(ImportRecord::STATUS_COMPLETED, $record->refresh()->status);
+        $this->assertNull($record->error_message);
+    }
+
+    public function test_timeout_preserves_saved_ids_and_does_not_overwrite_a_completed_row(): void
+    {
+        $record = $this->setting->records()->create(['user_id' => 1, 'lead_id' => 44]);
+        $job = new ProcessImportRow($this->setting->id, $record->id);
+        $job->failed(new TimeoutExceededException());
+        $this->assertSame(ImportRecord::STATUS_FAILED, $record->refresh()->status);
+        $this->assertStringContainsString('время выгрузки', $record->error_message);
+        $this->assertSame(44, $record->lead_id);
+
+        $record->update(['status' => ImportRecord::STATUS_COMPLETED, 'error_message' => null]);
+        $job->failed(new TimeoutExceededException());
+        $this->assertSame(ImportRecord::STATUS_COMPLETED, $record->refresh()->status);
+        $this->assertNull($record->error_message);
+    }
+
+    public function test_missing_mapped_tag_column_fails_before_creating_a_lead(): void
+    {
+        $this->setting->update(['lead_tag_column' => 'Теги']);
+        $record = $this->setting->records()->create(['user_id' => 1, 'row_data' => ['Название' => 'Тест']]);
+        $this->app->bind(Client::class, fn () => $this->createMock(Client::class));
+        (new ProcessImportRow($this->setting->id, $record->id))->handle();
+        $this->assertSame(ImportRecord::STATUS_FAILED, $record->refresh()->status);
+        $this->assertStringContainsString('Столбец «Теги» не найден', $record->error_message);
+        $this->assertNull($record->lead_id);
     }
 
     public function test_start_import_saves_the_current_file_and_sends_it_without_a_history_action(): void

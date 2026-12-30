@@ -25,7 +25,9 @@ abstract class Notes
     {
         $note = $model->createNote($type = 4);
         $note->text = $text;
-        $note->save();
+        if (!$note->save() || !$note->id) {
+            throw new \RuntimeException('amoCRM не подтвердила сохранение примечания.');
+        }
 
         return $note;
     }

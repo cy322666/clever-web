@@ -151,51 +151,9 @@ abstract class Companies extends Client
 
     private static function setMultiCf($entity, string $fieldName, array $values, ?string $enum = null): void
     {
-        $values = array_values(
-            array_filter(
-                array_map(
-                    fn($v) => is_string($v) ? trim($v) : $v,
-                    $values
-                ),
-                fn($v) => $v !== null && $v !== ''
-            )
-        );
-
-        if (!$values) {
-            return;
-        }
-
         $cf = $entity->cf($fieldName);
-
-        // 1) первое значение задаём через setValue (ufee это точно умеет)
-        if ($enum !== null) {
-            // некоторые версии поддерживают 2й аргумент enum
-            try {
-                $cf->setValue($values[0], $enum);
-            } catch (\Throwable $e) {
-                $cf->setValue($values[0]);
-            }
-        } else {
-            $cf->setValue($values[0]);
-        }
-
-        // 2) остальные добавляем через addValue/add
-        for ($i = 1; $i < count($values); $i++) {
-            $val = $values[$i];
-
-            if (method_exists($cf, 'addValue')) {
-                $enum !== null ? $cf->addValue($val, $enum) : $cf->addValue($val);
-                continue;
-            }
-
-            if (method_exists($cf, 'add')) {
-                $enum !== null ? $cf->add($val, $enum) : $cf->add($val);
-                continue;
-            }
-
-            // Если нет addValue/add — значит твоя версия ufee физически не умеет мультизначные через fluent API
-            // Тогда только последнее значение останется (лучше так, чем падать)
-            $cf->setValue($val);
+        foreach ($values as $value) {
+            $cf->setValue($value, $enum ?? 'WORK');
         }
     }
 
@@ -261,13 +219,13 @@ abstract class Companies extends Client
             $company->name = $arrayFields['Имя'];
         }
 
-        if (!empty($arrayFields) && is_array($arrayFields)) {
-            foreach ($arrayFields as $fieldsName => $fieldValue) {
-                CustomFields::set($company, $fieldsName, $fieldValue);
-            }
+        foreach ($arrayFields['cf'] ?? [] as $fieldId => $value) {
+            CustomFields::setById($company, $fieldId, $value);
         }
 
-        $company->save();
+        if (!$company->save()) {
+            throw new \RuntimeException('amoCRM не подтвердила сохранение компании.');
+        }
 
         return $company;
     }
@@ -287,9 +245,11 @@ abstract class Companies extends Client
             ->companies()
             ->create();
 
-        $company->name = $name;
+        $company->name = $name ?: 'Неизвестно';
 
-        $company->save();
+        if (!$company->save() || !$company->id) {
+            throw new \RuntimeException('amoCRM не подтвердила создание компании.');
+        }
 
         return $company;
     }
