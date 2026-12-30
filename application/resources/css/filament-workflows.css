@@ -243,7 +243,6 @@ body.fi-body {
 
 .fi-select-input-option[aria-selected="true"]:not(.fi-disabled) {
     background-color: var(--clever-list-selected);
-    box-shadow: inset 3px 0 var(--integration-input-focus, var(--brand-accent));
 }
 
 .fi-fieldset:not(.fi-fieldset-not-contained),
