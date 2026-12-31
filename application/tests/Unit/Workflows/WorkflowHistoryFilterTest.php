@@ -26,6 +26,7 @@ class WorkflowHistoryFilterTest extends TestCase
             $t->string('ulid')->nullable(); $t->json('context_data')->nullable();
             $t->timestamp('started_at')->nullable(); $t->timestamp('completed_at')->nullable();
             $t->integer('triggered_by')->nullable();
+            $t->unsignedBigInteger('triggerable_id')->nullable();
         });
         (require database_path('migrations/2026_06_09_160734_create_workflow_run_steps_table.php'))->up();
         $this->actingAs(User::findOrFail(1));
@@ -61,6 +62,64 @@ class WorkflowHistoryFilterTest extends TestCase
     {
         Livewire::withQueryParams(['errors' => 1])->test(WorkflowHistory::class, ['record' => 1])
             ->assertRedirect(WorkflowRunResource::getUrl('index', ['workflow_id' => 1, 'errors' => 1]));
+    }
+
+    public function test_history_link_survives_polling_and_resets_and_changes_like_a_visible_filter(): void
+    {
+        $page = Livewire::withQueryParams(['workflow_id' => 1])->test(ListWorkflowRuns::class);
+        $this->assertSame([3, 2, 1], $page->instance()->getTableRecords()->pluck('id')->all());
+        $page->call('$refresh');
+        $this->assertSame([3, 2, 1], $page->instance()->getTableRecords()->pluck('id')->all());
+        $this->assertSame(1, (int) $page->get('tableFilters.workflow_id.value'));
+        $page->set('tableFilters.workflow_id.value', '2');
+        $this->assertSame([4], $page->instance()->getTableRecords()->pluck('id')->all());
+        $this->assertStringContainsString('workflow_id=2', $page->instance()->getHistoryIndexUrl());
+        $page->call('resetTableFiltersForm');
+        $this->assertSame(4, $page->instance()->getTableRecords()->total());
+        $this->assertStringNotContainsString('workflow_id=', $page->instance()->getHistoryIndexUrl());
+    }
+
+    public function test_direct_history_link_is_not_intersected_with_previous_session_filters(): void
+    {
+        Livewire::test(ListWorkflowRuns::class)->set('tableFilters.workflow_id.value', '2');
+        $page = Livewire::withQueryParams(['workflow_id' => 1, 'errors' => 1])->test(ListWorkflowRuns::class);
+        $this->assertSame([1], $page->instance()->getTableRecords()->pluck('id')->all());
+        $this->assertSame(['failed'], $page->get('tableFilters.status.values'));
+        $page->call('resetTableFiltersForm')->assertSet('historyErrorsOnly', false);
+        $this->assertSame(4, $page->instance()->getTableRecords()->total());
+    }
+
+    public function test_history_offers_each_actual_status_and_a_matching_workflow_title(): void
+    {
+        $page = Livewire::test(ListWorkflowRuns::class);
+        $options = $page->instance()->getTable()->getFilter('status')->getOptions();
+        foreach (\Leek\FilamentWorkflows\Enums\RunStatus::cases() as $status) {
+            $this->assertSame($status->getLabel(), $options[$status->value] ?? null);
+        }
+        $this->assertSame('Поток', $page->instance()->getTable()->getColumn('workflow_name')->getLabel());
+        $page->set('tableFilters.status.values', ['running']);
+        $this->assertSame([3], $page->instance()->getTableRecords()->pluck('id')->all());
+    }
+
+    public function test_start_sort_uses_the_same_timestamp_shown_in_the_column(): void
+    {
+        DB::table('workflow_runs')->where('id', 1)->update(['started_at' => now()->subMinutes(1)]);
+        DB::table('workflow_runs')->where('id', 2)->update(['started_at' => now()->subDays(1)]);
+        $page = Livewire::test(ListWorkflowRuns::class)->sortTable('started_at', 'asc');
+        $this->assertSame([2, 3, 4, 1], $page->instance()->getTableRecords()->pluck('id')->all());
+        $page->sortTable('started_at', 'desc');
+        $this->assertSame([1, 4, 3, 2], $page->instance()->getTableRecords()->pluck('id')->all());
+    }
+
+    public function test_entity_filter_does_not_turn_an_invalid_id_into_another_record(): void
+    {
+        DB::table('workflow_runs')->where('id', 1)->update(['triggerable_id' => 13]);
+        $page = Livewire::test(ListWorkflowRuns::class)->set('tableFilters.entity_id.value', '13');
+        $this->assertSame([1], $page->instance()->getTableRecords()->pluck('id')->all());
+        foreach (['1e3', '-13', '1.3'] as $value) {
+            $page->set('tableFilters.entity_id.value', $value);
+            $this->assertSame([], $page->instance()->getTableRecords()->pluck('id')->all());
+        }
     }
 
     public function test_live_filter_has_an_empty_state_and_can_be_cleared(): void

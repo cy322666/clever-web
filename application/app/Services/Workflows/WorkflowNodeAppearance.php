@@ -16,6 +16,7 @@ final class WorkflowNodeAppearance
     {
         $controls = [
             'condition' => 'arrows-split', 'control-condition' => 'arrows-split',
+            'workflow_switch' => 'switch',
             'workflow_loop' => 'arrows-clockwise', 'workflow_filter_list' => 'funnel',
             'workflow_delay' => 'clock', 'workflow_error' => 'x',
         ];
@@ -71,7 +72,7 @@ final class WorkflowNodeAppearance
     private static function actionTone(string $type, ?string $modifier): string
     {
         return match ($type) {
-            'condition', 'control-condition' => 'condition',
+            'condition', 'control-condition', 'workflow_switch' => 'condition',
             'workflow_loop' => 'loop',
             'workflow_filter_list' => 'filter',
             'workflow_delay' => 'delay',

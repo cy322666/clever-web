@@ -134,7 +134,8 @@
             'действие узел',
         ]));
 
-        if (in_array($type, ['control-condition', 'workflow_loop', 'workflow_set_variable', 'workflow_javascript', 'workflow_delay', 'workflow_error', 'http_request'], true)) {
+        if ($type === 'workflow_switch') $action['search_text'] .= ' свитч переключатель ветвление развилка';
+        if (in_array($type, ['control-condition', 'workflow_switch', 'workflow_loop', 'workflow_set_variable', 'workflow_javascript', 'workflow_delay', 'workflow_error', 'http_request'], true)) {
             $logicActions[] = $action;
             continue;
         }

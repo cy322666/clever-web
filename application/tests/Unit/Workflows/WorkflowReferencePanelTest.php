@@ -126,8 +126,11 @@ class WorkflowReferencePanelTest extends TestCase
         $this->assertStringContainsString('x-on:click="showOptions(item)"', $html);
         $this->assertStringContainsString('x-on:click="copy(item.id,', $html);
         $this->assertStringContainsString('x-on:click="copy(item.value)"', $html);
-        $this->assertStringContainsString('>Воронки</span>', $html);
-        $this->assertStringContainsString('>Переменные</span>', $html);
+        $this->assertStringContainsString('<select aria-label="Категории справочника"', $html);
+        $this->assertStringContainsString('selectType($event.target.value)', $html);
+        $this->assertStringContainsString('<option value="Воронки">Воронки</option>', $html);
+        $this->assertStringContainsString('<option value="Переменные">Переменные</option>', $html);
+        $this->assertStringNotContainsString('workflow-variable-browser__categories', $html);
         $this->assertStringNotContainsString('workflow-variable-browser__details', $html);
     }
 

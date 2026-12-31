@@ -8,6 +8,7 @@ use App\Models\Core\Account;
 use App\Models\Workflows\WorkflowRun;
 use App\Models\Workflows\WorkflowRunEntity;
 use App\Services\Workflows\WorkflowNodeCatalog;
+use App\Services\Workflows\WorkflowTriggerCard;
 use App\Workflows\Triggers\AmoCrmWebhookTriggerCatalog;
 use App\Workflows\Triggers\GenericWebhookTrigger;
 use App\Workflows\Triggers\WorkflowCompletedTrigger;
@@ -77,20 +78,12 @@ class WorkflowRunResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $workflowId = request()->integer('workflow_id');
-
-        $query = parent::getEloquentQuery()
+        return parent::getEloquentQuery()
             ->when(! (bool) Auth::user()?->is_root, fn (Builder $query): Builder => $query->where('user_id', Auth::id()))
             ->with(['workflow', 'owner.accounts'])
             ->when(static::hasEntityIndexTable(), fn (Builder $query): Builder => $query->with([
                 'entityLinks' => fn ($query) => $query->where('source', 'trigger')->whereNull('workflow_run_step_id'),
             ]));
-
-        if ($workflowId > 0) {
-            $query->where('workflow_id', $workflowId);
-        }
-
-        return $query;
     }
 
     public static function debugUrl(WorkflowRun $run): ?string
@@ -117,8 +110,9 @@ class WorkflowRunResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('workflow_name')
-                    ->label('Сценарий')
-                    ->state(fn (WorkflowRun $record): string => (string) ($record->workflow?->name ?: 'Сценарий удалён'))
+                    ->label('Поток')
+                    ->wrap()
+                    ->state(fn (WorkflowRun $record): string => (string) ($record->workflow?->name ?: 'Поток удалён'))
                     ->description(fn (WorkflowRun $record): ?string => (bool) Auth::user()?->is_root
                         ? ($record->owner?->accounts?->first()?->subdomain ?: $record->owner?->email)
                         : null)
@@ -136,6 +130,7 @@ class WorkflowRunResource extends Resource
 
                 TextColumn::make('trigger_entity')
                     ->label('Сущность')
+                    ->placeholder('Нет')
                     ->alignCenter()
                     ->state(fn (WorkflowRun $record): ?string => static::triggerEntity($record)['label'] ?? null)
                     ->url(fn (WorkflowRun $record): ?string => static::triggerEntity($record)['url'] ?? null)
@@ -148,7 +143,9 @@ class WorkflowRunResource extends Resource
                     ->label('Начало')
                     ->alignCenter()
                     ->state(fn (WorkflowRun $record): string => static::startedDescription($record))
-                    ->sortable()
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query
+                        ->orderBy(\Illuminate\Support\Facades\DB::raw('coalesce(workflow_runs.started_at, workflow_runs.created_at)'), $direction)
+                        ->orderBy('workflow_runs.id', $direction))
                     ->inline()
                     ->extraCellAttributes(static::compactCellAttributes()),
 
@@ -160,6 +157,7 @@ class WorkflowRunResource extends Resource
                     ->extraCellAttributes(static::compactCellAttributes()),
 
             ])
+            ->stackedOnMobile()
             ->recordUrl(fn (WorkflowRun $record): ?string => static::debugUrl($record))
             ->recordAction(null)
             ->recordActions([])
@@ -172,11 +170,7 @@ class WorkflowRunResource extends Resource
                     ->label('Статус')
                     ->placeholder('Статус')
                     ->modifyFormFieldUsing(fn (Select $field): Select => $field->hiddenLabel())
-                    ->options([
-                        RunStatus::COMPLETED->value => 'Завершен',
-                        RunStatus::PENDING->value => 'Ожидает',
-                        RunStatus::FAILED->value => 'Ошибка',
-                    ])
+                    ->options(RunStatus::class)
                     ->multiple(),
 
                 SelectFilter::make('workflow_id')
@@ -211,11 +205,11 @@ class WorkflowRunResource extends Resource
             ->filtersFormColumns(['default' => 2, 'lg' => 4])
             ->hiddenFilterIndicators()
             ->deferFilters(false)
-            ->persistFiltersInSession()
+            ->persistFiltersInSession(fn ($livewire): bool => ! $livewire->historyWorkflowId && ! $livewire->historyErrorsOnly)
             ->toolbarActions([])
             ->emptyStateIcon('heroicon-o-play-circle')
             ->emptyStateHeading('Запусков пока нет')
-            ->emptyStateDescription('Здесь появятся выполнения сценариев текущего аккаунта.');
+            ->emptyStateDescription('Здесь появятся запуски потоков текущего аккаунта.');
     }
 
     public static function runDuration(WorkflowRun $run): string
@@ -317,17 +311,25 @@ class WorkflowRunResource extends Resource
     /** @return array{label: string, url: string}|null */
     public static function triggerEntity(WorkflowRun $run): ?array
     {
-        // Only the initiating entity belongs here, never an entity changed by a later step.
-        $indexed = static::firstEntityLink($run, 'trigger');
         $trigger = (array) data_get($run->context_data, 'trigger_data', []);
-        $type = (string) ($indexed?->entity_type ?: ($trigger['entity'] ?? ''));
-        $item = (array) ($trigger[$type] ?? $trigger['item'] ?? []);
-        $id = (int) ($indexed?->entity_id ?: (($trigger['action'] ?? '') === 'note'
-            ? ($item['element_id'] ?? null)
-            : ($item['id'] ?? null)));
-
-        if ($id <= 0) {
-            return null;
+        $card = WorkflowTriggerCard::fromData($trigger);
+        if ($card !== null) {
+            $type = $card['type'];
+            $id = $card['id'];
+        } else {
+            // Old indexes may contain both the note id and its parent as cards of the same type.
+            if (($trigger['action'] ?? '') === 'note') {
+                return null;
+            }
+            $indexed = static::entityLinks($run)
+                ->where('source', 'trigger')
+                ->whereIn('entity_type', ['lead', 'contact', 'company', 'customer'])
+                ->unique(fn (WorkflowRunEntity $entity) => $entity->entity_type.':'.$entity->entity_id);
+            if ($indexed->count() !== 1) {
+                return null;
+            }
+            $type = $indexed->first()->entity_type;
+            $id = $indexed->first()->entity_id;
         }
 
         $url = static::amoEntityUrl($type, $id, (int) $run->user_id, $run);
@@ -605,9 +607,9 @@ class WorkflowRunResource extends Resource
 
     private static function applyEntityIdSearch(Builder $query, string $search): Builder
     {
-        $entityId = preg_replace('/\D+/', '', $search);
+        $entityId = ltrim(trim($search), '0');
 
-        if ($entityId === '') {
+        if (! ctype_digit($entityId) || (string) (int) $entityId !== $entityId) {
             return $query->whereKey(0);
         }
 

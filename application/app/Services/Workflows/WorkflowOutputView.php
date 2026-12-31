@@ -13,10 +13,14 @@ final class WorkflowOutputView
 
     public static function conditionBranch(array $result): ?string
     {
-        if (! in_array($result['type'] ?? '', ['condition', 'control-condition'], true)
+        if (!WorkflowGraph::branching($result)
             || in_array($result['status'] ?? null, ['error', 'failed', 'validation_error', 'running', 'pending'], true)) return null;
 
         $output = $result['output'] ?? [];
+        if (WorkflowGraph::switchNode($result)) {
+            if (($result['status'] ?? null) === 'skipped') return 'Иначе';
+            return is_string($output['label'] ?? null) ? $output['label'] : null;
+        }
         $passed = is_array($output) ? ($output['passed'] ?? null) : null;
         $passed ??= $result['condition_result'] ?? null;
         if (is_bool($passed)) return $passed ? 'Да' : 'Нет';
@@ -89,13 +93,14 @@ final class WorkflowOutputView
 
     public static function triggerPath(array $input, string $path, mixed $default = null): mixed
     {
+        $path = WorkflowValuePath::segments($path);
         // Keep saved widget expressions working while exposing only user.*.
         if (in_array($input['source'] ?? null, ['amocrm-list-bulk', 'amocrm-button'], true)
-            && ($path === 'initiator' || str_starts_with($path, 'initiator.'))) {
-            $path = 'user'.substr($path, strlen('initiator'));
+            && ($path[0] ?? null) === 'initiator') {
+            $path[0] = 'user';
         }
         $visible = self::trigger($input);
-        if ($path === '') return $visible;
+        if ($path === []) return $visible;
         $missing = new \stdClass;
         $found = WorkflowValuePath::get($visible, $path, $missing);
         if ($found !== $missing) return $found;
@@ -154,17 +159,18 @@ final class WorkflowOutputView
 
     public static function actionPath(mixed $output, string $path, mixed $default = null): mixed
     {
+        $path = WorkflowValuePath::segments($path);
         // A list is shown as its items, but its public counters remain addressable.
         // Otherwise $("Фильтр списка").count resolves to null after projection.
         if (is_array($output) && isset($output['items']) && is_array($output['items'])
-            && in_array($path, ['count', 'input_count', 'has_matches', 'has_more'], true)
-            && array_key_exists($path, $output)) {
-            return $output[$path];
+            && count($path) === 1 && in_array($path[0], ['count', 'input_count', 'has_matches', 'has_more'], true)
+            && array_key_exists($path[0], $output)) {
+            return $output[$path[0]];
         }
         $value = self::value($output);
         // Saved short expressions may still address the old singleton response array.
-        if (self::isSingleEntityCreation($output) && ($path === '0' || str_starts_with($path, '0.'))) {
-            $path = $path === '0' ? '' : substr($path, 2);
+        if (self::isSingleEntityCreation($output) && ($path[0] ?? null) === '0') {
+            array_shift($path);
         }
         return WorkflowValuePath::get($value, $path, $default);
     }

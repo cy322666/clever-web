@@ -34,7 +34,15 @@ final class WorkflowExecutionGraph
             };
             $definition = ['trigger' => ['type' => $triggerType, 'name' => 'Запуск'], 'actions' => []];
             foreach ($results as $result) {
-                $definition['actions'][$result['id']] = ['id' => $result['id'], 'type' => $result['type'], 'config' => []];
+                $config = [];
+                if (WorkflowGraph::switchNode($result)) {
+                    // The recorded port still needs an anchor when the full definition has expired.
+                    $port = $result['output']['port'] ?? null;
+                    if ($port !== 'fallback' && \App\Workflows\Actions\WorkflowSwitchAction::validPort($port)) {
+                        $config['conditions'][] = ['id' => $port, 'label' => $result['output']['label'] ?? ''];
+                    }
+                }
+                $definition['actions'][$result['id']] = ['id' => $result['id'], 'type' => $result['type'], 'config' => $config];
             }
             $definition['actions'] = array_values($definition['actions']);
         }
@@ -53,6 +61,10 @@ final class WorkflowExecutionGraph
                 }
                 $port = $previous && self::condition($previous['type'])
                     ? ((bool) ($previous['output']['passed'] ?? false) ? 'yes' : 'no') : 'output';
+                if ($previous && WorkflowGraph::switchNode($previous)) {
+                    $port = $previous['status'] === 'skipped' ? 'fallback' : ($previous['output']['port'] ?? null);
+                    if (!\App\Workflows\Actions\WorkflowSwitchAction::validPort($port)) $port = 'output';
+                }
                 $graph['edges'][] = ['sourceId' => $source, 'sourcePort' => $port, 'targetId' => $node['id'], 'active' => true];
                 $source = $node['id'];
                 $previous = $node['result'];
@@ -114,6 +126,11 @@ final class WorkflowExecutionGraph
             $source = $resultsById[substr($edge['sourceId'], 7)] ?? null;
             $target = $resultsById[substr($edge['targetId'], 7)] ?? null;
             $edge['active'] = $target && ($edge['sourceId'] === $startId || $source);
+            if ($source && WorkflowGraph::switchNode($source)) {
+                $port = $source['status'] === 'skipped' ? 'fallback' : ($source['output']['port'] ?? null);
+                $edge['active'] = in_array($source['status'], ['completed', 'success', 'skipped'], true)
+                    && $edge['sourcePort'] === $port;
+            }
             if ($source && in_array($edge['sourcePort'], ['yes', 'no'], true)) {
                 $passed = $source['status'] === 'skipped' ? true : ($source['output']['passed'] ?? $source['condition_result'] ?? null);
                 $decided = in_array($source['status'], ['completed', 'success', 'skipped'], true) && $passed !== null;
@@ -133,8 +150,8 @@ final class WorkflowExecutionGraph
             $branch = WorkflowOutputView::conditionBranch($result);
             $result['display_output'] = ($result['output_recorded'] ?? true) === false
                 ? ['message' => 'Выходные данные не сохранены или срок их хранения истёк.']
-                : (in_array($result['type'] ?? '', ['condition', 'control-condition'], true)
-                    ? ($branch ? 'Ветка «'.$branch.'»' : ['message' => 'Ветка не записана.'])
+                : (WorkflowGraph::branching($result)
+                    ? ($branch !== null ? 'Ветка «'.$branch.'»' : ['message' => 'Ветка не записана.'])
                     : WorkflowOutputView::displayValue($output));
             $result['display_responses'] = array_map(fn ($exchange) => WorkflowOutputView::entity($exchange['response']['body'] ?? null), $output['amo_exchange'] ?? []);
             $result['display_input'] ??= ['message' => 'Входные данные этого шага не записаны.'];

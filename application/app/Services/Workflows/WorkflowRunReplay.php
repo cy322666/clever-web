@@ -33,7 +33,7 @@ final class WorkflowRunReplay
             foreach ($result['iteration'] ?? [] as $round) {
                 if (!isset($rounds[$round['node']]) || $rounds[$round['node']]['index'] !== $round['index']) continue 2;
             }
-            if (($result['output_recorded'] ?? true) === false) continue;
+            if (($result['status'] ?? '') === 'skipped' || ($result['output_recorded'] ?? true) === false) continue;
             $context['step_outputs'][$result['id']] = $result['output'] ?? [];
             if (($result['type'] ?? '') === 'workflow_set_variable') {
                 $context['variables']['_workflow_values'] = array_replace($context['variables']['_workflow_values'], $result['output'] ?? []);

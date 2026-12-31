@@ -1,5 +1,7 @@
 const fields = {responsible_user_id: 'owner', pipeline_id: 'pipeline', status_id: 'stage'};
+export const hasConditionFields = type => ['control-condition', 'condition', 'workflow_switch'].includes(type);
 const operators = ['equals', 'not_equals', 'in', 'not_in'];
+const listOperators = {contains: 'in', not_contains: 'not_in'};
 const multiple = rule => ['in', 'not_in'].includes(rule.operator);
 const ids = values => [...new Set((Array.isArray(values) ? values : []).map(id => String(id).trim()).filter(Boolean))];
 
@@ -60,25 +62,33 @@ function staffRows(staff, currentGroup) {
 }
 
 export function conditionPicker(local, path) {
-    if (!['control-condition', 'condition'].includes(local.type) || !/^conditions\.\d+\.right$/.test(path)) return null;
+    if (!hasConditionFields(local.type) || !/^conditions\.\d+\.right$/.test(path)) return null;
     const base = path.slice(0, -6);
     const current = () => local.value(base);
     return {
-        active:false, open:false, query:'', manual:false, kind:'', pipeline:'', selected:[], groups:[], rows:[], pipelines:[],
+        open:false, query:'', manual:false, kind:'', pipeline:'', selected:[], groups:[], rows:[], pipelines:[],
+        offerList:false, needsField:false, missingDirectory:false,
+        get active() { return Boolean(this.kind && (!this.offerList || this.open)); },
         sync() {
             const rule = current(), field = conditionField(rule?.left);
             const {staff = [], pipelines = []} = local.boot.conditionDictionaries ?? local.boot.references?.conditionDictionaries ?? {};
-            if (this.left !== rule?.left || !operators.includes(rule?.operator)) {
+            const available = field?.kind === 'owner' ? staff : pipelines;
+            const alternate = Object.hasOwn(listOperators, rule?.operator);
+            const supported = field && (alternate || operators.includes(rule.operator));
+            const literal = supported && !Array.isArray(rule.right) && /^[\d,\s]*$/.test(String(rule.right ?? ''));
+            this.needsField = Boolean(rule && multiple(rule) && !String(rule.left ?? '').trim());
+            this.missingDirectory = Boolean(literal && !available.length && !rule.selection);
+            const enabled = supported && ((!alternate && rule.selection) || (literal && available.length));
+            if (!enabled || this.left !== rule?.left || (alternate && rule.operator !== this.operator)) {
                 this.manual = false;
                 this.close();
                 this.pipeline = '';
             }
             this.left = rule?.left;
-            const available = field?.kind === 'owner' ? staff : pipelines;
-            this.active = Boolean(field && operators.includes(rule.operator) && (rule.selection ||
-                (available.length && !Array.isArray(rule.right) && /^[\d,\s]*$/.test(String(rule.right ?? '')))));
-            if (!this.active) return;
-            this.kind = field.kind;
+            this.operator = rule?.operator;
+            this.offerList = Boolean(enabled && alternate);
+            this.kind = enabled ? field.kind : '';
+            if (!enabled) return;
             this.selected = ids(rule.selection?.ids ?? String(rule.right ?? '').split(','));
             this.groups = ids(rule.selection?.group_ids);
             const sources = local.sources();
@@ -90,10 +100,13 @@ export function conditionPicker(local, path) {
                 this.sampleName = [person?.name, person?.group_name].filter(Boolean).join(' · ');
                 this.rows = staffRows(staff, this.sampleGroup);
             } else if (this.kind === 'stage') {
-                const candidates = pipelines.filter(p => p.statuses.some(row => this.selected.includes(String(row.id))));
-                this.pipeline = String(rule.selection?.pipeline_id || this.pipeline ||
-                    (candidates.length === 1 && candidates[0].id) || sampleValue(field.pipeline, sources) ||
-                    (pipelines.length === 1 && pipelines[0].id) || '');
+                // The same final stage can belong to several pipelines. A legacy list
+                // can only be scoped to a pipeline that contains every selected ID.
+                const candidates = pipelines.filter(p => this.selected.every(id =>
+                    p.statuses.some(row => String(row.id) === id)));
+                const preferred = this.pipeline || sampleValue(field.pipeline, sources);
+                this.pipeline = String(rule.selection?.pipeline_id || (candidates.length === 1
+                    ? candidates[0].id : candidates.find(p => String(p.id) === preferred)?.id) || this.pipeline);
                 this.loadStages();
             } else this.rows = pipelines;
         },
@@ -103,6 +116,10 @@ export function conditionPicker(local, path) {
         get placeholder() {
             return {owner:'Выберите сотрудников или отдел', stage:'Выберите этапы', pipeline:'Выберите воронки'}[this.kind];
         },
+        get actionLabel() {
+            return {owner:'Выбрать сотрудников или отдел', stage:'Выбрать этапы', pipeline:'Выбрать воронки'}[this.kind];
+        },
+        get listLabel() { return this.operator === 'not_contains' ? 'Не в списке' : 'В списке'; },
         get filtered() {
             const q = this.query.trim().toLowerCase();
             if (!q) return this.rows;
@@ -114,6 +131,11 @@ export function conditionPicker(local, path) {
         },
         get chips() {
             const names = new Map(this.rows.map(row => [(row.department ? 'g' : 'i') + row.id, row.name]));
+            if (this.kind === 'stage' && this.selected.some(id => !names.has('i'+id))) {
+                for (const pipeline of this.pipelines) for (const stage of pipeline.statuses) {
+                    if (!names.has('i'+stage.id)) names.set('i'+stage.id, stage.name);
+                }
+            }
             return [...this.groups.map(id => ({id, department:true, name:names.get('g'+id) || 'Отдел #' + id})),
                 ...this.selected.map(id => ({id, name:names.get('i'+id) || '#' + id}))];
         },
@@ -125,11 +147,24 @@ export function conditionPicker(local, path) {
             return (pipeline ? pipeline.name + ' · ' : '') + labels.join(', ');
         },
         close() { this.open = false; this.query = ''; },
+        reveal(panel) {
+            const form = panel.closest('.workflow-inspector__fields');
+            if (!form || !this.open) return;
+            const box = panel.getBoundingClientRect(), view = form.getBoundingClientRect();
+            // Keep the action row reachable when the menu opens below a later condition.
+            const offset = Math.min(box.top - view.top, box.bottom - view.bottom + 8);
+            if (offset > 0) form.scrollTop += offset;
+        },
+        finish() {
+            // Make the existing ID list an exact match only after explicit confirmation.
+            if (this.offerList && this.selected.length) local.set(base, {...current(), operator:listOperators[this.operator]});
+            this.close();
+        },
         setPipeline(id) {
             this.pipeline = id;
             this.query = '';
             this.loadStages();
-            if (this.selected.length) this.write([], []);
+            if (this.selected.length && current().selection?.pipeline_id) this.write([], []);
         },
         checked(row) {
             return row.department ? this.groups.includes(row.id) : this.selected.includes(String(row.id)) || this.groups.includes(row.group);
@@ -142,10 +177,13 @@ export function conditionPicker(local, path) {
         },
         write(selected, groups) {
             const rule = {...current(), right:selected.join(', ')};
-            // An old list may span pipelines. Removing a chip must not invent a pipeline.
-            if ((!selected.length && !groups.length) || (this.kind === 'stage' && !this.pipeline)) delete rule.selection;
+            if (this.offerList) rule.operator = listOperators[this.operator];
+            if (!multiple(rule) && (groups.length || selected.length > 1)) rule.operator = rule.operator === 'not_equals' ? 'not_in' : 'in';
+            // Browsing another pipeline must not silently narrow an old list spanning pipelines.
+            const unscoped = this.kind === 'stage' && !rule.selection?.pipeline_id &&
+                (!this.pipeline || selected.some(id => !this.rows.some(row => String(row.id) === id)));
+            if ((!selected.length && !groups.length) || unscoped) delete rule.selection;
             else {
-                if (!multiple(rule) && (groups.length || selected.length > 1)) rule.operator = rule.operator === 'not_equals' ? 'not_in' : 'in';
                 rule.selection = {kind:this.kind, ids:[...selected]};
                 if (this.kind === 'owner') rule.selection.group_ids = [...groups];
                 if (this.kind === 'stage') {

@@ -110,6 +110,11 @@ class AppPanelProvider extends PanelProvider
                             NavigationItem::make('Market')
                                 ->label('Интеграции')
                                 ->icon('heroicon-o-squares-2x2')
+                                ->activeWhen(fn (): bool => request()->routeIs(
+                                    'filament.app.resources.workflows.*',
+                                    'filament.app.resources.workflow-*',
+                                    'filament.app.pages.workflow-help',
+                                ))
                                 ->url(fn (): string => Dashboard::getUrl()),
 
 //архив
@@ -122,6 +127,7 @@ class AppPanelProvider extends PanelProvider
                             NavigationItem::make('WorkflowAdmin')
                                 ->label('Админ потоков')
                                 ->icon('heroicon-o-shield-check')
+                                ->activeWhen(fn (): bool => request()->routeIs(WorkflowAdmin::getRouteName()))
                                 ->visible(fn (): bool => (bool) auth()->user()?->is_root)
                                 ->url(fn (): string => WorkflowAdmin::getUrl()),
                         ]),

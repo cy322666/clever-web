@@ -2,6 +2,7 @@
 
 namespace App\Services\Workflows;
 
+use App\Workflows\Actions\WorkflowSwitchAction;
 use InvalidArgumentException;
 
 /** Optional explicit connections; definitions without them retain their original tree semantics. */
@@ -36,6 +37,10 @@ final class WorkflowGraph
         return in_array($step['type'] ?? '', ['condition', 'control-condition'], true);
     }
 
+    public static function switchNode(array $step): bool { return ($step['type'] ?? '') === 'workflow_switch'; }
+
+    public static function branching(array $step): bool { return self::condition($step) || self::switchNode($step); }
+
     public static function loop(array $step): bool { return ($step['type'] ?? '') === 'workflow_loop'; }
 
     public static function terminal(array $step): bool { return ($step['type'] ?? '') === 'workflow_error'; }
@@ -43,7 +48,41 @@ final class WorkflowGraph
     public static function ports(array $step): array
     {
         if (self::terminal($step)) return [];
+        if (self::switchNode($step)) return WorkflowSwitchAction::ports($step['config'] ?? []);
         return self::loop($step) ? ['each', 'done'] : (self::condition($step) ? ['yes', 'no'] : ['output']);
+    }
+
+    /** Only a disabled Switch may take fallback without a recorded decision. */
+    public static function selectedPort(array $step, mixed $output): ?string
+    {
+        if (self::switchNode($step)) {
+            if ($step['disabled'] ?? false) return 'fallback';
+            $port = $output['port'] ?? null;
+            return in_array($port, self::ports($step), true) ? $port : null;
+        }
+        if (self::condition($step)) {
+            if ($step['disabled'] ?? false) return 'yes';
+            return isset($output['passed']) ? ($output['passed'] ? 'yes' : 'no') : null;
+        }
+        return 'output';
+    }
+
+    public static function continuation(array $step, mixed $output): string
+    {
+        // Legacy conditions without a result have always taken the negative branch.
+        return self::selectedPort($step, $output)
+            ?? (self::condition($step) ? 'no' : throw new InvalidArgumentException('Switch не вернул допустимую ветку.'));
+    }
+
+    /** A tree has no way to represent Switch outputs. Never run its sibling nodes in sequence. */
+    public static function assertTreeCompatible(array $steps): void
+    {
+        foreach ($steps as $step) {
+            if (self::switchNode($step)) throw new InvalidArgumentException('Для Switch нужны явные связи веток.');
+            foreach (['true_actions', 'false_actions'] as $branch) {
+                if (!empty($step['config'][$branch])) self::assertTreeCompatible($step['config'][$branch]);
+            }
+        }
     }
 
     public static function connections(array $definition): array
@@ -123,7 +162,17 @@ final class WorkflowGraph
     {
         $nodes = self::nodes($definition['actions'] ?? []);
         $starts = WorkflowStartNodes::all($definition);
-        if (!array_key_exists('connections', $definition)) {
+        $switchPorts = [];
+        if (array_key_exists('connections', $definition)) {
+            foreach ($nodes as $id => $node) {
+                if (!self::switchNode($node['step'])) continue;
+                // Drafts may have incomplete expressions, but connection identities must be unambiguous.
+                $issue = WorkflowSwitchAction::portIssue($node['step']['config'] ?? []);
+                if ($issue !== null) throw new InvalidArgumentException($issue);
+                $switchPorts[$id] = self::ports($node['step']);
+            }
+        } else {
+            self::assertTreeCompatible($definition['actions'] ?? []);
             foreach ($nodes as $node) {
                 if (!self::terminal($node['step'])) continue;
                 $next = explode('.', $node['path']);
@@ -150,7 +199,7 @@ final class WorkflowGraph
             if (isset($nodes[$source]) && self::terminal($nodes[$source]['step'])) {
                 throw new InvalidArgumentException('После ноды «Ошибка» нельзя добавлять продолжение.');
             }
-            $ports = isset($nodes[$source]) ? self::ports($nodes[$source]['step']) : ['output'];
+            $ports = $switchPorts[$source] ?? (isset($nodes[$source]) ? self::ports($nodes[$source]['step']) : ['output']);
             if ((!isset($starts[$source]) && !isset($nodes[$source])) || !isset($nodes[$target]) || !in_array($port, $ports, true)
                 || ($source === $target && $port !== 'done')) {
                 throw new InvalidArgumentException('Связь содержит недоступную ноду или выход.');

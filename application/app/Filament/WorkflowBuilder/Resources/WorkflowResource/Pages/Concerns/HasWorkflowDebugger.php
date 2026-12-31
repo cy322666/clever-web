@@ -130,7 +130,11 @@ trait HasWorkflowDebugger
             $result['error'] = ErrorMessage::forDisplay($result['error']);
         }
 
-        return array_intersect_key($result, array_flip(['status', 'error', 'display_count', 'condition_result']))
+        $summary = array_intersect_key($result, array_flip(['status', 'error', 'display_count', 'condition_result']));
+        if (\App\Services\Workflows\WorkflowGraph::switchNode($result)) {
+            $summary['output'] = array_intersect_key($result['output'] ?? [], ['port' => true, 'label' => true]);
+        }
+        return $summary
             + ['status' => 'error', 'real' => $real];
     }
 
@@ -452,8 +456,8 @@ trait HasWorkflowDebugger
             $result['explanation'] = \App\Services\Workflows\WorkflowExecutionExplanation::forResult($result);
             $result['display_input'] ??= ['message' => 'Входные данные этого шага не записаны.'];
             $branch = \App\Services\Workflows\WorkflowOutputView::conditionBranch($result);
-            $result['display_output'] ??= in_array($result['type'] ?? '', ['condition', 'control-condition'], true)
-                ? ($branch ? 'Ветка «'.$branch.'»' : ['message' => 'Ветка не записана.'])
+            $result['display_output'] ??= \App\Services\Workflows\WorkflowGraph::branching($result)
+                ? ($branch !== null ? 'Ветка «'.$branch.'»' : ['message' => 'Ветка не записана.'])
                 : \App\Services\Workflows\WorkflowOutputView::displayValue($result['output'] ?? []);
             // These are editor settings, not the data that entered the node.
             unset($result['input'], $result['resolved_input']);

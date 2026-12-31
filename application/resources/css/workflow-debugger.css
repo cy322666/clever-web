@@ -62,7 +62,6 @@
 .workflow-debug-settings > p { padding: 18px; color: var(--debug-muted); }
 .workflow-replay-inspector fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .workflow-replay-inspector .fi-sc { row-gap: 12px; }
-.workflow-replay-inspector .fi-fo-repeater-item:not(.fi-fo-repeater-item ~ .fi-fo-repeater-item) { border-top-width: 0 !important; }
 .workflow-replay-inspector .fi-input-wrp { background: var(--inspector-hover); }
 .workflow-replay-inspector .fi-input { width: 100%; min-height: 34px; padding: 6px 10px; opacity: 1; color: var(--inspector-muted); cursor: default; }
 .workflow-replay-inspector__empty { color: var(--inspector-muted); }

@@ -50,6 +50,21 @@ class WorkflowNodeAppearanceTest extends TestCase
         }
     }
 
+    public function test_switch_in_history_renders_named_ports_in_rule_order_with_escaped_labels(): void
+    {
+        $html = Blade::render('<x-filament-workflows::workflows.action-card :action="$action" :read-only="true"/>', [
+            'action' => ['id' => 'sw', 'type' => 'workflow_switch', 'name' => 'Switch', 'config' => [
+                'conditions' => [['id' => 'case_z', 'label' => '<Заказ>'], ['id' => 'case_b']],
+            ]],
+        ]);
+        preg_match_all('/data-switch-port="([^"]+)"/', $html, $ports);
+        $this->assertSame(['case_z', 'case_b', 'fallback'], $ports[1]);
+        $this->assertStringContainsString('&lt;Заказ&gt;', $html);
+        $this->assertStringContainsString('Ветка 2', $html);
+        $this->assertStringContainsString('Иначе', $html);
+        $this->assertStringNotContainsString('<Заказ>', $html);
+    }
+
     public function test_javascript_node_shows_its_language_instead_of_a_generic_code_symbol(): void
     {
         foreach ([false, true] as $disabled) {

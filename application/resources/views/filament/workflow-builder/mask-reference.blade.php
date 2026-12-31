@@ -55,36 +55,28 @@
         ['value' => '{{lead.tags:join(, )}}', 'id' => null, 'label' => 'Соединить список', 'options' => []],
     ];
     $reference = array_map('array_values', array_filter($reference));
-    $categoryIcons = [
-        'Воронки' => 'heroicon-o-funnel', 'Поля' => 'heroicon-o-list-bullet', 'Переменные' => 'heroicon-o-code-bracket',
-        'Модификаторы' => 'heroicon-o-adjustments-horizontal', 'Ответственные' => 'heroicon-o-user',
-        'Группы пользователей' => 'heroicon-o-user-group',
-    ];
 @endphp
 <div class="workflow-variable-browser" wire:key="workflow-reference-{{ sha1(serialize($reference)) }}" x-data="workflowVariableBrowser(@js($reference))">
-    <nav class="workflow-variable-browser__categories" aria-label="Категории справочника">
-        <p>Категории</p>
-        @foreach(array_keys($reference) as $category)
-            <button type="button" x-on:click="selectType(@js($category))" x-bind:aria-pressed="type === @js($category)">
-                <x-filament::icon :icon="$categoryIcons[$category] ?? 'heroicon-o-rectangle-stack'" class="h-4 w-4"/>
-                <span>{{ $category }}</span>
-            </button>
-        @endforeach
-    </nav>
+    <label class="workflow-variable-browser__category">
+        <span aria-hidden="true" x-text="type"></span>
+        <x-filament::icon icon="heroicon-m-chevron-down" class="h-4 w-4"/>
+        <select aria-label="Категории справочника" x-bind:value="type" x-on:change="selectType($event.target.value)">
+            @foreach(array_keys($reference) as $category)
+                <option value="{{ $category }}">{{ $category }}</option>
+            @endforeach
+        </select>
+    </label>
     <section class="workflow-variable-browser__results" aria-label="Записи справочника">
-        <label class="workflow-node-library__search">
+        <label class="workflow-variable-browser__search">
             <x-filament::icon icon="heroicon-o-magnifying-glass" class="h-4 w-4"/>
             <input data-workflow-reference-search x-model="query" type="search" placeholder="Поиск по названию или ID" aria-label="Поиск по названию или ID" autocomplete="off">
         </label>
-        <div x-show="selected" class="workflow-variable-browser__breadcrumb">
-            <button type="button" x-on:click="showOptions(null)" x-bind:aria-label="'Назад: ' + type">
-                <x-filament::icon icon="heroicon-m-chevron-left" class="h-4 w-4"/><span x-text="type"></span>
-            </button>
-            <span aria-hidden="true">/</span>
+        <button type="button" x-show="selected" class="workflow-variable-browser__breadcrumb" x-on:click="showOptions(null)"
+                x-bind:aria-label="'Назад к списку: ' + type" x-bind:title="selected?.label">
+            <x-filament::icon icon="heroicon-m-chevron-left" class="h-4 w-4"/>
             <span x-text="selected?.label"></span>
-        </div>
-        <p class="workflow-variable-browser__section-title" x-text="selected ? (type === 'Воронки' ? 'Этапы' : 'Значения поля') : type"></p>
-        <ul class="workflow-variable-browser__items" x-ref="items">
+        </button>
+        <ul class="workflow-variable-browser__items" x-ref="items" x-bind:aria-label="selected ? (type === 'Воронки' ? 'Этапы' : 'Значения поля') : type">
             <template x-for="item in items" :key="JSON.stringify([type, selected?.id, item.group, item.id, item.value])">
                 <li class="workflow-variable-browser__row">
                     <div class="workflow-variable-browser__entry">
@@ -95,24 +87,24 @@
                         <small x-show="item.group" x-text="item.group"></small>
                         <code x-show="item.value && !item.id" x-text="item.value"></code>
                     </div>
-                    <code x-show="item.id" class="workflow-variable-browser__id" x-text="'ID ' + item.id"></code>
                     <div class="workflow-variable-browser__actions">
                         <button x-show="item.id" type="button" title="Копировать ID" x-bind:aria-label="'Копировать ID: ' + item.label"
                             x-bind:data-copied="copied === 'id:' + item.id" x-on:click="copy(item.id, 'id:' + item.id)">
-                            <x-filament::icon icon="heroicon-o-document-duplicate" class="h-4 w-4"/>
+                            <code x-text="item.id"></code>
+                            <x-filament::icon x-show="copied !== 'id:' + item.id" icon="heroicon-o-document-duplicate" class="h-4 w-4"/>
+                            <x-filament::icon x-show="copied === 'id:' + item.id" icon="heroicon-m-check" class="h-4 w-4"/>
                         </button>
                         <button x-show="item.value" type="button" title="Копировать переменную" x-bind:aria-label="'Копировать переменную: ' + item.label"
                             x-bind:data-copied="copied === item.value" x-on:click="copy(item.value)">
-                            <x-filament::icon icon="heroicon-o-clipboard-document" class="h-4 w-4"/>
+                            <x-filament::icon x-show="copied !== item.value" icon="heroicon-o-code-bracket" class="h-4 w-4"/>
+                            <x-filament::icon x-show="copied === item.value" icon="heroicon-m-check" class="h-4 w-4"/>
                         </button>
                     </div>
                 </li>
             </template>
             <li x-show="!items.length" class="workflow-variable-browser__empty">Ничего не найдено</li>
         </ul>
-        <div class="workflow-variable-browser__footer">
-            <x-filament::link :href="\App\Services\Workflows\WorkflowDocumentationLinks::BASE_URL.'/data'" target="_blank" rel="noopener noreferrer" size="sm" icon="heroicon-o-question-mark-circle">Переменные и маски</x-filament::link>
-            <span role="status" x-text="copyError ? 'Не удалось скопировать' : copied ? 'Скопировано' : ''"></span>
-        </div>
+        <span role="status" x-bind:class="copyError ? 'workflow-variable-browser__error' : 'sr-only'"
+              x-text="copyError ? 'Не удалось скопировать' : copied ? 'Скопировано' : ''"></span>
     </section>
 </div>

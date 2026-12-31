@@ -989,6 +989,11 @@ class WorkflowAmoCrmActionExecutor
         }
 
         $data = $context?->getTriggerData() ?? [];
+        $card = WorkflowTriggerCard::fromData($data);
+        if ($card !== null && in_array($card['type'], $allowed, true)) {
+            return $card['type'];
+        }
+
         $candidate = $this->singularEntity((string)(
             Arr::get($data, 'entity')
             ?: Arr::get($data, 'item.entity_type')
@@ -1037,7 +1042,17 @@ class WorkflowAmoCrmActionExecutor
         }
 
         $data = $context?->getTriggerData() ?? [];
+        $card = WorkflowTriggerCard::fromData($data);
+        if ($card !== null && $card['type'] === $entity) {
+            return $card['id'];
+        }
+
         $triggerEntity = $this->singularEntity((string)(Arr::get($data, 'entity') ?: Arr::get($data, 'item.entity_type') ?: ''));
+        if (($data['action'] ?? '') === 'note' && $triggerEntity === $entity) {
+            // Never use a note's own id as a fallback when its parent is missing.
+            return 0;
+        }
+
         $triggerId = $this->numericId(Arr::get($data, $entity . '.id'))
             ?: ($triggerEntity === $entity
                 ? ($this->numericId(Arr::get($data, 'item.id'))

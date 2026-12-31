@@ -475,4 +475,18 @@ class WorkflowRunReplayTest extends TestCase
         $this->assertSame(77, $beforeSave['variables']['found_contact_1_id']);
         $this->assertNull($beforeSave['variables']['found_contact_1']['data']);
     }
+
+    public function test_skipped_steps_do_not_overwrite_variables_or_supply_fake_output(): void
+    {
+        $results = [
+            ['id' => 'checked', 'type' => 'control-condition', 'status' => 'completed', 'output' => ['passed' => true]],
+            ['id' => 'off', 'type' => 'control-condition', 'status' => 'skipped', 'output' => ['reason' => 'node_disabled']],
+            ['id' => 'set', 'type' => 'workflow_set_variable', 'status' => 'skipped', 'output' => ['reason' => 'node_disabled']],
+            ['id' => 'next', 'status' => 'completed', 'output' => []],
+        ];
+        $context = WorkflowRunReplay::contextAt([], $results, 3, 'next');
+        $this->assertSame(['checked' => ['passed' => true]], $context['step_outputs']);
+        $this->assertSame(['passed' => true], $context['variables']['condition_result']);
+        $this->assertSame([], $context['variables']['_workflow_values']);
+    }
 }

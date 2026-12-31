@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Workflows\Triggers;
 
 use App\Services\Workflows\WorkflowNodeCatalog;
+use App\Services\Workflows\WorkflowTriggerCard;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
 use Filament\Schemas\Components\Component;
@@ -162,14 +163,7 @@ abstract class AmoCrmWebhookTrigger implements BaseTrigger
             $data['item'] = $item;
             $data[static::action()] = $item;
 
-            if (static::action() === 'note') {
-                $data['note'] = $item;
-                $data[static::entity()] = array_replace($item, [
-                    'id' => Arr::get($item, 'element_id', Arr::get($item, 'id')),
-                ]);
-            } else {
-                $data[static::entity()] = $item;
-            }
+            $data[static::entity()] = WorkflowTriggerCard::entityAlias(static::action(), $item);
 
             if (static::entity() === 'chat_template_review') {
                 $data['chat_template_review'] = $item;

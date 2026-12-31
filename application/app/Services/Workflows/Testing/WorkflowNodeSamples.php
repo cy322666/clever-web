@@ -90,6 +90,8 @@ final class WorkflowNodeSamples
         $add('workflow_javascript', ['javascript_code' => 'return { total: $json.price * 2 };'], ['success' => true, 'output' => ['total' => 246]], 'public', trigger: ['price' => 123]);
         $add('workflow_error', ['message' => 'Не указан телефон контакта.'], ['success' => false, 'error' => 'Не указан телефон контакта.'], 'public');
         $add('workflow_delay', ['seconds' => 1], ['success' => true, 'delay_seconds' => 1, 'simulated' => false, 'output' => ['price' => 123]], 'public', trigger: ['price' => 123]);
+        $add('workflow_switch', ['conditions' => [['id' => 'case_1', 'label' => 'С бюджетом'] + $condition]],
+            ['success' => true, 'output' => ['port' => 'case_1', 'label' => 'С бюджетом']], 'public', trigger: ['price' => 123]);
         $add('workflow_loop', ['items' => '{{ $json.items }}', 'mode' => 'once'], ['success' => true, 'output' => ['_workflow_loop' => true, 'items' => [['id' => 101]], 'input_count' => 2]], 'public', trigger: ['items' => [['id' => 101], ['id' => 102]]]);
         $add('workflow_set_variable', ['assignments' => [['name' => 'contact_id', 'value' => 101]]], ['success' => true, 'output' => ['contact_id' => 101]], 'public');
         $add('workflow_filter_list', ['items' => '{{ $json.items }}', 'match' => 'all', 'rules' => [['field' => 'status_id', 'operator' => 'eq', 'value' => 143]]], ['success' => true, 'output' => ['items' => [['id' => 101, 'status_id' => 143]], 'count' => 1, 'has_matches' => true, 'input_count' => 2]], 'public', trigger: ['items' => [['id' => 101, 'status_id' => 143], ['id' => 102, 'status_id' => 142]]]);

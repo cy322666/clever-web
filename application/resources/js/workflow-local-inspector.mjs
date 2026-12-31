@@ -1,14 +1,16 @@
 import {clearConflictingLink, linkedEntityOptions, linkEntityType} from './workflow-entity-links.mjs';
 import {compactInspectorSections, createInspectorExtras, inspectorSectionsHaveErrors} from './workflow-inspector-sections.mjs';
 import {compactPickerFields, compactPickerEntity} from './workflow-compact-field-picker.mjs';
+import {crmPickerSource} from './workflow-picker-crm-fields.mjs';
 import {crmTypedControl, crmLiteralValue, crmStoredValue} from './workflow-crm-typed-value.mjs';
-import {conditionPicker, conditionSelectionText, resetConditionSelection} from './workflow-condition-picker.mjs';
-import {clone, setPath, flatActions, remapReferences} from './workflow-browser-document.mjs';
+import {conditionPicker, conditionSelectionText, hasConditionFields, resetConditionSelection} from './workflow-condition-picker.mjs';
+import {clone, setPath, flatActions, newSwitchCaseId, remapReferences, switchLabels} from './workflow-browser-document.mjs';
 
 const getPath=(object,path,fallback)=>{const keys=String(path).split('.');if(keys.some(key=>['__proto__','constructor','prototype'].includes(key))) return fallback;const value=keys.reduce((value,key)=>value?.[key],object);return value===undefined?fallback:value;};
 const nestedNodes=actions=>(actions||[]).flatMap(node=>[node,...nestedNodes(node.config?.true_actions),...nestedNodes(node.config?.false_actions)]);
 
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const visibleOutput = result => result && (Object.hasOwn(result,'display_output') ? result.display_output : result.output);
 const at = (path, indexes) => { let n = 0; return path.replaceAll('*', () => indexes[n++]); };
 const sameChoice = (a, b) => a == null || b == null ? a == null && b == null
     : typeof a === 'object' || typeof b === 'object' ? equal(a, b) : String(a) === String(b);
@@ -59,6 +61,7 @@ export class WorkflowLocalInspector {
         if (this.panel) this.panel.error=Object.values(this.errors[id] || {}).flat().join(' ');
         this.sourceCache = null;
         this.type = node.type;
+        this.removedSwitchEdges = [];
         // A manual start has no configuration, but still exposes node actions.
         this.schema = this.boot.schemas[(id.startsWith('trigger') ? 'trigger:' : 'action:') + node.type]
             ?? (id.startsWith('trigger') && node.type === 'manual' ? [] : undefined);
@@ -86,7 +89,8 @@ export class WorkflowLocalInspector {
             if (['amocrm_update_lead_fields','amocrm_update_contact_fields','amocrm_update_company_fields'].includes(node.type)) {
                 this.config.fields=(this.config.fields || []).filter(field=>{
                     if (!field.field?.startsWith('system:') || field.value==null || field.value==='') return true;
-                    this.config.standard_fields ||= {}; this.config.standard_fields[field.field.slice(7)] ??= field.value;
+                    const path = 'standard_fields.' + field.field.slice(7);
+                    if (this.value(path) == null) setPath(this.config,path,field.value);
                     return false;
                 });
             }
@@ -127,7 +131,10 @@ export class WorkflowLocalInspector {
                 let rows = getPath(this.config, path);
                 if (!Array.isArray(rows)) { rows = Object.values(rows || {}); setPath(this.config, path, rows); }
                 while (rows.length < (field.minItems || 0)) rows.push({});
-                rows.forEach((_, index) => this.defaults(field.children, [...indexes,index]));
+                rows.forEach((row, index) => {
+                    if (this.type === 'workflow_switch' && path === 'conditions' && !row.id) row.id = newSwitchCaseId();
+                    this.defaults(field.children, [...indexes,index]);
+                });
             } else this.defaults(field.children || [], indexes);
         }
     }
@@ -162,7 +169,7 @@ export class WorkflowLocalInspector {
     dependencies(path, value, previous) {
         const sibling = key => path.slice(0, path.lastIndexOf('.') + 1) + key;
         const condition = /^conditions\.(\d+)\.(left|operator|right)$/.exec(path);
-        if (condition && ['control-condition', 'condition'].includes(this.type)) {
+        if (condition && hasConditionFields(this.type)) {
             resetConditionSelection(this.config.conditions[condition[1]], condition[2], previous);
         }
         if (path === 'operation_variant') {
@@ -214,7 +221,46 @@ export class WorkflowLocalInspector {
         };
         clean(this.schema);
         for(const key of ['__context_entity','__context_entity_id','__filter_item_field']) delete config[key];
+        // The graph can change while this inspector is open. Its nested
+        // actions and loop wiring take precedence over the opening snapshot.
+        if (['condition','control-condition'].includes(this.type)) {
+            const current = this.node()?.config || {};
+            for (const key of ['true_actions','false_actions']) {
+                if (Object.hasOwn(current,key)) config[key] = clone(current[key]);
+                else delete config[key];
+            }
+        }
+        if (this.type === 'workflow_loop' && this.node()?.config?.require_return) config.require_return = true;
         return config;
+    }
+    // Removing a rule disconnects only that outlet. Keep its bends until the user
+    // closes the inspector so Cancel can restore it without rolling back other edits.
+    updateSwitchPorts(definition, node, config) {
+        const previous = switchLabels(node), next = switchLabels({config});
+        if (equal(previous, next)) return false;
+        if (!Array.isArray(definition.connections)) return true;
+        if (Object.keys(previous).every(id => Object.hasOwn(next, id)) && !this.removedSwitchEdges.length) return true;
+        const canvas = this.draft?.canvas?.();
+        const routes = canvas?.edgeRoutes ?? definition.canvas_edge_routes;
+        const edges = definition.connections;
+        for (let index = edges.length - 1; index >= 0; index--) {
+            const edge = edges[index];
+            if (edge.sourceId !== this.id || !Object.hasOwn(previous, edge.sourcePort) || Object.hasOwn(next, edge.sourcePort)) continue;
+            const key = JSON.stringify([this.id, edge.sourcePort, edge.targetId]);
+            this.removedSwitchEdges.push({edge, index, key, route:routes?.[key]});
+            edges.splice(index, 1);
+            if (routes) delete routes[key];
+        }
+        for (let i = this.removedSwitchEdges.length - 1; i >= 0; i--) {
+            const {edge, index, key, route} = this.removedSwitchEdges[i];
+            if (!Object.hasOwn(next, edge.sourcePort)) continue;
+            this.removedSwitchEdges.splice(i, 1);
+            if (!this.node(edge.targetId, definition.actions)) continue;
+            edges.splice(index, 0, edge);
+            if (route && routes) routes[key] = route;
+        }
+        if (routes) definition.canvas_edge_routes = clone(routes);
+        return true;
     }
     flush() {
         if (!this.id) return;
@@ -222,10 +268,12 @@ export class WorkflowLocalInspector {
         if (this.flushedRevision === this.revision || equal(this.config, this.flushedConfig)) return;
         const config = this.cleanConfig();
         const definition = clone(this.wire.definition);
+        let portsChanged = false;
         if (this.id.startsWith('action:')) {
             const actions = this.draft ? definition.actions : clone(this.wire.workflowActions);
             const node = this.node(this.id, actions);
             if (!node) return;
+            if (this.type === 'workflow_switch') portsChanged = this.updateSwitchPorts(definition, node, config);
             node.config = config;
             definition.actions = actions;
             if (!this.draft) this.wire.$set('workflowActions', actions, false);
@@ -242,6 +290,7 @@ export class WorkflowLocalInspector {
         this.flushedRevision = this.revision;
         if (this.draft) this.draft.inspectorChanged(this.id);
         else this.wire.$set('workflowLocalInspectorDirty', {...this.wire.workflowLocalInspectorDirty,[this.id]:true}, false);
+        if (portsChanged) this.draft?.announce?.('workflow-connections-updated');
     }
     begin(id) {
         this.open(id);
@@ -259,7 +308,8 @@ export class WorkflowLocalInspector {
         const path = at(field.path,indexes);
         const rows = [...(this.value(path) || [])];
         if (field.maxItems !== null && rows.length >= field.maxItems) return;
-        rows.push({}); setPath(this.config,path,rows);
+        rows.push(this.type === 'workflow_switch' && path === 'conditions' ? {id:newSwitchCaseId()} : {});
+        setPath(this.config,path,rows);
         this.defaults(field.children,[...indexes,rows.length-1]);
         this.revision++; this.flush(); this.rebuild?.();
     }
@@ -313,8 +363,7 @@ export class WorkflowLocalInspector {
             const result=results.get(node.id), fallback=template.get(node.id);
             if (result) {
                 const name = node.name || fallback?.name || node.type;
-                const source = inspectorSource(node.id,name,
-                    Object.hasOwn(result,'display_output') ? result.display_output : result.output,result.output_recorded!==false);
+                const source = inspectorSource(node.id,name,visibleOutput(result),result.output_recorded!==false);
                 sources.push(withKnownInspectorPaths(source, fallback ? namedSource(fallback,name) : null));
             }
             else if (fallback) {const source=namedSource(fallback,node.name || fallback.name);sources.push({...source,available:false,fields:source.fields.map(field=>({...field,available:false}))});}
@@ -337,7 +386,9 @@ export class WorkflowLocalInspector {
         }
         const resolved = sources.map(source => {
             const node=byId.get('action:'+source.id), entity=node && compactPickerEntity(node.type,node.config);
-            return entity ? {...source,entity} : source;
+            if (!entity) return source;
+            if (!previousOnly) return {...source, entity};
+            return crmPickerSource({...source, entity}, node, this.boot.customFields, visibleOutput(results.get(node.id)));
         });
         if (!previousOnly) this.sourceCache = resolved;
         return resolved;
@@ -726,7 +777,7 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
             } else {
                 node = local.template(field.kind);
                 if (!node) throw new Error('Неизвестный тип поля: '+field.kind);
-                if (field.path === 'conditions.*.right' && ['control-condition', 'condition'].includes(local.type)) {
+                if (field.path === 'conditions.*.right' && hasConditionFields(local.type)) {
                     node.querySelector('.workflow-compact-field-control__value').prepend(local.template('condition-button'));
                     node.querySelector('.workflow-compact-field-control').after(local.template('condition-menu'));
                 }
@@ -752,7 +803,7 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
         const options = local.rule(field.options,indexes) || {};
         const format = item => item == null ? '' : Object.hasOwn(options, String(item)) ? String(options[String(item)])
             : typeof item === 'boolean' ? (item ? 'Да' : 'Нет') : typeof item === 'object' ? JSON.stringify(item,null,2) : String(item);
-        const selected = field.path === 'conditions.*.right' && local.conditionLogic
+        const selected = field.path === 'conditions.*.right' && hasConditionFields(local.type)
             ? conditionSelectionText(local.value(at('conditions.*.selection', indexes))) : null;
         const text = selected ?? (Array.isArray(value) && field.multiple ? value.map(format).join(', ') : format(value));
         const node = el('div','fi-fo-field');
@@ -878,8 +929,14 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
             get pickedExpression() {
                 if (this.editingPickedExpression || typeof this.state !== 'string' || !this.state.startsWith('{{')) return null;
                 for (const source of this.sources) {
-                    const item = compactPickerFields(source, '', Boolean(this.collectionRulesPath)).find(item => item.expression === this.state);
-                    if (item) return source.name + ' · ' + item.label + (item.detail ? ' · ' + item.detail.toLocaleLowerCase() : '');
+                    const chipSource = source.entity && !this.collectionRulesPath && this.state.startsWith('{{ $(' + JSON.stringify(source.name) + ')')
+                        ? crmPickerSource(source, local.node('action:' + source.id), local.boot.customFields, undefined, this.state)
+                        : source;
+                    const item = compactPickerFields(chipSource, '', Boolean(this.collectionRulesPath)).find(item => item.expression === this.state);
+                    if (item) {
+                        const label = item.customFieldId ? item.label + ' (' + item.customFieldId + ')' : item.label;
+                        return source.name + ' · ' + label + (item.detail ? ' · ' + item.detail.toLocaleLowerCase() : '');
+                    }
                 }
                 return null;
             },
@@ -899,10 +956,10 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
                 const start = preserveText ? input.selectionStart ?? prior.length : 0;
                 const end = preserveText ? input.selectionEnd ?? start : 0;
                 anchor.dispatchEvent(new CustomEvent('workflow-compact-picker-open', {bubbles:true, detail:{
-                    anchor, sources:local.sources({previousOnly: true}),
+                    anchor, sources:local.sources({previousOnly: true}), currentExpression:typeof prior === 'string' ? prior : '',
                     canvas:local.panel.editorPage?.()?.querySelector('#workflow-canvas'),
                     collectionOnly:Boolean(this.collectionRulesPath) || (local.type === 'workflow_loop' && path === 'items'),
-                    allowStructured:local.type === 'workflow_set_variable' || (local.type === 'http_request' && path === 'body') || ['condition','control-condition'].includes(local.type),
+                    allowStructured:local.type === 'workflow_set_variable' || (local.type === 'http_request' && path === 'body') || hasConditionFields(local.type),
                     target:{label:this.label,path,choices:['target_entity','linked_entity'].includes(path) ? this.options : null,entity:path === 'linked_entity_id' ? linkEntityType(local.value('linked_entity'))
                         : path === 'target_entity_id' ? linkEntityType(local.value('target_entity'))
                         : path === 'contact_id' ? 'contact' : path === 'company_id' ? 'company' : null},
@@ -990,7 +1047,9 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
         }
         for(const id of Object.keys(local.errors)) if(!local.wire.workflowLocalInspectorDirty?.[id]) delete local.errors[id];
         if(local.id && local.node() && !local.wire.workflowLocalInspectorDirty?.[local.id]) {
-            local.base=clone(local.node().config || {});panel.error='';
+            local.base=clone(local.node().config || {});
+            local.removedSwitchEdges=[];
+            panel.error='';
         }
     };
     local.bootSource=root.querySelector('[data-local-inspector-boot]')?.textContent;

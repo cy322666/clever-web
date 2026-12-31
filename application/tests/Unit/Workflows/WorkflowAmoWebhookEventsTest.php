@@ -106,9 +106,37 @@ class WorkflowAmoWebhookEventsTest extends TestCase
             $this->assertSame($event, $context['event']);
             $this->assertSame('trigger', $context['_workflow_start_node_id']);
             $this->assertSame($payload, $context['payload']);
-            $this->assertSame($context['item'], $context[$context['entity']]);
+            if ($context['action'] === 'note') {
+                $this->assertSame($context['item'], $context['note']);
+                $this->assertSame(array_replace($context['item'], ['id' => null]), $context[$context['entity']]);
+            } else {
+                $this->assertSame($context['item'], $context[$context['entity']]);
+            }
         }
         Bus::assertDispatchedTimes(ExecuteWorkflowJob::class, count($events));
+        Http::assertNothingSent();
+    }
+
+    public function test_note_preserves_its_id_and_exposes_the_parent_id_in_live_and_preview_contexts(): void
+    {
+        $contexts = [];
+        $service = $this->service(4, $contexts);
+        $account = (new Account)->forceFill(['id' => 1, 'user_id' => 1, 'subdomain' => 'test']);
+        foreach (AmoCrmWebhookTriggerCatalog::classes() as $class) {
+            $config = $class::defaultConfig();
+            if ($config['action'] !== 'note') continue;
+            $this->workflow($config['event']);
+            $entity = $config['entity'];
+            $payload = $this->payload($config['event']);
+            $this->assertNull((new $class)->getContextData($config, $payload)[$entity]['id']);
+            $payload[array_key_first($payload)]['note'][0]['element_id'] = '456';
+            $service->handleIncomingWebhook($account, $payload);
+            foreach ([end($contexts), (new $class)->getContextData($config, $payload)] as $data) {
+                $this->assertSame('456', $data[$entity]['id']);
+                $this->assertSame('123', $data['note']['id']);
+                $this->assertSame('123', $data['item']['id']);
+            }
+        }
         Http::assertNothingSent();
     }
 

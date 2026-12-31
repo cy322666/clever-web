@@ -13,6 +13,8 @@
     $actionType = $action['type'] ?? '';
     $isCondition = in_array($actionType, ['condition', 'control-condition'], true);
     $isLoop = $actionType === 'workflow_loop';
+    $isSwitch = $actionType === 'workflow_switch';
+    $switchLabels = $isSwitch ? \App\Workflows\Actions\WorkflowSwitchAction::labels($action['config'] ?? []) : [];
     $isTerminal = \App\Services\Workflows\WorkflowGraph::terminal($action);
     $branchPorts = $isLoop ? ['done' => 'Готово', 'each' => 'Каждый элемент'] : ['yes' => 'Да', 'no' => 'Нет'];
     $disabled = (bool) ($action['disabled'] ?? false);
@@ -43,7 +45,11 @@
         @endif
     @endif
     @unless($readOnly)
-        x-bind:style="canvasAction(@js($actionId)) ? '' : 'visibility: hidden; pointer-events: none'"
+        @if($isSwitch)
+            x-bind:style="canvasAction(@js($actionId)) ? {'--switch-count': switchOutputs(canvasAction(@js($actionId))).length} : 'visibility: hidden; pointer-events: none'"
+        @else
+            x-bind:style="canvasAction(@js($actionId)) ? '' : 'visibility: hidden; pointer-events: none'"
+        @endif
         x-bind:data-workflow-node-disabled="canvasAction(@js($actionId))?.disabled ? 'true' : 'false'"
         x-bind:class="{ 'workflow-node-card--disabled': !!canvasAction(@js($actionId))?.disabled }"
         x-bind:data-node-running="workflowNodeIsRunning($wire, @js($actionId))"
@@ -58,17 +64,26 @@
         x-on:keydown.enter.self.prevent="$el.click()"
         aria-label="Настроить: {{ $actionName }}" x-bind:aria-label="'Настроить: ' + nodeName"
     @endunless
+    @if($readOnly && $isSwitch) style="--switch-count: {{ count($switchLabels) }}" @endif
     {{ $attributes->class([
         'workflow-card workflow-node-card workflow-node-card--compact',
         'workflow-action-card' => ! $isCondition,
         'workflow-condition-node workflow-node-card--condition' => $isCondition,
         'workflow-node-card--loop' => $isLoop,
+        'workflow-node-card--switch' => $isSwitch,
         'workflow-node-card--disabled' => $readOnly && $disabled,
     ]) }}
 >
     @if($readOnly)
         <span class="workflow-node-port workflow-node-port--input" aria-hidden="true"></span>
-        @if($isCondition || $isLoop)
+        @if($isSwitch)
+            @foreach($switchLabels as $port => $label)
+                <span class="workflow-node-port workflow-node-port--output" data-switch-port="{{ $port }}"
+                      style="--switch-index: {{ $loop->index }}" title="{{ $label }}">
+                    <span class="workflow-node-port__label">{{ $label }}</span>
+                </span>
+            @endforeach
+        @elseif($isCondition || $isLoop)
             @foreach($branchPorts as $port => $label)
                 <span class="workflow-node-port workflow-node-port--output workflow-node-port--output-{{ $port }}" aria-hidden="true"><span class="workflow-node-port__label">{{ $label }}</span></span>
             @endforeach
@@ -77,7 +92,17 @@
         @endif
     @else
     <button type="button" class="workflow-node-port workflow-node-port--input" x-on:pointerdown.stop="startIncomingConnection('action:' + @js($actionId), $event)" x-on:pointerup.stop="if (connecting?.replaceTarget !== 'action:' + @js($actionId)) finishConnection('action:' + @js($actionId), $event)" x-on:click.stop="if (connecting?.replaceTarget !== 'action:' + @js($actionId)) completeConnection('action:' + @js($actionId))" aria-label="Вход: {{ $actionName }}" x-bind:aria-label="'Вход: ' + nodeName"></button>
-    @if($isCondition || $isLoop)
+    @if($isSwitch)
+        <template x-for="(branch, index) in switchOutputs(canvasAction(@js($actionId)))" :key="branch.id">
+            <button type="button" class="workflow-node-port workflow-node-port--output"
+                    x-bind:data-switch-port="branch.id" x-bind:style="{'--switch-index': index}"
+                    x-on:pointerdown.stop="startConnection(branch.sourceId, branch.id, $event)" x-on:click.stop
+                    x-bind:data-connection-source="connecting?.sourceId === branch.sourceId && connecting?.sourcePort === branch.id"
+                    x-bind:aria-label="'Выход ' + branch.label + ': ' + nodeName" x-bind:title="branch.label">
+                <span class="workflow-node-port__label" x-text="branch.label"></span>
+            </button>
+        </template>
+    @elseif($isCondition || $isLoop)
         @foreach($branchPorts as $port => $label)
             <button type="button" class="workflow-node-port workflow-node-port--output workflow-node-port--output-{{ $port }}" @unless($readOnly) x-on:pointerdown.stop="startConnection('action:' + @js($actionId), @js($port), $event)" x-bind:data-connection-source="connecting?.sourceId === 'action:' + @js($actionId) && connecting?.sourcePort === @js($port)" x-on:click.stop @endunless aria-label="Выход {{ $label }}: {{ $actionName }}" x-bind:aria-label="@js('Выход '.$label.': ') + nodeName"><span class="workflow-node-port__label">{{ $label }}</span></button>
         @endforeach

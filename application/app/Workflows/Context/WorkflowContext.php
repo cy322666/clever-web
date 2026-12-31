@@ -48,14 +48,14 @@ class WorkflowContext extends BaseWorkflowContext
                 if (!isset($nodes[$source])) continue;
                 $step = $nodes[$source]['step'];
                 if ($step['disabled'] ?? false) {
-                    if (!$graph::condition($step) || $edge['sourcePort'] === 'yes') {
+                    if (!$graph::branching($step) || $edge['sourcePort'] === $graph::selectedPort($step, null)) {
                         $inputs += $resolve($source, $visited);
                     }
                     continue;
                 }
                 if (!$this->hasStepOutput($step['id'])) continue;
                 $output = $this->getStepOutput($step['id']);
-                if ($graph::condition($step) && $edge['sourcePort'] !== (($output['passed'] ?? false) ? 'yes' : 'no')) continue;
+                if ($graph::branching($step) && $edge['sourcePort'] !== $graph::continuation($step, $output)) continue;
                 $inputs[$source] = $graph::loop($step) ? WorkflowOutputView::value($output) : $output;
             }
             return $inputs;
@@ -106,17 +106,17 @@ class WorkflowContext extends BaseWorkflowContext
     /** Keep an explicit null distinct from a missing expression path. */
     public function get(string $path, mixed $default = null): mixed
     {
-        if ($path === '$vars' || str_starts_with($path, '$vars.')) {
-            return \App\Services\Workflows\WorkflowValuePath::get($this->getVariable('_workflow_values', []), $path === '$vars' ? '' : $this->expressionPath(substr($path, 6)), $default);
+        if ($path === '$vars' || str_starts_with($path, '$vars.') || str_starts_with($path, '$vars[')) {
+            return \App\Services\Workflows\WorkflowValuePath::get($this->getVariable('_workflow_values', []), substr($path, 5), $default);
         }
         // Resolve the node first, then find the field by ID, never by its array position.
         if (preg_match('/^(?<source>\$\(.+\).*)\.cf\(\s*(?<field>\d+)\s*\)$/u', $path, $field)) {
             $source = $this->get($field['source'], $default);
             return $source === $default ? $default : $this->customFieldFromEntity($source, $field['field']);
         }
-        if ($path === '$json' || str_starts_with($path, '$json.')) {
+        if ($path === '$json' || str_starts_with($path, '$json.') || str_starts_with($path, '$json[')) {
             $value = $this->getNodeInput();
-            return $path === '$json' ? $value : \App\Services\Workflows\WorkflowValuePath::get($value, $this->expressionPath(substr($path, 6)), $default);
+            return $path === '$json' ? $value : \App\Services\Workflows\WorkflowValuePath::get($value, substr($path, 5), $default);
         }
         $quoted = '("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')';
         $shortReference = false;
@@ -132,14 +132,14 @@ class WorkflowContext extends BaseWorkflowContext
             }
             if ($key === 'trigger' || str_starts_with($key, 'trigger:')) {
                 if (!$legacyTrigger && $key !== ($this->getTriggerData()['_workflow_start_node_id'] ?? 'trigger')) return $default;
-                $nested = $this->expressionPath($match[2]);
+                $nested = $match[2];
                 if ($shortReference) return \App\Services\Workflows\WorkflowOutputView::triggerPath($this->getTriggerData(), $nested, $default);
                 $value = $this->getTriggerData();
                 return \App\Services\Workflows\WorkflowValuePath::get($value, $nested, $default);
             }
             if (!$this->hasStepOutput($key)) return $default;
             $value = $this->getStepOutput($key);
-            $nested = $this->expressionPath($match[2]);
+            $nested = $match[2];
             if ($shortReference) return WorkflowOutputView::actionPath($value, $nested, $default);
             return \App\Services\Workflows\WorkflowValuePath::get($value, $nested, $default);
         }
@@ -191,7 +191,8 @@ class WorkflowContext extends BaseWorkflowContext
     {
         // New expression references retain JSON types; legacy text masks retain their existing behavior.
         if (is_string($value) && preg_match('/^\s*\{\{\s*(\$[^{}]+?)\s*\}\}\s*$/u', $value, $match)) {
-            return $this->get(trim($match[1]));
+            $resolved = $this->resolveExpression(trim($match[1]));
+            return $resolved instanceof DateTimeInterface ? $this->stringifyResolvedValue($resolved) : $resolved;
         }
         if (is_array($value)) {
             // HTTP JSON is parsed before interpolation, so quotes in variable values
@@ -235,11 +236,6 @@ class WorkflowContext extends BaseWorkflowContext
         return $this->resolve($field) + ['value' => $this->resolveString($text)];
     }
 
-    private function expressionPath(string $path): string
-    {
-        return trim(preg_replace('/\[(?:[\'\"]([^\'\"]+)[\'\"]|(\d+))\]/', '.$1$2', $path) ?? $path, '.');
-    }
-
     private function getCurrentValue(string $path): mixed
     {
         return match ($path) {
@@ -254,6 +250,12 @@ class WorkflowContext extends BaseWorkflowContext
 
     protected function resolvePlaceholder(string $path): ?string
     {
+        return $this->stringifyResolvedValue($this->resolveExpression($path));
+    }
+
+    private function resolveExpression(string $path): mixed
+    {
+        if (!str_contains($path, ':')) return $this->get($path);
         [$variablePath, $modifiers] = $this->parseVariableExpression($path);
         $value = $this->get($variablePath);
 
@@ -261,7 +263,7 @@ class WorkflowContext extends BaseWorkflowContext
             $value = $this->applyModifier($value, $modifier['name'], $modifier['argument']);
         }
 
-        return $this->stringifyResolvedValue($value);
+        return $value;
     }
 
     /**
@@ -359,7 +361,7 @@ class WorkflowContext extends BaseWorkflowContext
             'phone_ru' => $this->formatRussianPhone($value),
             'number' => $this->formatNumber($value, $argument),
             'join' => is_array($value) ? implode($this->modifierArgument($argument, ', '), $value) : $value,
-            'json' => json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null,
+            'json' => ($json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false ? null : $json,
             default => $value,
         };
     }
@@ -662,8 +664,8 @@ class WorkflowContext extends BaseWorkflowContext
                     if ($step === null) continue;
                     $disabled = (bool) ($step['disabled'] ?? false);
                     $output = $this->getStepOutput($step['id']);
-                    if (\App\Services\Workflows\WorkflowGraph::condition($step)
-                        && $edge['sourcePort'] !== ($disabled ? 'yes' : (isset($output['passed']) ? ($output['passed'] ? 'yes' : 'no') : null))) continue;
+                    if (\App\Services\Workflows\WorkflowGraph::branching($step)
+                        && $edge['sourcePort'] !== \App\Services\Workflows\WorkflowGraph::selectedPort($step, $output)) continue;
                     $candidate = $disabled ? null : $this->customFieldOutputEntity($entity, $output, $step);
                     if ($candidate !== null) {
                         $candidates[$source] = $candidate['data'];

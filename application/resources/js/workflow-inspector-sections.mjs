@@ -2,6 +2,7 @@
 const primaryPaths = {
     condition: ['logic', 'conditions'],
     'control-condition': ['logic', 'conditions'],
+    workflow_switch: ['conditions'],
     workflow_delay: ['seconds'],
     workflow_error: ['message'],
     workflow_loop: ['items'],

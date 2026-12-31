@@ -109,7 +109,8 @@ final class WorkflowTransfer
             if (!is_array($edge) || array_keys($edge) !== [0, 1, 2]
                 || !is_string($edge[0]) || !is_string($edge[1]) || !is_string($edge[2])
                 || !preg_match('/^(trigger(?::[a-zA-Z0-9_-]+)?|action:[a-zA-Z0-9_-]+)$/D', $edge[0])
-                || !in_array($edge[1], ['output', 'yes', 'no', 'each', 'done'], true)
+                || (!in_array($edge[1], ['output', 'yes', 'no', 'each', 'done'], true)
+                    && !\App\Workflows\Actions\WorkflowSwitchAction::validPort($edge[1]))
                 || !preg_match('/^action:[a-zA-Z0-9_-]+$/D', $edge[2]) || !is_array($route)) {
                 throw new \InvalidArgumentException('Некорректная связь в маршруте.');
             }

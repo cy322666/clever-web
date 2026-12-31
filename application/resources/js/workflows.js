@@ -445,17 +445,22 @@ window.workflowInspector = () => ({
         const width = Math.max(1, Math.min(preferredWidth, bounds.right - bounds.left - 20));
         const availableHeight = Math.max(1, bounds.bottom - bounds.top - 20);
         const maxHeight = Math.min(window.innerHeight * (this.expanded ? .88 : .70), availableHeight);
-        const panelHeight = panel.getBoundingClientRect?.().height || 290;
-        const fields = panel.querySelector('.workflow-inspector__fields');
-        // Measure the natural content too, so a previously shortened form can grow again.
-        const height = Math.min(maxHeight,panelHeight+Math.max(0,(fields?.scrollHeight || 0)-(fields?.clientHeight || 0)));
+        // Anchor forms with dynamic rows to the space they can grow into.
+        // CSS still sizes the window to its content, up to that limit.
+        const flexible = this.expanded || panel.querySelector('.workflow-inspector__primary :is(.fi-fo-repeater, textarea, .fi-select-input-ctn-multiple)');
+        let height = maxHeight;
+        if (!flexible) {
+            const panelHeight = panel.getBoundingClientRect?.().height || 290;
+            const fields = panel.querySelector('.workflow-inspector__fields');
+            height = Math.min(maxHeight,panelHeight+Math.max(0,(fields?.scrollHeight || 0)-(fields?.clientHeight || 0)));
+        }
         const controlsBox = actions ? {...actions,right:actions.left+controlsWidth,bottom:actions.top+controlsHeight} : null;
         const caption = card?.querySelector?.('.workflow-node-card__caption')?.getBoundingClientRect?.();
         const reserved = [controlsBox,caption].filter(rect=>rect && rect.right>rect.left && rect.bottom>rect.top)
             .reduce((box,rect)=>box ? {left:Math.min(box.left,rect.left),right:Math.max(box.right,rect.right),
                 top:Math.min(box.top,rect.top),bottom:Math.max(box.bottom,rect.bottom)} : rect,null);
         // Only expanded settings of this node inherit the compact form's position.
-        const keepSettingsSide = this.currentId === this.anchorId && !this.expanded
+        const keepSettingsSide = !flexible && this.currentId === this.anchorId
             && this.local?.extraSettings?.content.hidden === false;
         const placed = window.workflowInspectorPlacement(anchor,bounds,width,height,this.expanded,controlsHeight+8,reserved,
             width, keepSettingsSide ? this.placement : null);
@@ -701,6 +706,8 @@ window.workflowInspector = () => ({
                         else wire.$set('editingTriggerNodeId',target.nodeId,false);
                         this.local.render();
                         this.local.renderInput();
+                        // Position the new form before it replaces the loading indicator.
+                        this.positionInspector();
                         // Only an explicit play click may run the freshly prepared draft.
                         if (target.runTest === true && !this.desired) return this.runInspectorTest();
                     }
@@ -747,8 +754,26 @@ window.workflowNodeLibrary = () => ({
     open: false, mode: 'all', view: 'logic', query: '', replaceTrigger: false, anchor: null,
     eventVariables: [],
     viewport: {width: window.innerWidth, height: window.innerHeight},
+    referenceStyle: {},
+    positionReference() {
+        if (!this.open || this.mode !== 'variables') return;
+        this.referenceStyle = {};
+        const inspector = document.querySelector('.workflow-inspector:not([hidden])')?.getBoundingClientRect();
+        const area = this.$refs.panel.closest?.('.workflow-workbench__main')?.getBoundingClientRect();
+        if (!inspector?.width || !area) return;
+
+        // On narrow canvases the inspector can occupy both sides.
+        const left = inspector.left - area.left, right = area.right - inspector.right;
+        const width = this.$refs.panel.offsetWidth;
+        if (left >= width + 24 && left > right) {
+            this.referenceStyle = {left: '1rem', right: 'auto'};
+        } else if (right < width + 68 && area.bottom - inspector.bottom > inspector.top - area.top) {
+            const top = Math.min(inspector.bottom + 8, area.bottom - this.$refs.panel.offsetHeight - 8);
+            this.referenceStyle = {'--reference-top': Math.max(8, top - area.top) + 'px'};
+        }
+    },
     floatingStyle() {
-        if (this.mode === 'variables') return {};
+        if (this.mode === 'variables') return this.referenceStyle;
         const width = Math.min(530, this.viewport.width - 24);
         const height = Math.min(360, this.viewport.height - 24);
         const anchor = this.anchor || {x: (this.viewport.width - width) / 2, y: Math.max(100, (this.viewport.height - height) / 2)};
@@ -798,8 +823,10 @@ window.workflowNodeLibrary = () => ({
         this.replaceTrigger = Boolean(detail.replace);
         this.resetView(detail.mode || 'all');
         this.$nextTick(() => {
-            if (this.mode === 'variables') this.$refs.panel.querySelector?.('[data-workflow-reference-search]')?.focus();
-            else this.$refs.search?.focus();
+            if (this.mode === 'variables') {
+                this.positionReference();
+                this.$refs.panel.querySelector?.('[data-workflow-reference-search]')?.focus({preventScroll: true});
+            } else this.$refs.search?.focus();
         });
     },
     closeLibrary() {
@@ -1007,6 +1034,9 @@ window.workflowWorkbench = () => ({
 });
 
 const workflowCanvasMorphLayouts = new WeakMap();
+const isSwitchPort = port => port === 'fallback' || /^case_[\w-]+$/.test(port);
+const switchPortSelected = (source, port) => source?.status === 'skipped' ? port === 'fallback'
+    : ['completed', 'success'].includes(source?.status) && port === source.output?.port;
 
 window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', initialLayout = null, initialEdgeRoutes = null, initialCoordinates = null, initialAreas = null, readOnly = false) => ({
     // The routed editor and replay views share canvas geometry.
@@ -1168,6 +1198,12 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         return this.canvasActions().find(step => String(step.id) === String(id));
     },
 
+    switchOutputs(node) {
+        if (node?.type !== 'workflow_switch') return [];
+        const labels = window.workflowDraftFor?.(this.$wire)?.switchLabels(node) ?? {};
+        return Object.entries(labels).map(([id, label]) => ({id, label, sourceId:'action:' + node.id}));
+    },
+
     canvasTrigger(id) {
         return id === 'trigger' ? this.editorWire?.trigger
             : this.editorWire?.definition?.additional_triggers?.find(start => start.id === id);
@@ -1247,7 +1283,9 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         });
         const allNodes = {...Object.fromEntries(startIds.map(id => [id, {type:'trigger'}])), ...nodes};
         Object.entries(allNodes).forEach(([id, node]) => {
-            const ports = node.type === 'workflow_error' ? [] : node.type === 'workflow_loop' ? ['each','done'] : ['condition','control-condition'].includes(node.type) ? ['yes','no'] : ['output'];
+            const ports = node.type === 'workflow_switch' ? this.switchOutputs(node).map(branch => branch.id)
+                : node.type === 'workflow_error' ? [] : node.type === 'workflow_loop' ? ['each','done']
+                : ['condition','control-condition'].includes(node.type) ? ['yes','no'] : ['output'];
             ports.forEach(port => {
                 if (!edges.some(edge => edge.sourceId === id && edge.sourcePort === port)) edges.push({sourceId:id,sourcePort:port,targetId:null});
             });
@@ -1417,17 +1455,40 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
     centerNodeGroup(points) {
         const viewport = this.$refs.viewport?.getBoundingClientRect();
         const stage = this.$refs.stage?.getBoundingClientRect();
-        const cards = this.nodeElements().filter(node => points[node.dataset.workflowNodeId]).map(node => ({
+        const measurable = this.nodeElements().map(node => ({
             id:node.dataset.workflowNodeId, point:points[node.dataset.workflowNodeId],
             box:node.querySelector('[data-workflow-node-card]')?.getBoundingClientRect(),
         })).filter(card => card.box);
+        const cards = measurable.filter(card => card.point);
         if (!viewport || !stage || !cards.length) return;
         const left = Math.min(...cards.map(c => c.point.x)), top = Math.min(...cards.map(c => c.point.y));
         const right = Math.max(...cards.map(c => c.point.x+c.box.width/this.scale));
         const bottom = Math.max(...cards.map(c => c.point.y+c.box.height/this.scale));
         const dx = this.snapCoordinate((viewport.left+viewport.width/2-stage.left)/this.scale - (right-left)/2) - left;
         const dy = this.snapCoordinate((viewport.top+viewport.height/2-stage.top)/this.scale - (bottom-top)/2) - top;
-        this.restoreCardPositions(Object.fromEntries(cards.map(c => [c.id, {x:c.point.x+dx,y:c.point.y+dy}])));
+        // Repeated paste and detached creation share the viewport center. Move
+        // the whole new group to a nearby free slot, never the existing cards.
+        const occupied = measurable.filter(c => !c.point).map(({box}) => ({
+            x:(box.left-stage.left)/this.scale, y:(box.top-stage.top)/this.scale,
+            width:box.width/this.scale, height:box.height/this.scale,
+        }));
+        const overlaps = (x,y) => cards.some(c => occupied.some(other =>
+            c.point.x+dx+x < other.x+other.width+16 && c.point.x+dx+x+c.box.width/this.scale+16 > other.x &&
+            c.point.y+dy+y < other.y+other.height+16 && c.point.y+dy+y+c.box.height/this.scale+16 > other.y));
+        let offsetX = 0, offsetY = 0;
+        if (overlaps(0,0)) {
+            const roomX = (viewport.width/this.scale - (right-left))/2;
+            const roomY = (viewport.height/this.scale - (bottom-top))/2;
+            search: for (let n = 1; n <= 3; n++) {
+                for (const [x,y] of [[160,0],[-160,0],[0,180],[0,-180],[160,180],[-160,180],[160,-180],[-160,-180]]) {
+                    if (Math.abs(n*x) > roomX || Math.abs(n*y) > roomY || overlaps(n*x,n*y)) continue;
+                    offsetX = n*x;
+                    offsetY = n*y;
+                    break search;
+                }
+            }
+        }
+        this.restoreCardPositions(Object.fromEntries(cards.map(c => [c.id, {x:c.point.x+dx+offsetX,y:c.point.y+dy+offsetY}])));
         this.selectedNodeIds = cards.map(c => c.id);
         this.applyNodeSelection();
         this.scheduleGraphRefreshAfterPaint();
@@ -1505,7 +1566,12 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             const desired = {...before.nodes};
             // Shorten default connector gaps by 20%; the 96px cards keep their size.
             const spacing = 96+(288-96)*.8;
-            const branchDirection = ['yes','done'].includes(detail.sourcePort) ? -1 : ['no'].includes(detail.sourcePort) ? 1 : 0;
+            let branchDirection = ['yes','done'].includes(detail.sourcePort) ? -1 : ['no'].includes(detail.sourcePort) ? 1 : 0;
+            if (isSwitchPort(detail.sourcePort)) {
+                const outputs = this.switchOutputs(this.canvasAction(detail.sourceId.slice(7)));
+                const index = outputs.findIndex(branch => branch.id === detail.sourcePort);
+                if (index >= 0) branchDirection = index - (outputs.length - 1) / 2;
+            }
             // A return-edge insertion extends the body; only its final node returns to the loop.
             const inserted = before.loopReturn
                 ? {x:source.x+spacing,y:source.y+branchDirection*240*.8}
@@ -1746,7 +1812,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
                 const ids = JSON.parse(key);
                 if (!Array.isArray(ids) || ids.length !== 3 || !ids.every(id => typeof id === 'string')
                     || !/^(trigger(?::[\w-]+)?|action:[\w-]+)$/.test(ids[0])
-                    || !/^(output|yes|no|each|done)$/.test(ids[1]) || !/^action:[\w-]+$/.test(ids[2])) return [];
+                    || (!/^(output|yes|no|each|done)$/.test(ids[1]) && !isSwitchPort(ids[1])) || !/^action:[\w-]+$/.test(ids[2])) return [];
                 const fields = route?.kind === 'loop' ? ['exitX', 'entryX', 'y'] : route?.kind === 'curve' ? ['x', 'y'] : [];
                 if (!fields.length || !fields.every(field => Number.isFinite(route[field]) && Math.abs(route[field]) <= 100000)) return [];
                 return [[JSON.stringify(ids), {kind:route.kind, ...Object.fromEntries(fields.map(field => [field, route[field]]))}]];
@@ -1963,7 +2029,12 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             if (parent) nodes.get(parent.source).children.push({node, port: parent.port});
         });
         const portOrder = {yes: 0, done: 0, output: 1, no: 2, each: 2};
-        nodes.forEach(node => node.children.sort((a, b) => (portOrder[a.port] ?? 1) - (portOrder[b.port] ?? 1)));
+        nodes.forEach(node => {
+            const order = node.children.some(child => isSwitchPort(child.port))
+                ? Object.fromEntries(this.switchOutputs(this.canvasAction(node.id.slice(7))).map(({id}, index) => [id, index]))
+                : portOrder;
+            node.children.sort((a, b) => (order[a.port] ?? 1) - (order[b.port] ?? 1));
+        });
         // Post-order leaf lanes keep both short and nested branches apart.
         let lane = 0;
         const points = {};
@@ -2029,6 +2100,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         const results = new Map((this.executionState?.results || []).map(result => ['action:' + result.id, result]));
         const target = results.get(edge.targetId), source = results.get(edge.sourceId);
         const completed = result => ['completed', 'success'].includes(result?.status);
+        if (isSwitchPort(edge.sourcePort)) return switchPortSelected(source, edge.sourcePort);
         if (edge.sourcePort === 'yes' || edge.sourcePort === 'no') {
             if (!completed(source) && source?.status !== 'skipped') return false;
             const passed = source.status === 'skipped' ? true : source.output?.passed ?? source.condition_result;
@@ -2049,6 +2121,7 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
         if (!edge?.targetId || !runningNodes.has(edge.targetId) || active === 'false') return false;
         if (active === 'true') return true;
         const source = results.get(edge.sourceId);
+        if (isSwitchPort(edge.sourcePort)) return switchPortSelected(source, edge.sourcePort);
         if (edge.sourcePort === 'yes' || edge.sourcePort === 'no') {
             if (!['completed', 'success', 'skipped'].includes(source?.status)) return false;
             const passed = source.status === 'skipped' ? true : source.output?.passed ?? source.condition_result;
@@ -2822,6 +2895,27 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             `${command} ${snap(Number(x)*(matrix.worldScale||1),matrix.a,matrix.e)} ${snap(Number(y)*(matrix.worldScale||1),matrix.d,matrix.f)}`);
     },
 
+    edgeArrowPoints(pixelD, scale) {
+        // Read the same snapped M/L segments as the line. A tight turn may
+        // leave too little room at the port, so back up to the previous leg.
+        const tokens = pixelD.split(' ');
+        const clearance = 5 * scale + 2; // visible port radius + screen gap
+        const size = Math.max(4, Math.min(9, 7 * scale));
+        for (let i = tokens.length - 1; i >= 5; i -= 3) {
+            const x = Number(tokens[i-1]), y = Number(tokens[i]);
+            const dx = x - Number(tokens[i-4]), dy = y - Number(tokens[i-3]);
+            const length = Math.hypot(dx, dy);
+            const width = Math.min(size, length - clearance - (i === 5 ? clearance : 0));
+            if (width < 4) continue;
+            const ux = dx / length, uy = dy / length;
+            const tipX = x - ux * clearance, tipY = y - uy * clearance;
+            const baseX = tipX - ux * width, baseY = tipY - uy * width;
+            const half = width * .45;
+            return `${tipX},${tipY} ${baseX-uy*half},${baseY+ux*half} ${baseX+uy*half},${baseY-ux*half}`;
+        }
+        return null;
+    },
+
     drawConnections() {
         const stage = this.$refs.stage;
         const edgeLayer = stage?.querySelector('.workflow-node-edge-layer') || this.$refs.edgeLayer;
@@ -2866,7 +2960,8 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
                 if (remove.style.visibility !== 'visible') remove.style.visibility = 'visible';
             }
         };
-        const sourceSelector = (port) => ['yes', 'no', 'each', 'done'].includes(port)
+        const sourceSelector = (port) => isSwitchPort(port) ? '[data-switch-port="' + port + '"]'
+            : ['yes', 'no', 'each', 'done'].includes(port)
             ? `.workflow-node-port--output-${port}`
             : '.workflow-node-port--output:not(.workflow-node-port--output-yes):not(.workflow-node-port--output-no):not(.workflow-node-port--output-each):not(.workflow-node-port--output-done)';
 
@@ -2963,7 +3058,8 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             const loopPlaceholder = port === 'each' && button.dataset.workflowEdgeActive === undefined;
             const cardRect = loopPlaceholder ? card.getBoundingClientRect() : null;
             const buttonRadius = loopPlaceholder ? 48 : (button.getBoundingClientRect?.().width || 22 * scale) / scale / 2;
-            const distance = buttonRadius+(192-buttonRadius)*.8;
+            // An adjacent card may start just 96px away on a neighbouring Switch branch.
+            const distance = isSwitchPort(port) ? 78 : buttonRadius+(192-buttonRadius)*.8;
             const buttonX = loopPlaceholder ? this.snapCoordinate((cardRect.left-stageRect.left)/scale+96+(288-96)*.8)+48 : startX + (branchDirection ? 0 : distance);
             const buttonY = loopPlaceholder ? this.snapCoordinate((cardRect.top-stageRect.top)/scale)+48 : startY + branchDirection*distance;
             const endX = buttonX - (branchDirection ? 0 : buttonRadius);
@@ -3028,6 +3124,14 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
             path.dataset.workflowEdgePort = port;
             if (active !== undefined) path.dataset.workflowEdgeActive = active;
             if (preview) path.classList.add('workflow-node-edge--preview');
+            const line = [path];
+            const points = edge?.targetId && this.edgeArrowPoints(pixelD, renderScale);
+            if (points) {
+                const arrow = document.createElementNS(namespace, 'polygon');
+                arrow.setAttribute('class', 'workflow-node-edge-arrow');
+                arrow.setAttribute('points', points);
+                line.push(arrow);
+            }
             if (!this.readOnly && edge && active === undefined) {
                 const hit = document.createElementNS(namespace, 'path');
                 hit.setAttribute('d', pixelD);
@@ -3058,9 +3162,9 @@ window.workflowNodeCanvas = (layoutKey = 'clever.workflow.layout.v2:draft', init
                     grip.addEventListener('click',event => event.stopPropagation());
                     return grip;
                 }) : [];
-                return [hit, path, ...grips];
+                return [hit, ...line, ...grips];
             }
-            return [path];
+            return line;
         });
 
         edgeLayer.replaceChildren(...edgePaths);

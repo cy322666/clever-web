@@ -1,4 +1,4 @@
-<aside id="workflow-node-inspector-{{ $this->getId() }}" class="workflow-inspector workflow-node-settings" x-data="workflowInspector()"
+<aside id="workflow-node-inspector-{{ $this->getId() }}" class="workflow-inspector workflow-node-settings fi-fixed-positioning-context" x-data="workflowInspector()"
     x-on:workflow-inspector-open.window="if ($event.detail.componentId === $wire.$id) openInspector($event.detail)"
     x-on:workflow-inspector-close.window="if ($event.detail.componentId === $wire.$id) hideInspector()"
     x-on:workflow-debug-settings.window="syncDebugSettings($event.detail)"

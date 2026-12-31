@@ -104,12 +104,97 @@ test('opening old lists, expressions and unrelated conditions does not change th
     }
 });
 
+test('the list shortcut applies an existing stage list only when confirmed',()=>{
+    const {local,picker,writes}=conditionFixture('status_id','101,142','contains');
+    assert.equal(picker.offerList,true);
+    picker.open=true;
+    assert.equal(picker.active,true);
+    assert.equal(picker.summary,'Заявка, Успех');
+    picker.close();
+    local.flush();
+    assert.deepEqual(writes,[]);
+    picker.open=true;
+    picker.finish();
+    picker.sync();
+    assert.equal(local.value('conditions.0.operator'),'in');
+    assert.equal(local.value('conditions.0.right'),'101,142');
+    assert.equal(picker.offerList,false);
+    assert.equal(picker.active,true);
+});
+
+test('choosing a CRM item switches text comparisons to exact membership with the same polarity',()=>{
+    for (const [field,operator,expected] of [['status_id','contains','in'],['pipeline_id','not_contains','not_in'],
+        ['responsible_user_id','not_contains','not_in']]) {
+        const {local,picker}=conditionFixture(field,'',operator);
+        assert.equal(picker.offerList,true);
+        picker.open=true;
+        picker.toggle(picker.rows[0]);
+        picker.sync();
+        assert.equal(local.value('conditions.0.operator'),expected);
+        assert.equal(picker.open,true);
+        const selection=local.value('conditions.0.selection');
+        if (field==='responsible_user_id') assert.deepEqual(selection.group_ids,['7']);
+        else assert.deepEqual(selection.ids,[picker.rows[0].id]);
+    }
+});
+
+test('a blank list asks for its own field and never converts text or expressions',()=>{
+    const {local,picker}=conditionFixture('status_id','','in');
+    local.set('conditions.0.left','');
+    picker.sync();
+    assert.equal(picker.needsField,true);
+    assert.equal(picker.active,false);
+    local.set('conditions.0.left',"{{ $('Сделки').responsible_user_id }}");
+    picker.sync();
+    assert.equal(picker.needsField,false);
+    assert.equal(picker.kind,'owner');
+    local.set('conditions.0.operator','contains');
+    for (const value of ['{{ $vars.owner }}','Иван']) {
+        local.set('conditions.0.right',value);
+        picker.sync();
+        assert.equal(picker.offerList,false);
+    }
+});
+
+test('browsing pipelines preserves existing IDs from multiple pipelines',()=>{
+    const {local,picker,writes}=conditionFixture('status_id','101,202','contains');
+    picker.open=true;
+    picker.setPipeline('20');
+    local.flush();
+    assert.deepEqual(writes,[]);
+    assert.equal(picker.summary,'Заявка, Возврат');
+    picker.toggle(picker.rows[1]);
+    picker.sync();
+    assert.equal(picker.pipeline,'20');
+    assert.equal(local.value('conditions.0.operator'),'in');
+    assert.equal(local.value('conditions.0.right'),'101, 202, 142');
+    assert.equal(local.value('conditions.0.selection'),undefined);
+});
+
 test('manual ID entry remains available when the CRM directory is empty',()=>{
     const {local,picker}=conditionFixture('responsible_user_id','31');
     local.boot.conditionDictionaries={staff:[],pipelines:[]};
     picker.sync();
     assert.equal(picker.active,false);
+    assert.equal(picker.missingDirectory,true);
     assert.equal(local.value('conditions.0.right'),'31');
+});
+
+test('a shared final stage cannot move a list to a different sample pipeline',()=>{
+    const {picker,local}=conditionFixture('status_id','101, 142','in');
+    assert.equal(picker.pipeline,'10');
+    assert.equal(picker.summary,'Заявка, Успех');
+    picker.toggle(picker.chips[1]);
+    assert.equal(local.value('conditions.0.selection.pipeline_id'),'10');
+    assert.equal(local.value('conditions.0.right'),'101');
+});
+
+test('removing a chip from a cross-pipeline list cannot silently restrict it to the sample',()=>{
+    const {picker,local}=conditionFixture('status_id','101, 202, 142','in');
+    assert.equal(picker.pipeline,'');
+    picker.toggle(picker.chips[2]);
+    assert.equal(local.value('conditions.0.right'),'101, 202');
+    assert.equal(local.value('conditions.0.selection'),undefined);
 });
 
 test('manual start opens node actions without a settings schema or deferred writes',()=>{
@@ -119,6 +204,22 @@ test('manual start opens node actions without a settings schema or deferred writ
     assert.deepEqual(local.schema,[]);
     assert.deepEqual(wire.definition,before);
     assert.deepEqual(writes,[]);
+});
+
+test('editing a legacy CRM update keeps standard fields in an empty PHP dictionary',()=>{
+    for (const entity of ['lead','contact','company']) {
+        const {wire,local}=fixture();
+        const type='amocrm_update_'+entity+'_fields';
+        local.boot.schemas['action:'+type]=[{kind:'hidden',name:'entity_source',path:'entity_source',children:[]}];
+        wire.workflowActions[0]={id:'http',name:'Изменить',type,config:{
+            standard_fields:[],fields:[{field:'system:name',value:'Старое имя'},{field:'custom:55',value:'Не трогать'}],
+        }};
+        local.begin('action:http');
+        local.set('target_entity_id','345');
+        local.flush();
+        assert.deepEqual(wire.workflowActions[0].config.standard_fields,{name:'Старое имя'});
+        assert.deepEqual(wire.workflowActions[0].config.fields,[{field:'custom:55',value:'Не трогать'}]);
+    }
 });
 
 test('opening and switching node settings does not write or request anything',()=>{

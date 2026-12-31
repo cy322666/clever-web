@@ -142,7 +142,7 @@ final class WorkflowLoopRunner
                 }
                 $port = 'done';
             } else {
-                $port = WorkflowGraph::condition($step) ? ((($step['disabled'] ?? false) || ($result['output']['passed'] ?? false)) ? 'yes' : 'no') : 'output';
+                $port = WorkflowGraph::continuation($step, $result['output'] ?? null);
             }
             foreach ($completed ? WorkflowGraph::targets($this->edges, $id, $port) : [] as $target) {
                 if ($port === 'done' && !isset($remaining[$target])) $jumps[] = ['source' => $id, 'target' => $target];

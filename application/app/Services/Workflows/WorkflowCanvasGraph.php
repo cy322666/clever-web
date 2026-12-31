@@ -18,14 +18,14 @@ final class WorkflowCanvasGraph
                 $edges[] = $edge + ['path' => '', 'index' => 0, 'loopReturn' => isset($returns[$index]), 'loopFeedback' => isset($feedback[$index])];
             }
             foreach (array_fill_keys($startIds, ['step' => ['type' => 'trigger']]) + $nodes as $id => $node) {
-                $condition = WorkflowGraph::condition($node['step']);
+                $branching = WorkflowGraph::branching($node['step']);
 
                 foreach (WorkflowGraph::ports($node['step']) as $port) {
                     $targets = WorkflowGraph::targets($connections, $id, $port);
 
                     if ($targets === []) {
                         $edges[] = ['sourceId' => $id, 'sourcePort' => $port, 'targetId' => null, 'path' => '', 'index' => 0];
-                    } elseif ($condition && ! $execution) {
+                    } elseif ($branching && ! $execution) {
                         $edges[] = [
                             'sourceId' => $id,
                             'sourcePort' => $port,

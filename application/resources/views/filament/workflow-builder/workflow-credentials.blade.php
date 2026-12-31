@@ -188,7 +188,7 @@
         }
 
         .workflow-credentials-primary:hover { background: var(--wcm-brand-hover); }
-        .workflow-credentials-primary svg { width: 1.1rem; height: 1.1rem; }
+        .workflow-credentials-manager .workflow-credentials-primary svg { width: 1.1rem; height: 1.1rem; color: inherit; }
         .workflow-credentials-primary:disabled { opacity: .6; cursor: wait; }
 
         .workflow-credentials-secondary {

@@ -63,6 +63,9 @@ final class WorkflowDefinitionValidator
             try { \App\Workflows\Actions\WorkflowSetVariableAction::validateAssignments($config['assignments'] ?? null); }
             catch (\InvalidArgumentException $error) { $errors[] = $error->getMessage(); }
         }
+        if ($type === 'workflow_switch') {
+            $errors = (new \App\Workflows\Actions\WorkflowSwitchAction)->validateWorkflowConfig($config)['errors'];
+        }
         if ($type === 'workflow_loop') {
             try { \App\Workflows\Actions\WorkflowLoopAction::iterationLimit($config); }
             catch (\InvalidArgumentException $error) { $errors[] = $error->getMessage(); }

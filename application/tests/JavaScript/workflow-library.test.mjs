@@ -32,15 +32,24 @@ test('catalog browsing is entirely client side and insertion state is reset only
     assert.match(catalog, /workflowEditorCall\(\$wire, 'selectTriggerType', @js\(\$trigger\['type'\]\), !replaceTrigger\)/);
 });
 
-test('references use the CSS dock rather than the floating node catalog position', () => {
-    const {state,changes}=fixture({left:1000,top:100});
+test('references use the free side of the canvas without moving the node catalog', () => {
+    const inspector = {left:1000,right:1400,top:100,bottom:620,width:400};
+    const area = {left:0,right:1440,top:60,bottom:900};
+    const {state,changes}=fixture(inspector);
     let focused = false;
     state.$refs.panel.querySelector = () => ({focus: () => { focused = true; }});
+    state.$refs.panel.closest = () => ({getBoundingClientRect:()=>area});
+    Object.assign(state.$refs.panel,{offsetWidth:328,offsetHeight:340});
     state.openFor({mode:'variables',anchor:{x:1400,y:880}});
-    assert.deepEqual(Object.keys(state.floatingStyle()), []);
+    assert.equal(state.floatingStyle().left,'1rem');
     assert.equal(focused, true);
-    state.viewport={width:375,height:400};
+    Object.assign(inspector,{left:50,right:450});
+    state.positionReference();
     assert.deepEqual(Object.keys(state.floatingStyle()), []);
+    Object.assign(area,{right:375,bottom:800});
+    Object.assign(inspector,{left:10,right:365,bottom:300});
+    state.positionReference();
+    assert.equal(state.floatingStyle()['--reference-top'],'248px');
     state.closeLibrary();
     assert.deepEqual(changes, []);
     assert.match(source,/x-bind:data-workflow-reference-panel/);

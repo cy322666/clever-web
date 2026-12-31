@@ -5,31 +5,106 @@
 .workflow-javascript-editor__toolbar button { padding: 3px 7px; border: 1px solid #cacaca; border-radius: 5px; font-size: 11px; cursor: pointer; }
 .workflow-javascript-editor__toolbar button:disabled { opacity: .5; cursor: wait; }
 .workflow-javascript-editor__error { margin: 0; padding: 8px 10px; color: #b42318; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.workflow-javascript-editor .cm-editor { font-size: 12px; min-height: 320px; }
+.workflow-javascript-editor .cm-editor { font-size: var(--inspector-font-size, 12px); min-height: 320px; }
 .workflow-javascript-editor .cm-scroller { max-height: 65vh; min-height: 320px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 20px; }
 .workflow-javascript-editor .cm-content { padding-block: 8px; }
 .workflow-javascript-editor .cm-line { padding-inline: 8px; }
 .dark .workflow-javascript-editor__toolbar, .dark .workflow-javascript-editor__toolbar button { border-color: var(--workflow-dark-line); }
 .dark .workflow-javascript-editor__error { color: #ff9e9e; }
-.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters {
+.workflow-inspector.workflow-node-settings {
+    --inspector-font-size: 11px;
+    --inspector-control-height: 28px;
+    font-size: var(--inspector-font-size);
+    line-height: 16px;
+}
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters,
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(
+    .fi-sc, .fi-fo-field, .fi-select-input, .fi-select-input-placeholder, .fi-fo-field-label-content,
+    .fi-section-header-heading, .workflow-value-field__header label, .workflow-value-field__selected-value,
+    .workflow-headers-field__row label, .workflow-headers-field__add, .workflow-trigger-reference
+),
+.workflow-inspector.workflow-node-settings :is(.workflow-inspector__more-settings, .workflow-inspector__tabs) {
+    font-size: var(--inspector-font-size);
+    line-height: 16px;
+}
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(.fi-input-wrp, .workflow-compact-field-chip, .workflow-compact-field-toggle) {
+    min-height: var(--inspector-control-height);
+}
+.workflow-inspector.workflow-node-settings .workflow-compact-field-toggle {
+    flex-basis: var(--inspector-control-height);
+    min-width: var(--inspector-control-height);
     font-size: 12px;
-    line-height: 18px;
 }
 .workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(.fi-input-wrp, .fi-select-input) {
-    min-height: 34px;
     border-radius: 6px !important;
 }
-.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(input.fi-input, select.fi-input, .fi-select-input-btn, .fi-select-input-placeholder) {
-    height: 32px;
-    min-height: 32px;
-    font-size: 12px;
-    line-height: 18px;
-    padding: 6px 10px !important;
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(input.fi-input, select.fi-input, .fi-select-input-btn, button.workflow-condition-choice) {
+    height: calc(var(--inspector-control-height) - 2px);
+    min-height: calc(var(--inspector-control-height) - 2px);
+}
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(input.fi-input, select.fi-input, textarea.fi-input, .fi-select-input-btn, button.workflow-condition-choice, .workflow-compact-field-chip) {
+    font-size: var(--inspector-font-size);
+    line-height: 16px;
+    padding: 4px 8px !important;
+}
+.workflow-inspector.workflow-node-settings .workflow-expression-painted {
+    font-size: var(--inspector-font-size) !important;
 }
 /* Selected badges can wrap onto several rows; the control must grow with them. */
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input-ctn-multiple .fi-select-input-btn,
 .workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input-btn:has(.fi-select-input-value-badges-ctn) {
     height: auto;
-    padding-inline-end: 32px !important;
+}
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input-ctn-multiple .fi-select-input-value-ctn {
+    min-height: calc(var(--inspector-control-height) - 2px);
+    padding-block: 4px;
+}
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input-ctn .fi-select-input-btn {
+    padding-inline-end: 30px !important;
+}
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input-ctn-clearable .fi-select-input-btn:enabled {
+    padding-inline-end: 52px !important;
+}
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input-value-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.workflow-inspector.workflow-node-settings .fi-select-input .fi-dropdown-panel {
+    --clever-list-selected: transparent;
+    --clever-list-edge: var(--inspector-border, var(--clever-border));
+    --clever-list-shadow: 0 2px 6px rgb(0 0 0 / 8%);
+    max-height: min(240px, 40vh);
+    overscroll-behavior: contain;
+    border-radius: 0;
+    color: inherit;
+}
+.workflow-inspector.workflow-node-settings .fi-select-input .fi-dropdown-list {
+    padding: 2px 0;
+    gap: 0;
+}
+.workflow-inspector.workflow-node-settings .fi-select-input-option {
+    padding: 5px 8px;
+    font-size: var(--inspector-font-size);
+    line-height: 16px;
+    border-radius: 0;
+    outline-color: transparent;
+}
+/* Filament moves .fi-selected with the keyboard, independently of the saved value. */
+.workflow-inspector.workflow-node-settings .fi-select-input .fi-select-input-option:not(.fi-disabled):is(:hover, :focus-visible, .fi-selected) {
+    background-color: var(--clever-list-hover);
+}
+.workflow-inspector.workflow-node-settings .fi-select-input:not(:has(:focus-visible)) .fi-dropdown-list:hover .fi-select-input-option.fi-selected:not(:hover) {
+    background-color: transparent;
+}
+.workflow-inspector.workflow-node-settings .fi-select-input-option[aria-selected="true"]::after {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 9px;
+    margin-inline: auto 4px;
+    border: solid var(--inspector-accent, #ff4e36);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-1px) rotate(45deg);
 }
 .workflow-node-settings .fi-select-input-value-badges-ctn {
     min-width: 0;
@@ -38,44 +113,43 @@
 .workflow-node-settings .fi-select-input-value-badges-ctn > .fi-badge {
     max-width: 100%;
 }
-.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input {
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input:not(select),
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-select-input [x-ref="select"] {
+    min-height: 0;
     padding-block: 0;
-    font-size: 12px;
-    line-height: 18px;
 }
 .workflow-inspector.workflow-node-settings .workflow-node-settings__parameters select.fi-input { padding-right: 30px !important; }
-.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters textarea.fi-input {
-    font-size: 12px;
-    line-height: 18px;
-    padding: 7px 10px !important;
-}
-.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(.fi-fo-field-label-content, .fi-section-header-heading, .workflow-value-field__header label) {
-    font-size: 12px;
-    line-height: 18px;
-}
 .workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(.fi-fo-field-wrp-helper-text, .fi-fo-field-wrp-hint, .fi-section-header-description) {
     font-size: 11px;
     line-height: 16px;
 }
 .workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-btn {
-    min-height: 28px;
-    padding: 4px 9px !important;
-    font-size: 12px;
-    line-height: 18px;
+    min-height: 24px;
+    padding: 3px 8px !important;
+    font-size: var(--inspector-font-size);
+    line-height: 16px;
     border-radius: 6px !important;
 }
 .workflow-inspector.workflow-node-settings .workflow-node-settings__parameters :is(.fi-btn, .fi-select-input) svg {
     width: 14px;
     height: 14px;
 }
-.workflow-inspector.workflow-node-settings .workflow-value-field__header { margin-bottom: 4px; }
+.workflow-inspector.workflow-node-settings .workflow-value-field__header { margin-bottom: 0; }
+.workflow-inspector.workflow-node-settings .workflow-value-field__header--unlabeled:has(> label:only-child) { display: none; }
 .workflow-inspector.workflow-node-settings .workflow-value-field__modes button {
     font-size: 10px;
     line-height: 16px;
     padding: 2px 5px;
 }
-.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-sc { row-gap: 10px !important; }
-.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-fo-repeater-item-content { padding-bottom: 8px !important; }
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-sc { row-gap: 7px !important; }
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-fo-field { row-gap: 4px; }
+.workflow-inspector.workflow-node-settings .workflow-node-settings__parameters .fi-fo-repeater-item-content { padding-bottom: 4px !important; }
+.workflow-inspector.workflow-node-settings .workflow-condition-connector { padding: 0; }
+/* Reserve the delete column even before a second condition makes it visible. */
+.workflow-inspector.workflow-node-settings .workflow-condition-rules:not(.workflow-switch-rules) .fi-fo-repeater-item-content {
+    padding-inline-end: 28px !important;
+}
+.workflow-inspector.workflow-node-settings .workflow-condition-rules .fi-fo-repeater-item-header { top: 14px; }
 .workflow-inspector.workflow-node-settings .workflow-value-suggestions { max-height: 220px; }
 .workflow-inspector.workflow-node-settings .workflow-value-suggestions button { padding: 6px 8px; font-size: 11px; line-height: 16px; }
 .workflow-inspector.workflow-node-settings .workflow-value-suggestions code { font-size: 11px; overflow-wrap: anywhere; }

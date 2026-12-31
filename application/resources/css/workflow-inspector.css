@@ -29,6 +29,15 @@
 .workflow-condition-choice.fi-input { width: 100%; justify-content: space-between; text-align: start; }
 .workflow-condition-choice > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workflow-condition-choice > svg { flex: none; width: 16px; height: 16px; }
+.workflow-condition-menu__action {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 24px;
+    font-size: 12px; font-weight: 500; color: var(--inspector-accent, #ff4e36);
+}
+.workflow-condition-menu__action > svg { width: 14px; height: 14px; }
+.workflow-condition-menu__action:hover > span:first-of-type { text-decoration: underline; }
+.workflow-condition-menu__action > span + span, .workflow-condition-menu > small {
+    font-size: 11px; font-weight: 400; color: var(--inspector-muted, currentColor);
+}
 .workflow-condition-choice .is-placeholder, .workflow-condition-choice > svg,
 .workflow-condition-menu__options small, .workflow-condition-menu__line { color: var(--inspector-muted, currentColor); }
 .workflow-condition-menu__panel {
@@ -86,6 +95,8 @@ body:has(#workflow-canvas [data-workflow-inspector-selected="true"] :focus-visib
 }
 .workflow-inspector > .workflow-settings-actions { right: auto; top: -37px; }
 .workflow-inspector:not([data-debug-embedded]) { min-height: 116px; overflow: visible; }
+/* On small canvases the note button can otherwise cover the first row's delete action. */
+.workflow-inspector.workflow-node-settings:not(.workflow-replay-inspector, [data-debug-embedded]) { z-index: 37; }
 .workflow-inspector[data-debug-embedded] > .workflow-settings-actions { display: none; }
 .workflow-inspector__tabs { display: flex; padding: 0 18px; gap: 14px; border-bottom: 1px solid #d9d9d9; font-size: 12px; }
 .workflow-inspector__tabs button { min-height: 38px; color: #848484; border-bottom: 2px solid transparent; }
@@ -122,6 +133,13 @@ body:has(#workflow-canvas [data-workflow-inspector-selected="true"] :focus-visib
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-header button { width: 22px; height: 22px; margin: 0; padding: 0; display: grid; place-items: center; }
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-header svg { width: 14px; height: 14px; grid-area: 1 / 1; flex: none; }
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-content { border-top: 0 !important; padding: 0 0 10px !important; }
+.workflow-inspector .workflow-node-settings__parameters .workflow-switch-rules .fi-fo-repeater-item-header {
+    top: 16px;
+}
+.workflow-inspector .workflow-switch-rules .fi-fo-repeater-item-has-header > .fi-fo-repeater-item-content > :first-child {
+    margin-right: 64px;
+    min-width: 0;
+}
 .workflow-inspector .workflow-http-multipart { container-type: inline-size; }
 @container (min-width: 340px) {
     .workflow-inspector .workflow-http-multipart .fi-fo-repeater-item-content.fi-sc {

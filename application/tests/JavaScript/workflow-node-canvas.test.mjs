@@ -278,6 +278,41 @@ test('done continuation and nested returns stay orthogonal without changing loop
     }
 });
 
+test('Switch projects open ports and orders lanes by rule order, preserving custom bends', () => {
+    const {canvas, window} = fixture();
+    const actions = [
+        {id:'sw',type:'workflow_switch',config:{conditions:[{id:'case_z',label:'Первая'},{id:'case_a'}]}},
+        {id:'next',type:'workflow_delay'},
+    ];
+    const connections = [{sourceId:'action:sw',sourcePort:'case_a',targetId:'action:next'}];
+    const draft = new WorkflowEditorDraft({workflowActions:actions, definition:{actions,connections}}, {});
+    window.workflowDraftFor = () => draft;
+    canvas.clientWire = draft.wire;
+    const edges = canvas.canvasEdges([],['trigger']).filter(edge => edge.sourceId === 'action:sw');
+    assert.deepEqual(Object.fromEntries(edges.map(edge => [edge.sourcePort,edge.targetId])), {
+        case_z:null,case_a:'action:next',fallback:null,
+    });
+    const key = canvas.edgeRouteKey(connections[0]);
+    assert.equal(canvas.normalizeEdgeRoutes({[key]:{kind:'curve',x:210,y:120}})[key].x,210);
+    const branches = ['fallback','case_a','case_z'].map(port => ({source:'action:sw',port,target:'action:'+port}));
+    const layout = canvas.graphLayout(['action:sw',...branches.map(e => e.target)],branches);
+    assert.ok(layout['action:case_z'].y < layout['action:case_a'].y);
+    assert.ok(layout['action:case_a'].y < layout['action:fallback'].y);
+});
+
+test('Switch highlights only the chosen port even when routes share a target', () => {
+    const {canvas} = fixture();
+    for (const [status,selected] of [['completed','case_a'],['success','fallback'],['skipped','fallback'],['error',null]]) {
+        const source = {id:'sw',status,output:{port:status === 'success' ? 'fallback' : 'case_a'}};
+        canvas.executionState = {results:[source,{id:'next',status:'completed'}]};
+        for (const sourcePort of ['case_a','case_b','fallback']) {
+            const edge = {sourceId:'action:sw',sourcePort,targetId:'action:next'};
+            assert.equal(canvas.edgeCompleted(edge),sourcePort === selected);
+            assert.equal(canvas.edgeRunning(edge,undefined,new Set(['action:next']),new Map([['action:sw',source]])),sourcePort === selected);
+        }
+    }
+});
+
 test('condition edges are neutral until evaluated and only the selected route is green', () => {
     const {canvas} = fixture();
     const edge = port => ({sourceId:'action:condition',sourcePort:port,targetId:'action:next'});
@@ -304,7 +339,6 @@ test('condition edges are neutral until evaluated and only the selected route is
     const css = readFileSync(new URL('../../resources/css/filament-workflows.css',import.meta.url),'utf8');
     const source = readFileSync(new URL('../../resources/js/workflows.js',import.meta.url),'utf8');
     assert.doesNotMatch(css,/workflow-node-edge--(?:yes|no)/);
-    assert.doesNotMatch(source,/marker-end|workflow-edge-arrow-/);
     assert.match(source,/const completed = !preview && this\.edgeCompleted/);
 });
 
@@ -788,6 +822,27 @@ test('the copy button writes exactly the clicked node to the browser clipboard',
     assert.match(tools, /copyCanvasNode\('action:' \+ @js\(\$actionId\)\)/);
 });
 
+test('repeated pastes avoid cards already at the viewport center without moving existing nodes',()=>{
+    const {canvas}=fixture();
+    canvas.scale = 0.5;
+    canvas.$refs.viewport.getBoundingClientRect=()=>({left:200,top:100,width:1000,height:700});
+    canvas.$refs.stage={getBoundingClientRect:()=>({left:200,top:100})};
+    const points = {original:{x:950,y:650}};
+    canvas.nodeElements = () => Object.entries(points).map(([id,{x,y}])=>({dataset:{workflowNodeId:id},
+        querySelector:()=>({getBoundingClientRect:()=>({left:200+x*.5,top:100+y*.5,width:48,height:48})})}));
+    canvas.restoreCardPositions = desired => Object.assign(points,desired);
+    canvas.applyNodeSelection = () => {};
+    for (const id of ['first','second']) {
+        points[id]={x:0,y:0};
+        canvas.centerCopiedNodes({original:id},points);
+        for (const [otherId,other] of Object.entries(points)) {
+            if (id===otherId) continue;
+            assert.ok(Math.abs(other.x-points[id].x)>=96 || Math.abs(other.y-points[id].y)>=96);
+        }
+    }
+    assert.deepEqual(points.original,{x:950,y:650});
+});
+
 test('native paste centers copied nodes on any canvas and leaves text fields and unrelated clipboard data alone', async () => {
     const f = fixture();
     f.canvas.$el = {isConnected:true,getClientRects:()=>[{}]};
@@ -994,6 +1049,46 @@ function routingFixture(boxes, edges, scale = 1) {
     return {...f,draw,controls,elements:()=>rendered};
 }
 
+
+test('arrowheads point into real inputs and loop returns, without changing routes or pending connections', () => {
+    const f = routingFixture([{id:'a',x:100,y:100},{id:'b',x:400,y:100}],
+        [{source:'a',target:'b'}, {source:'b',target:'a',loopReturn:true}, {source:'a',target:'',port:'no'}]);
+    const arrows = () => f.elements().filter(e=>e.attributes.class==='workflow-node-edge-arrow')
+        .map(e=>e.attributes.points.split(' ').map(pair=>pair.split(',').map(Number)));
+    const original = f.draw();
+    const [forward, back] = arrows();
+    assert.equal(arrows().length,2);
+    assert.deepEqual(forward[0],[393,148]);
+    assert.ok(forward.slice(1).every(([x])=>x<393));
+    assert.deepEqual(back[0],[148,203]);
+    assert.ok(back.slice(1).every(([,y])=>y>203));
+    f.canvas.connecting = {sourceId:'a',sourcePort:'output'};
+    f.canvas.connectionCursor = {x:620,y:300};
+    assert.equal(f.draw().length,original.length+1);
+    assert.deepEqual(arrows(),[forward,back]);
+    f.canvas.connecting = null;
+    f.canvas.readOnly = true;
+    assert.deepEqual(f.draw(),original);
+    assert.deepEqual(arrows(),[forward,back]);
+    assert.equal(f.elements().some(e=>e.attributes.class==='workflow-node-edge-hit'),false);
+});
+
+test('arrowheads fit the last usable segment at fractional zoom and avoid the port on tight bends', () => {
+    const {canvas} = fixture();
+    for (const scale of [.25,.75,1,1.5,2]) {
+        const points = canvas.edgeArrowPoints('M 10.5 50.5 L 110.5 50.5',scale).split(' ').map(pair=>pair.split(',').map(Number));
+        const [[x,y],a,b] = points;
+        assert.equal(y,50.5);
+        assert.ok(x < 110.5 - 5*scale);
+        assert.ok(x-a[0] >= 4 && x-a[0] <= 9);
+        assert.equal(a[0],b[0]);
+        assert.equal((a[1]+b[1])/2,y);
+    }
+    const tight = canvas.edgeArrowPoints('M 10 90 L 10 10 L 13 10',1).split(' ').map(pair=>pair.split(',').map(Number));
+    assert.equal(tight[0][0],10);
+    assert.ok(tight[0][1]>15 && tight[1][1]>tight[0][1]);
+    assert.equal(canvas.edgeArrowPoints('M 10 10 L 12 10',1),null);
+});
 
 test('condition empty outputs still depart vertically above and below the card at every zoom', () => {
     for (const scale of [0.25,0.5,1,2]) for (const ports of [['yes','no']]) {

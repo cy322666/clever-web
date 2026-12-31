@@ -842,7 +842,7 @@ trait HasWorkflowPageActions
                 return;
             }
         }
-        if ($type === 'workflow_loop') $this->enableExplicitConnections();
+        if (in_array($type, ['workflow_loop', 'workflow_switch'], true)) $this->enableExplicitConnections();
         $path = (string)($this->insertActionPath ?? $this->targetPath ?? '');
 
         $detached = $this->insertConnection === null && $this->insertActionPath === null && $this->targetPath === null;
@@ -883,7 +883,7 @@ trait HasWorkflowPageActions
             if ($connection['targetId']) $this->disconnectWorkflowNodes($connection['sourceId'], $connection['sourcePort'], $connection['targetId']);
             $this->connectWorkflowNodes($connection['sourceId'], $connection['sourcePort'], 'action:'.$actionId);
             if ($connection['targetId']) {
-                $this->connectWorkflowNodes('action:'.$actionId, $type === 'workflow_loop' ? 'each' : ($type === 'control-condition' ? 'yes' : 'output'), $connection['targetId']);
+                $this->connectWorkflowNodes('action:'.$actionId, \App\Services\Workflows\WorkflowGraph::ports($newAction)[0], $connection['targetId']);
             } elseif ($connection['sourcePort'] === 'each'
                 && \App\Services\Workflows\WorkflowGraph::loop(\App\Services\Workflows\WorkflowGraph::nodes($this->workflowActions)[$connection['sourceId']]['step'] ?? [])) {
                 // Replacing the empty loop-body placeholder closes the iteration.
@@ -1030,6 +1030,7 @@ trait HasWorkflowPageActions
         }
 
         $data['config'] = $config;
+        if ($data['type'] === 'workflow_switch') $this->retainSwitchConnections($actionId, $data);
         unset($data);
         $this->syncDefinition();
     }

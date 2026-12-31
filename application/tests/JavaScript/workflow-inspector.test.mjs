@@ -182,6 +182,39 @@ test('floating positioning leaves a closed panel hidden and puts open panels abo
     assert.ok(left+width<=310,'The settings fields must fit at the right viewport edge');
 });
 
+test('adding, collapsing and removing conditions keeps the same window origin, even on a narrow canvas', () => {
+    const {window, panel, editorPage} = fixture();
+    window.innerHeight = 800;
+    window.innerWidth = 1366;
+    const bounds = {left:33, right:1366, top:93, bottom:800};
+    editorPage.querySelector = () => ({getBoundingClientRect: () => bounds});
+    const anchor = {left:273, right:369, top:398, bottom:494};
+    const card = {setAttribute(){}, removeAttribute(){}, getBoundingClientRect: () => anchor};
+    panel.inspectorAnchor = () => card;
+    panel.opened = true;
+    panel.currentId = panel.anchorId = 'action:condition';
+    const fields = {scrollHeight:160,clientHeight:160};
+    panel.$el.querySelector = selector => selector === '.workflow-inspector__fields' ? fields
+        : selector.includes('.fi-fo-repeater') ? {} : null;
+    panel.$el.getBoundingClientRect = () => ({height:fields.clientHeight+2});
+
+    for (const right of [1366, 620]) {
+        bounds.right = right;
+        let origin;
+        for (const height of [160, 330, 820, 460, 144, 185]) {
+            fields.scrollHeight = height;
+            fields.clientHeight = Math.min(height, 558);
+            panel.positionInspector();
+            const {left,top,width,maxHeight} = panel.position;
+            origin ??= {left,top};
+            assert.deepEqual({left,top},origin);
+            assert.ok(parseFloat(left)+parseFloat(width) <= right-10);
+            assert.ok(parseFloat(top)+parseFloat(maxHeight) <= bounds.bottom-10);
+            if (right === 1366) assert.ok(parseFloat(maxHeight) >= 500);
+        }
+    }
+});
+
 test('All settings grows away from the node without switching to the larger space below or beside it', () => {
     const {window,panel,editorPage}=fixture();
     window.innerHeight=960;

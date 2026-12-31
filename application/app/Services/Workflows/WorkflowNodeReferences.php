@@ -12,7 +12,7 @@ class WorkflowNodeReferences
 {
     public static function plan(string $type, array $config = []): array
     {
-        if ($type === 'control-condition') return ['users', 'pipelines'];
+        if (in_array($type, ['control-condition', 'workflow_switch'], true)) return ['users', 'pipelines'];
         if (!str_starts_with($type, 'amocrm_')) return [];
         if ($type === 'amocrm_read') {
             $resource = explode('.', (string)($config['operation'] ?? ''))[0];

@@ -28,13 +28,18 @@ test('compact picker keeps collections intact and uses existing first-item synta
     assert.deepEqual(compactPickerFields(array, '', true).map(item => item.expression), ['{{ $("Контакты") }}']);
 });
 
-test('popup stays aligned to the field and uses available height, not the popup content', () => {
+test('field picker prefers a free side of the inspector and stays in the viewport', () => {
     const screen = {width:1280,height:720};
-    assert.deepEqual(compactPickerPosition({top:470,bottom:504,right:1112},screen), {left:732,width:380,bottom:258,maxHeight:360});
-    assert.deepEqual(compactPickerPosition({top:200,bottom:234,right:444},screen), {left:64,width:380,top:242,maxHeight:360});
-    // The old layout jumped to the left when "All fields" enlarged the menu here.
-    assert.deepEqual(compactPickerPosition({top:313,bottom:347,right:1112},screen), {left:732,width:380,top:355,maxHeight:357});
-    assert.deepEqual(compactPickerPosition({top:520,bottom:554,right:336},{width:360,height:640}), {left:8,width:344,bottom:128,maxHeight:360});
+    assert.deepEqual(compactPickerPosition({top:470,bottom:504,right:1112},screen,{left:700,right:1128}),
+        {left:360,width:332,top:272,maxHeight:440});
+    assert.deepEqual(compactPickerPosition({top:200,bottom:234,right:444},screen,{left:32,right:460}),
+        {left:468,width:332,top:168,maxHeight:440});
+    assert.deepEqual(compactPickerPosition({top:313,bottom:347,right:560},{width:800,height:720},{left:148,right:576}),
+        {left:228,width:332,top:355,maxHeight:357});
+    assert.deepEqual(compactPickerPosition({top:520,bottom:554,right:304},{width:320,height:640}),
+        {left:8,width:304,bottom:128,maxHeight:440});
+    assert.deepEqual(compactPickerPosition({top:160,bottom:188,right:304},{width:320,height:340}),
+        {left:8,width:304,top:8,maxHeight:324});
 });
 
 test('picker clones the actual canvas glyph and color for each source id', () => {
@@ -130,7 +135,7 @@ function pickerFixture(sources) {
     return picker;
 }
 
-test('all previous nodes start closed; only one opens and switching clears selection and technical expansions', () => {
+test('only one source opens and switching clears selection and technical expansions', () => {
     const picker = pickerFixture([
         inspectorSource('one', 'Первый шаг', {body: {order: 42}, params: {offset: 0}}, true),
         inspectorSource('two', 'Второй шаг', {phone: '1234'}, true),
@@ -154,6 +159,61 @@ test('all previous nodes start closed; only one opens and switching clears selec
     assert.ok(!picker.pickerRows.some(row => row.label === 'offset'));
     picker.togglePickerSource('one');
     assert.deepEqual(picker.pickerRows, []);
+});
+
+test('opening a saved reference reveals its source and collapsed path, searching spans all sources', () => {
+    const picker = workflowCompactFieldPicker();
+    const lead = {...inspectorSource('lead', 'Сделка', {source:{id:123}, price:0}, true), entity:'lead'};
+    const contact = inspectorSource('contact', 'Контакт', {phone:'12345'}, true);
+    const expression = '{{ $("Сделка").source.id }}';
+    picker.setPickerSources([lead, contact], {allowStructured:true}, expression);
+    assert.equal(picker.pickerSourceId, 'lead');
+    assert.ok(picker.pickerRows.some(row => row.id === expression));
+    assert.equal(picker.pickerSelectedField.preview, '123');
+    picker.searchPicker('телефон');
+    assert.equal(picker.pickerRows[0].heading, 'Контакт');
+    assert.equal(picker.pickerSelectedField.expression, '{{ $("Контакт").phone }}');
+    picker.searchPicker('нет совпадений');
+    assert.equal(picker.pickerRows.length, 0);
+    assert.equal(picker.pickerSelectedField, undefined);
+    picker.searchPicker('');
+    assert.equal(picker.pickerSourceId, 'lead');
+});
+
+test('custom fields have their own tab and exact ID search prefers the value to the raw field ID', () => {
+    const picker = workflowCompactFieldPicker();
+    const lead = {...inspectorSource('one', 'Сделка', {id:10,custom_fields_values:[{field_id:101}]}, true), entity:'lead'};
+    for (const id of ['101','102']) lead.fields.push({
+        key:'.cf('+id+')', label:'Домен', customFieldId:id, value:'example.org', type:'string',
+        expression:'{{ $("Сделка").cf('+id+') }}',
+    });
+    picker.setPickerSources([lead], {allowStructured:true}, '{{ $("Сделка").cf(102) }}');
+    assert.equal(picker.pickerCustom, true);
+    assert.equal(picker.pickerSelectedField.customFieldId, '102');
+    assert.deepEqual(picker.pickerRows.map(row => row.field.customFieldId), ['101', '102']);
+    picker.showCustomFields(false);
+    assert.ok(picker.pickerRows.every(row => !row.field?.customFieldId));
+    assert.equal(picker.pickerSelectedField, undefined);
+    picker.searchPicker('ДОМЕН');
+    assert.equal(picker.pickerRows.length, 2);
+    assert.equal(picker.pickerSelectedField, undefined);
+    picker.searchPicker('101');
+    assert.equal(picker.pickerRows.length, 1);
+    assert.equal(picker.pickerSelectedField.expression, '{{ $("Сделка").cf(101) }}');
+});
+
+test('a saved field deep in a large catalog is visible on the first page without losing other IDs', () => {
+    const picker = workflowCompactFieldPicker();
+    const fields = Array.from({length:500}, (_, i) => ({
+        key:'.cf(' + i + ')', label:'Поле ' + i, customFieldId:String(i), expression:'{{ $("Сделка").cf(' + i + ') }}',
+    }));
+    picker.setPickerSources([{id:'lead', name:'Сделка', entity:'lead', fields}], {}, fields.at(-1).expression);
+    assert.equal(picker.pickerSelectedField.customFieldId, '499');
+    assert.ok(picker.pickerRows.slice(0, picker.pickerLimit).some(row => row.field.customFieldId === '499'));
+    assert.ok(picker.pickerLimit < fields.length);
+    assert.equal(new Set(picker.pickerRows.map(row => row.id)).size, fields.length);
+    picker.searchPicker('432');
+    assert.equal(picker.pickerSelectedField.customFieldId, '432');
 });
 
 test('field tree retains quoted keys, nested branches and first-item expressions', () => {

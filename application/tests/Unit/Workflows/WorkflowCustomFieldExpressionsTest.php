@@ -63,6 +63,7 @@ class WorkflowCustomFieldExpressionsTest extends TestCase
         $context = $this->context()->setStepOutput('contacts', $this->readOutput(['_embedded' => ['contacts' => [$this->contact()]]]));
         $this->assertSame(12345, $context->resolve('{{ $("Получить контакты").cf(94781) }}'));
         $context->setStepOutput('contacts', $this->readOutput(['_embedded' => ['contacts' => [$this->contact(), $this->contact(67890, 2)]]]));
+        $this->assertSame(12345, $context->resolve('{{ $("Получить контакты").first().cf(94781) }}'));
         $this->assertSame(67890, $context->resolve('{{ $("Получить контакты")[1].cf(94781) }}'));
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('несколько записей');

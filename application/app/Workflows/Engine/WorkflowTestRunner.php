@@ -4,7 +4,9 @@ namespace App\Workflows\Engine;
 
 use App\Models\Core\Account;
 use App\Services\Workflows\WorkflowConditionSelection;
+use App\Services\Workflows\WorkflowGraph;
 use App\Workflows\Actions\ControlConditionAction;
+use App\Workflows\Actions\WorkflowSwitchAction;
 use App\Workflows\Context\WorkflowContext;
 use App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog;
 use App\Workflows\Actions\TelegramSendMessageAction;
@@ -24,35 +26,65 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
         $this->graphDefinition = array_key_exists('connections', $definition) ? $definition : null;
         $this->expressionDefinition = $definition;
         try {
-            return parent::test($definition, $testInputs, $testModel);
+            $test = parent::test($definition, $testInputs, $testModel);
+            // The vendor runner reports success whenever it returns step results, even on failure.
+            if (($error = self::firstStepError($test['steps'])) !== null) {
+                $test['success'] = false;
+                $test['error'] = $error;
+            }
+            return $test;
         } finally {
             $this->graphDefinition = null;
             $this->expressionDefinition = [];
         }
     }
 
+    private static function firstStepError(array $results): ?string
+    {
+        foreach ($results as $result) {
+            if (!($result['continued_after_error'] ?? false) && in_array($result['status'] ?? '', ['error', 'failed', 'validation_error'], true)) {
+                return ($result['error'] ?? '') !== '' ? $result['error'] : 'Ошибка выполнения ноды.';
+            }
+            foreach (['true_branch', 'false_branch'] as $branch) {
+                if (!empty($result[$branch]) && ($error = self::firstStepError($result[$branch])) !== null) return $error;
+            }
+        }
+        return null;
+    }
+
     protected function executeTestSteps(array $steps, \Leek\FilamentWorkflows\Context\WorkflowContext $context, string $parentPath): array
     {
-        if ($this->graphDefinition === null || $parentPath !== '') return parent::executeTestSteps($steps, $context, $parentPath);
+        if ($this->graphDefinition === null && $parentPath === '') WorkflowGraph::assertTreeCompatible($steps);
+        if ($this->graphDefinition === null || $parentPath !== '') {
+            $results = [];
+            foreach ($steps as $index => $step) {
+                $result = parent::executeTestSteps([$index => $step], $context, $parentPath)[0];
+                if (TelegramSendMessageAction::continuesAfterFailure($step, $result)) $result['continued_after_error'] = true;
+                $results[] = $result;
+                if (self::firstStepError([$result]) !== null) break;
+            }
+            return $results;
+        }
         if (\App\Services\Workflows\WorkflowLoopRunner::present($this->graphDefinition)) return $this->executeLoopTestGraph($this->graphDefinition, $context);
-        $edges = \App\Services\Workflows\WorkflowGraph::connections($this->graphDefinition);
-        $active = array_fill_keys(\App\Services\Workflows\WorkflowGraph::targets($edges, \App\Services\Workflows\WorkflowStartNodes::selected($this->graphDefinition, $context->getTriggerData())), true);
+        $edges = WorkflowGraph::connections($this->graphDefinition);
+        $active = array_fill_keys(WorkflowGraph::targets($edges, \App\Services\Workflows\WorkflowStartNodes::selected($this->graphDefinition, $context->getTriggerData())), true);
         $results = [];
         try {
-        foreach (\App\Services\Workflows\WorkflowGraph::ordered($this->graphDefinition) as $id => $node) {
+        foreach (WorkflowGraph::ordered($this->graphDefinition) as $id => $node) {
             if (!isset($active[$id])) continue;
             if ($context instanceof WorkflowContext) $context->scopeToNode($this->graphDefinition, $id);
             $step = $node['step'];
             unset($step['config']['true_actions'], $step['config']['false_actions']);
-            $condition = \App\Services\Workflows\WorkflowGraph::condition($step);
+            $condition = WorkflowGraph::condition($step);
             $result = $condition ? $this->executeTestConditionStep($step, $context, $node['path']) : $this->executeTestStep($step, $context, $node['path']);
             $continued = TelegramSendMessageAction::continuesAfterFailure($step, $result);
             if ($continued) $result['continued_after_error'] = true;
             $results[] = $result;
-            if (in_array($result['status'], ['error', 'validation_error'], true)
+            if (in_array($result['status'], ['error', 'validation_error', 'failed'], true)
                 && ! $continued) break;
-            $port = $condition ? ((($step['disabled'] ?? false) || ($result['condition_result'] ?? false)) ? 'yes' : 'no') : 'output';
-            foreach (\App\Services\Workflows\WorkflowGraph::targets($edges, $id, $port) as $target) $active[$target] = true;
+            $port = WorkflowGraph::continuation($step, $condition
+                ? ['passed' => $result['condition_result'] ?? false] : ($result['output'] ?? null));
+            foreach (WorkflowGraph::targets($edges, $id, $port) as $target) $active[$target] = true;
         }
         } finally {
             if ($context instanceof WorkflowContext) $context->clearNodeScope();
@@ -89,7 +121,7 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
                 $result['iteration'] = $iteration;
                 $result['duration_ms'] = (int) round((microtime(true) - $started) * 1000);
                 $result['sequence'] = count($results) + 1;
-                if (\App\Services\Workflows\WorkflowGraph::condition($step)) {
+                if (WorkflowGraph::condition($step)) {
                     $result['condition_result'] = ($step['disabled'] ?? false) ? null : ($result['output']['passed'] ?? false);
                     $result['executed_branch'] = (($step['disabled'] ?? false) || $result['condition_result']) ? 'true' : 'false';
                 }
@@ -162,18 +194,19 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
             return $this->skippedTestStep($step, $path) + ['display_input' => $displayInput];
         }
 
-        if (in_array($step['type'] ?? '', ['condition', 'control-condition'], true)) {
+        if (WorkflowGraph::branching($step)) {
             $raw = $step['config'] ?? $step['properties'] ?? [];
-            $resolved = $context->resolve($raw);
-            $action = new ControlConditionAction;
+            $action = WorkflowGraph::switchNode($step) ? new WorkflowSwitchAction : new ControlConditionAction;
+            $resolved = $action instanceof WorkflowSwitchAction ? $raw : $context->resolve($raw);
             $validation = $action->validateResolvedConfig($raw, $resolved, $context);
             $result = ['id' => $step['id'] ?? 'step_'.$path, 'type' => $step['type'], 'path' => $path,
                 'name' => $step['name'] ?? $this->getActionName($step['type']), 'is_side_effect' => false,
-                'input' => $raw, 'resolved_input' => $resolved, 'display_input' => $displayInput, 'output' => [], 'description' => ''];
+                'input' => $raw, 'resolved_input' => $action instanceof WorkflowSwitchAction ? [] : $resolved,
+                'display_input' => $displayInput, 'output' => [], 'description' => ''];
             if (!$validation['valid']) {
                 return $result + ['status' => 'validation_error', 'error' => implode(', ', $validation['errors'])];
             }
-            $execution = $action->handle($resolved, $context);
+            $execution = $action->executeInWorkflow($resolved, $context);
             $result['status'] = $execution['success'] ? 'completed' : 'error';
             $result['output'] = $execution['output'] ?? [];
             if (!$execution['success']) $result['error'] = $execution['error'] ?? 'Ошибка проверки условия.';
@@ -196,8 +229,26 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
         \Leek\FilamentWorkflows\Context\WorkflowContext $context,
         string $path
     ): array {
-        if (! ($step['disabled'] ?? false)) {
-            return parent::executeTestConditionStep($step, $context, $path);
+        if (!($step['disabled'] ?? false)) {
+            // Full tests, loop bodies and individual previews must agree on both validation and comparison.
+            $config = $step['config'] ?? $step['properties'] ?? [];
+            $step['type'] = 'control-condition';
+            $step['config'] = array_diff_key($config, ['true_actions' => true, 'false_actions' => true]);
+            $result = $this->executeTestStep($step, $context, $path);
+            $result['type'] = 'condition';
+            $result += ['condition_result' => null, 'executed_branch' => null, 'true_branch' => [], 'false_branch' => []];
+            if ($result['status'] !== 'completed') return $result;
+
+            $passed = $result['output']['passed'];
+            $branch = $passed ? 'true' : 'false';
+            $result['status'] = 'evaluated';
+            $result['condition_result'] = $passed;
+            $result['executed_branch'] = $branch;
+            $result['description'] = $this->buildConditionDescription($result['resolved_input'], $passed);
+            if (($config["has_{$branch}_branch"] ?? $passed) && !empty($config["{$branch}_actions"])) {
+                $result["{$branch}_branch"] = $this->executeTestSteps($config["{$branch}_actions"], $context, "{$path}.config.{$branch}_actions");
+            }
+            return $result;
         }
 
         $config = $step['config'] ?? $step['properties'] ?? [];
@@ -256,87 +307,6 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
         }
 
         return $testInputs;
-    }
-
-    /**
-     * @param array<string, mixed> $config
-     */
-    protected function evaluateCondition(array $config, \Leek\FilamentWorkflows\Context\WorkflowContext $context): bool
-    {
-        $conditions = $config['conditions'] ?? [];
-
-        if ($conditions === []) {
-            return true;
-        }
-
-        $results = [];
-
-        foreach ($conditions as $condition) {
-            $left = $context->resolve($condition['left'] ?? '');
-            $right = $context->resolve($condition['right'] ?? '');
-            $operator = (string)($condition['operator'] ?? 'equals');
-
-            $results[] = WorkflowConditionSelection::fromCondition($condition)?->matches($left, $context)
-                ?? $this->evaluateSingleCondition($left, $operator, $right);
-        }
-
-        return $this->combineConditionResults($conditions, $results, (string)($config['logic'] ?? 'and'));
-    }
-
-    /**
-     * @param array<int, mixed> $conditions
-     * @param array<int, bool> $results
-     */
-    private function combineConditionResults(array $conditions, array $results, string $fallbackLogic): bool
-    {
-        if ($results === []) {
-            return false;
-        }
-
-        $passed = array_shift($results);
-        $conditions = array_values($conditions);
-
-        foreach ($results as $offset => $result) {
-            $conditionIndex = $offset + 1;
-            $condition = $conditions[$conditionIndex] ?? [];
-            $join = is_array($condition) && ($condition['join'] ?? $fallbackLogic) === 'or' ? 'or' : 'and';
-
-            $passed = $join === 'or'
-                ? ($passed || $result)
-                : ($passed && $result);
-        }
-
-        return (bool)$passed;
-    }
-
-    protected function evaluateSingleCondition(mixed $fieldValue, string $operator, mixed $comparisonValue): bool
-    {
-        return match ($operator) {
-            'equals', '=' => $fieldValue == $comparisonValue,
-            'not_equals', '!=' => $fieldValue != $comparisonValue,
-            'strict_equals', '===' => $fieldValue === $comparisonValue,
-            'gt', 'greater_than', '>' => (float)$fieldValue > (float)$comparisonValue,
-            'gte', 'greater_than_or_equals', '>=' => (float)$fieldValue >= (float)$comparisonValue,
-            'lt', 'less_than', '<' => (float)$fieldValue < (float)$comparisonValue,
-            'lte', 'less_than_or_equals', '<=' => (float)$fieldValue <= (float)$comparisonValue,
-            'contains' => is_string($fieldValue) && str_contains($fieldValue, (string)$comparisonValue),
-            'not_contains' => is_string($fieldValue) && !str_contains($fieldValue, (string)$comparisonValue),
-            'starts_with' => is_string($fieldValue) && str_starts_with($fieldValue, (string)$comparisonValue),
-            'ends_with' => is_string($fieldValue) && str_ends_with($fieldValue, (string)$comparisonValue),
-            'in' => ControlConditionAction::valueInList($fieldValue, $comparisonValue),
-            'not_in' => !ControlConditionAction::valueInList($fieldValue, $comparisonValue),
-            'is_empty' => blank($fieldValue),
-            'is_not_empty' => filled($fieldValue),
-            'is_null' => $fieldValue === null || $fieldValue === '',
-            'is_not_null' => $fieldValue !== null && $fieldValue !== '',
-            'is_true' => in_array($fieldValue, [true, 1, '1', 'true', 'yes', 'on'], true),
-            'is_false' => in_array($fieldValue, [false, 0, '0', 'false', 'no', 'off'], true),
-            'matches' => is_string($fieldValue) && is_string($comparisonValue) && preg_match(
-                    $comparisonValue,
-                    $fieldValue
-                ) === 1,
-            default => false,
-        };
     }
 
     /**
@@ -787,6 +757,9 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
 
     private function humanConditionValue(mixed $value): string
     {
+        if (is_array($value) || is_bool($value)) {
+            return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: '-';
+        }
         $value = trim((string)$value);
 
         if ($value === '') {

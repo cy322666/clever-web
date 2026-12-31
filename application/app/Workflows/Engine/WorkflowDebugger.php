@@ -60,6 +60,7 @@ class WorkflowDebugger extends WorkflowTestRunner
 
         $explicit = array_key_exists('connections', $definition);
         if (\App\Services\Workflows\WorkflowLoopRunner::present($definition)) new \App\Services\Workflows\WorkflowLoopRunner($definition);
+        if (!$explicit) WorkflowGraph::assertTreeCompatible($definition['actions']);
         $pending = $explicit ? array_values(WorkflowGraph::ordered($definition)) : $this->queue($definition['actions']);
         $start = \App\Services\Workflows\WorkflowStartNodes::selected($definition, $input);
         $active = $explicit ? WorkflowGraph::targets($definition['connections'], $start) : [];
@@ -133,12 +134,12 @@ class WorkflowDebugger extends WorkflowTestRunner
         $continueAfterError = TelegramSendMessageAction::continuesAfterFailure($step, $result);
         if ($continueAfterError) $result['continued_after_error'] = true;
         if (array_key_exists('connections', $session['definition'])) {
-            $port = $isCondition ? ((($step['disabled'] ?? false) || ($result['output']['passed'] ?? false)) ? 'yes' : 'no') : 'output';
+            $port = (!$failed || $continueAfterError) ? WorkflowGraph::continuation($step, $result['output'] ?? null) : null;
             if ($isCondition && !$failed) {
                 $result['condition_result'] = ($step['disabled'] ?? false) ? null : ($port === 'yes');
                 $result['executed_branch'] = $port === 'yes' ? 'true' : 'false';
             }
-            if (!$failed || $continueAfterError) $this->activateGraphTargets($session, $step['id'], $port);
+            if ($port !== null) $this->activateGraphTargets($session, $step['id'], $port);
         } elseif ($isCondition && ! $failed) {
             $passed = ($step['disabled'] ?? false) || (bool) ($result['output']['passed'] ?? false);
             $branch = $passed ? 'true_actions' : 'false_actions';

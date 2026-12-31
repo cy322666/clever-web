@@ -7,7 +7,10 @@ const fieldLabels = {
     responsible_user_id: 'ID ответственного', text: 'Текст', message: 'Сообщение', title: 'Название',
     entity: 'Тип сущности', entity_type: 'Тип сущности', author: 'Автор', tags: 'Теги', value: 'Значение',
     items: 'Элементы', body: 'Ответ', data: 'Данные', result: 'Результат', success: 'Успешно', status: 'Статус',
-    created_at: 'Дата создания', updated_at: 'Дата изменения', city: 'Город', address: 'Адрес',
+    created_at: 'Дата создания', updated_at: 'Дата изменения', closed_at: 'Дата закрытия',
+    next_price: 'Сумма следующей покупки', city: 'Город', address: 'Адрес', source: 'Источник',
+    created_by: 'Кто создал', updated_by: 'Кто изменил', group_id: 'ID группы', account_id: 'ID аккаунта',
+    custom_fields_values: 'Данные полей amoCRM', field_id: 'ID поля', field_name: 'Название поля',
 };
 const entities = {
     lead: {id: 'ID сделки', name: 'Название сделки', list: 'Список сделок'},
@@ -72,12 +75,21 @@ function fieldPreview(source, field) {
     return typeof field.value === 'number' ? String(field.value) : '';
 }
 
+function matchesField(field, sourceName, terms) {
+    if (!terms.length) return true;
+    const key = pathParts(field).at(-1);
+    const text = normalize([field.label, Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : '',
+        field.displayPath, field.expression, field.customFieldId, sourceName, field.preview].join(' '));
+    return terms.every(term => text.includes(term));
+}
+
 export function compactPickerFields(source, query = '', collectionOnly = false, {allowStructured = true, forMenu = false, target = null} = {}) {
     const terms = normalize(query).split(/\s+/).filter(Boolean);
     const seen = new Set();
     const candidates = (source?.fields ?? []).flatMap(field => {
         if (forMenu && !allowStructured && !pathParts(field).length && ['null','undefined'].includes(field.type)) return [];
-        if (collectionOnly) return field.type === 'array' ? [{...field, label: collectionLabel(source, field), collection: true}] : [];
+        if (collectionOnly) return field.type === 'array' && !field.customFieldId ? [{...field, label: collectionLabel(source, field), collection: true}] : [];
+        if (field.customFieldId) return target?.choices ? [] : [field];
         if (field.type === 'object') {
             if (!allowStructured || (forMenu && field.count === 0)) return [];
             return [{...field, label: pathParts(field).length ? 'Данные: ' + fieldLabel(source, field) : 'Данные шага'}];
@@ -102,11 +114,11 @@ export function compactPickerFields(source, query = '', collectionOnly = false, 
             if ((known && choice === undefined) || (!known && ['number','int','float','boolean','bool','array','object'].includes(field.type))) return [];
         }
         seen.add(field.expression);
-        const label = field.collection || (field.type === 'object' && !field.projected) ? field.label : fieldLabel(source, field);
+        const label = field.customFieldId || field.collection || (field.type === 'object' && !field.projected) ? field.label : fieldLabel(source, field);
         const path = field.key?.replace(/^\./, '') ?? field.path;
         const preview = choice === undefined ? fieldPreview(source, field) : target.choices[choice];
-        const text = normalize([label, field.label, Object.hasOwn(fieldLabels,pathParts(field).at(-1)) ? fieldLabels[pathParts(field).at(-1)] : '', path, field.expression, source?.name, preview].join(' '));
-        return terms.every(term => text.includes(term)) ? [{...field, label, preview, displayPath: path}] : [];
+        const item = {...field, label, preview, displayPath: path};
+        return matchesField(item, source?.name, terms) ? [item] : [];
     });
     if (!target) return fields;
     const wanted = String(target.path || '').split('.').at(-1);
@@ -150,7 +162,7 @@ export function compactPickerTree(fields) {
         path.forEach((part, index) => {
             const id = JSON.stringify([isTechnical, ...path.slice(0, index + 1)]);
             if (!branches.has(id)) {
-                const branch = {id, label: part === null ? 'Первый элемент' : Object.hasOwn(fieldLabels, part) ? fieldLabels[part] : part, children: []};
+                const branch = {id, firstItem: part === null, label: part === null ? 'Первый элемент' : Object.hasOwn(fieldLabels, part) ? fieldLabels[part] : part, children: []};
                 branches.set(id, branch);
                 children.push(branch);
             }
@@ -168,19 +180,32 @@ export function compactPickerTree(fields) {
     return roots;
 }
 
-export function compactPickerPosition(anchor, viewport) {
+export function compactPickerPosition(anchor, viewport, inspector) {
     const gap = 8;
     const clamp = (value, max) => Math.max(gap, Math.min(value, max - gap));
-    const width = Math.min(380, Math.max(0, viewport.width - gap * 2));
+    const width = Math.min(332, Math.max(0, viewport.width - gap * 2));
+    const height = Math.min(440, Math.max(0, viewport.height - gap * 2));
+    // Keep the field and the rest of its settings visible whenever a side is free.
+    if (inspector) {
+        const right = inspector.right + gap;
+        const left = inspector.left - gap - width;
+        if (right + width + gap <= viewport.width || left >= gap) {
+            return {left: right + width + gap <= viewport.width ? right : left, width,
+                top: clamp(anchor.top - 32, viewport.height - height), maxHeight: height};
+        }
+    }
     const left = clamp(anchor.right - width, viewport.width - width);
     const below = clamp(anchor.bottom + gap, viewport.height);
     const above = clamp(viewport.height - anchor.top + gap, viewport.height);
     const belowRoom = Math.max(0, viewport.height - below - gap);
     const aboveRoom = Math.max(0, viewport.height - above - gap);
     // Choose from the space around the field, not from the number of rows currently shown.
-    return belowRoom >= 220 || belowRoom >= aboveRoom
-        ? {left, width, top: below, maxHeight: Math.min(360, belowRoom)}
-        : {left, width, bottom: above, maxHeight: Math.min(360, aboveRoom)};
+    if (Math.max(belowRoom, aboveRoom) < 220) {
+        return {left, width, top: clamp(anchor.top, viewport.height - height), maxHeight: height};
+    }
+    return belowRoom >= height || belowRoom >= aboveRoom
+        ? {left, width, top: below, maxHeight: Math.min(height, belowRoom)}
+        : {left, width, bottom: above, maxHeight: Math.min(height, aboveRoom)};
 }
 
 export function copyCompactPickerIcons(picker, canvas, colorFor = icon => getComputedStyle(icon).color) {
@@ -197,11 +222,50 @@ export function copyCompactPickerIcons(picker, canvas, colorFor = icon => getCom
     }
 }
 
+const pageSize = 60;
+
+function pickerMenuGroup(group) {
+    const custom = group.fields.filter(field => field.customFieldId)
+        .map(field => ({id: field.expression, label: field.label, field, depth: 0}));
+    const tree = compactPickerTree(group.fields.filter(field => !field.customFieldId));
+    if (group.entity) {
+        // Keep scalar properties together. Raw CRM collections are still addressable.
+        tree.sort((a, b) => Number(Boolean(a.children)) - Number(Boolean(b.children)));
+        for (const branch of tree) if (branch.children && !branch.firstItem) branch.collapsed = true;
+    }
+    return {...group, custom, tree};
+}
+
+function searchPickerGroups(groups, query) {
+    const terms = normalize(query).split(/\s+/).filter(Boolean);
+    const rows = [];
+    const id = terms.length === 1 && /^\d+$/.test(terms[0]) && groups.some(group => group.custom.some(row => row.field.customFieldId === terms[0]))
+        ? terms[0] : null;
+    for (const group of groups) {
+        let heading = group.name;
+        for (const field of group.fields) {
+            // A matching CRM ID should insert the field value, not its position in the raw response.
+            if (id ? field.customFieldId !== id : !matchesField(field, group.name, terms)) continue;
+            const path = pickerPathSegments(field.key).slice(0, -1);
+            if (field.projected) path.unshift(...pickerPathSegments(field.collectionPath), 'Первый элемент');
+            const label = [...path.map(key => Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : key), field.label].join(' / ');
+            rows.push({id:field.expression, label, field, depth:0, heading});
+            heading = '';
+        }
+    }
+    return rows;
+}
+
 export const workflowCompactFieldPicker = () => ({
     pickerOpen: false, pickerEditExpression: null, pickerGroups: [], pickerSourceId: null,
-    pickerSelectedId: null, pickerTarget: {}, pickerBranchState: {},
+    pickerSelectedField: undefined, pickerTarget: {}, pickerBranchState: {},
+    pickerQuery: '', pickerCustom: false, pickerLimit: pageSize, pickerMatches: [],
     pickerPosition: {},
+    get pickerSource() { return this.pickerGroups.find(group => group.id === this.pickerSourceId); },
+    get pickerSearching() { return Boolean(this.pickerQuery.trim()); },
     get pickerRows() {
+        if (this.pickerSearching) return this.pickerMatches;
+        if (this.pickerCustom) return this.pickerSource?.custom ?? [];
         const rows = [];
         const walk = (entries, depth = 0) => {
             for (const item of entries) {
@@ -210,23 +274,65 @@ export const workflowCompactFieldPicker = () => ({
                 if (expanded) walk(item.children, depth + 1);
             }
         };
-        walk(this.pickerGroups.find(group => group.id === this.pickerSourceId)?.tree ?? []);
+        walk(this.pickerSource?.tree ?? []);
         return rows;
     },
-    get pickerSelectedField() { return this.pickerRows.find(row => row.id === this.pickerSelectedId)?.field; },
+    resetPickerRows() {
+        this.pickerSelectedField = undefined;
+        this.pickerLimit = pageSize;
+        if (this.$refs?.pickerList) this.$refs.pickerList.scrollTop = 0;
+    },
+    searchPicker(query) {
+        this.pickerQuery = query;
+        this.resetPickerRows();
+        this.pickerMatches = this.pickerSearching ? Object.freeze(searchPickerGroups(this.pickerGroups, query)) : [];
+        if (this.pickerMatches.length === 1) this.pickerSelectedField = this.pickerMatches[0].field;
+    },
+    showCustomFields(custom) {
+        if (this.pickerCustom === custom) return;
+        this.pickerCustom = custom;
+        this.resetPickerRows();
+    },
+    morePickerRows() { this.pickerLimit += pageSize; },
     togglePickerSource(id) {
         if (!this.pickerGroups.some(group => group.id === id)) return;
         this.pickerSourceId = this.pickerSourceId === id ? null : id;
-        this.pickerSelectedId = null;
+        this.pickerCustom = false;
         this.pickerBranchState = {};
+        this.resetPickerRows();
     },
     togglePickerRow(row) {
         if (row.children) {
             this.pickerBranchState[row.id] = !row.expanded;
-            if (!this.pickerSelectedField) this.pickerSelectedId = null;
-        } else this.pickerSelectedId = row.id;
+            if (!this.pickerRows.some(item => item.id === this.pickerSelectedField?.expression)) this.pickerSelectedField = undefined;
+        } else this.pickerSelectedField = row.field;
     },
-    openCompactPicker({anchor, canvas, sources, onSelect, onEditExpression, collectionOnly, allowStructured = false, target = {}}) {
+    setPickerSources(sources, options, currentExpression) {
+        this.searchPicker('');
+        this.pickerGroups = Object.freeze(compactPickerGroups(sources, '', {...options, includeEmpty: true}).map(pickerMenuGroup));
+        const current = this.pickerGroups.find(group => group.fields.some(item => item.expression === currentExpression));
+        const group = current ?? this.pickerGroups.find(group => group.fields.length) ?? this.pickerGroups[0];
+        this.pickerSourceId = group?.id ?? null;
+        this.pickerBranchState = {};
+        this.pickerSelectedField = current?.fields.find(item => item.expression === currentExpression);
+        this.pickerCustom = Boolean(this.pickerSelectedField?.customFieldId);
+        if (!current) return;
+        if (this.pickerCustom) {
+            // Reopening a saved value must not mount hundreds of preceding rows.
+            const index = group.custom.findIndex(row => row.id === currentExpression);
+            if (index >= pageSize) group.custom.unshift(...group.custom.splice(index, 1));
+            return;
+        }
+        const reveal = item => {
+            if (item.id === currentExpression) return true;
+            if (!item.children?.some(reveal)) return false;
+            this.pickerBranchState[item.id] = true;
+            return true;
+        };
+        group.tree.some(reveal);
+        this.pickerLimit = Math.max(pageSize, this.pickerRows.findIndex(row => row.id === currentExpression) + 1);
+    },
+    openCompactPicker({anchor, canvas, sources, currentExpression, onSelect, onEditExpression, collectionOnly, allowStructured = false, target = {}}) {
         if (!anchor?.isConnected || !anchor.getClientRects().length || typeof onSelect !== 'function') return;
         if (this.pickerOpen && this.pickerAnchor === anchor) {
             this.closeCompactPicker(true);
@@ -235,17 +341,15 @@ export const workflowCompactFieldPicker = () => ({
         this.closeCompactPicker(false);
         this.pickerAnchor = anchor; this.pickerSelect = onSelect; this.pickerEditExpression = onEditExpression;
         this.pickerTarget = target;
-        this.pickerSourceId = null; this.pickerSelectedId = null; this.pickerBranchState = {};
-        this.pickerGroups = compactPickerGroups(Array.isArray(sources) ? sources : [], '', {collectionOnly, allowStructured, target, includeEmpty: true})
-            .map(group => ({...group, tree: compactPickerTree(group.fields)}));
+        this.setPickerSources(Array.isArray(sources) ? sources : [], {collectionOnly, allowStructured, target}, currentExpression);
         this.positionCompactPicker();
         this.pickerOpen = true;
         anchor.setAttribute('aria-expanded', 'true');
         this.$nextTick(() => {
             if (!this.pickerOpen || this.pickerAnchor !== anchor) return;
             copyCompactPickerIcons(this.$refs.compactPicker, canvas);
-            const first = this.$refs.compactPicker?.querySelector('[data-workflow-picker-source]') ?? this.$refs.compactPicker;
-            first?.focus({preventScroll: true});
+            this.$refs.pickerSearch?.focus({preventScroll: true});
+            this.$refs.pickerList?.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:'nearest'});
         });
         const onKey = event => {
             if (event.key !== 'Escape') return;
@@ -276,13 +380,14 @@ export const workflowCompactFieldPicker = () => ({
         }
         const triggerRect = anchor.getBoundingClientRect();
         const viewport = {width: document.documentElement.clientWidth, height: document.documentElement.clientHeight};
-        const {left, width, top, bottom, maxHeight} = compactPickerPosition(triggerRect, viewport);
+        const inspector = anchor.closest('.workflow-inspector')?.getBoundingClientRect();
+        const {left, width, top, bottom, maxHeight} = compactPickerPosition(triggerRect, viewport, inspector);
         this.pickerPosition = {
             left: left + 'px',
             width: width + 'px',
             top: top === undefined ? 'auto' : top + 'px',
             bottom: bottom === undefined ? 'auto' : bottom + 'px',
-            height: maxHeight + 'px',
+            maxHeight: maxHeight + 'px',
         };
     },
     closeCompactPicker(restoreFocus = false) {
@@ -294,6 +399,7 @@ export const workflowCompactFieldPicker = () => ({
         this.pickerAnchor = null;
         this.pickerSelect = null;
         this.pickerEditExpression = null;
+        this.searchPicker('');
         this.pickerGroups = [];
     },
     chooseCompactField(item) {
@@ -312,14 +418,26 @@ export const workflowCompactFieldPicker = () => ({
         edit?.();
     },
     compactPickerKey(event) {
+        if (event.isComposing) return;
+        const input = event.target === this.$refs.pickerSearch;
+        if (input && event.key === 'Enter') {
+            event.preventDefault();
+            const rows = this.pickerRows;
+            if (this.pickerSearching && rows.length === 1) this.chooseCompactField(rows[0].field);
+            else this.$refs.pickerList.querySelector('[data-workflow-picker-row]')?.focus();
+            return;
+        }
         const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         if (!direction) return;
         const current = event.target.closest('[data-workflow-picker-row], [data-workflow-picker-source]');
-        if (!current) return;
+        if (!input && !current) return;
         event.preventDefault();
         event.stopPropagation();
-        const options = [...this.$refs.compactPicker.querySelectorAll('[data-workflow-picker-row], [data-workflow-picker-source]')];
-        options[(options.indexOf(current) + direction + options.length) % options.length]?.focus();
+        const options = [...this.$refs.compactPicker.querySelectorAll('[data-workflow-picker-row], [data-workflow-picker-source]')]
+            .filter(button => !button.disabled && button.getClientRects().length);
+        const index = input ? (direction > 0 ? options.findIndex(button => button.hasAttribute('data-workflow-picker-row')) : options.length - 1)
+            : (options.indexOf(current) + direction + options.length) % options.length;
+        (options[index] ?? options[0])?.focus();
     },
     destroy() { this.closeCompactPicker(false); },
 });

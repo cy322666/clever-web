@@ -530,7 +530,7 @@ class WorkflowAmoCrmWebhookService
         if ($item !== null) {
             $triggerData['item'] = $item;
             $triggerData[$action] = $item;
-            $triggerData[$entity] = $item;
+            $triggerData[$entity] = WorkflowTriggerCard::entityAlias($action, $item);
         }
 
         $run = $this->executor->start(

@@ -7,6 +7,7 @@ use App\Services\Workflows\WorkflowGraph;
 use App\Services\Workflows\WorkflowSubscriptionAccess;
 use App\Workflows\Context\WorkflowContext as AppWorkflowContext;
 use App\Workflows\Actions\TelegramSendMessageAction;
+use App\Workflows\Actions\WorkflowSwitchAction;
 use App\Workflows\FailureStrategies;
 use Exception;
 use Illuminate\Database\Eloquent\Model;
@@ -245,8 +246,8 @@ class WorkflowExecutor extends BaseWorkflowExecutor
                 }
                 if (isset($result['output'])) $context->setStepOutput($step['id'], $result['output']);
             }
-            if (WorkflowGraph::condition($step) && !$result['success']) continue;
-            $port = WorkflowGraph::condition($step) ? (($result['output']['passed'] ?? false) ? 'yes' : 'no') : 'output';
+            if (WorkflowGraph::branching($step) && !$result['success']) continue;
+            $port = WorkflowGraph::continuation($step, $result['output'] ?? null);
             foreach (WorkflowGraph::targets($connections, $id, $port) as $target) $active[$target] = true;
         }
         } finally {
@@ -340,9 +341,10 @@ class WorkflowExecutor extends BaseWorkflowExecutor
         $rawConfig = $step['config'] ?? $step['properties'] ?? [];
 
         /** @var array<string, mixed> $config */
-        $config = $context->resolve($rawConfig);
+        // Switch resolves one rule at a time. Later branches may refer to unavailable data.
+        $config = $action instanceof WorkflowSwitchAction ? $rawConfig : $context->resolve($rawConfig);
         $config = $this->normalizeStepDelayConfig($config);
-        if (isset($step['id'])) {
+        if (isset($step['id']) && !($action instanceof WorkflowSwitchAction)) {
             $context->setVariable('_resolved_inputs.' . $step['id'], array_diff_key($config, array_flip(['true_actions', 'false_actions'])));
         }
 

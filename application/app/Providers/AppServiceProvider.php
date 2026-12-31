@@ -239,6 +239,7 @@ class AppServiceProvider extends ServiceProvider
             $this->clearWorkflowActionPromotions($registry);
 
             $registry->register(ControlConditionAction::class);
+            $registry->register(\App\Workflows\Actions\WorkflowSwitchAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowJavascriptAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowDelayAction::class);
             $registry->register(\App\Workflows\Actions\WorkflowErrorAction::class);
@@ -256,6 +257,7 @@ class AppServiceProvider extends ServiceProvider
 
             $registry->setSortOrder([
                 'control-condition',
+                'workflow_switch',
                 'run_workflow',
                 'send_notification',
                 'amocrm_create_lead',

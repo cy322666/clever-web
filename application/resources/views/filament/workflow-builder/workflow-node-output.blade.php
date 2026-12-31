@@ -10,7 +10,9 @@
         @include('filament.workflow-builder.workflow-preview-progress', ['progress' => $getLivewire()->nodePreviewProgress])
     @elseif($result)
         @if(!empty($result['error']))<p role="alert" class="workflow-node-output__error">{{ \App\Support\ErrorMessage::forDisplay($result['error']) }}</p>@endif
-        @if($isCondition)
+        @if(($result['type'] ?? '') === 'workflow_switch' && $branch !== null)
+            <strong class="workflow-condition-branch">Ветка «{{ $branch }}»</strong>
+        @elseif($isCondition)
             @php($explanation = \App\Services\Workflows\WorkflowExecutionExplanation::forResult($result))
             <div class="workflow-condition-comparisons" aria-label="Что сравнивалось">
                 @if($branch)<strong class="workflow-condition-branch">Ветка «{{ $branch }}»</strong>@endif

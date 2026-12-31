@@ -1,4 +1,4 @@
-import {BrowserWorkflowDocument, clone, flatActions, getPath, ports, setPath} from './workflow-browser-document.mjs';
+import {BrowserWorkflowDocument, clone, flatActions, getPath, ports, setPath, switchLabels} from './workflow-browser-document.mjs';
 import {nodeUndoEntry, restoreNodeEdit} from './workflow-node-undo.mjs';
 
 // Match WorkflowGraph: ordinary cycles are invalid, a loop's own return and
@@ -7,6 +7,12 @@ export function validateDraftGraph(document) {
     const nodes = new Map(document.nodes().map(node => [node.id, node]));
     const edges = document.value.definition.connections;
     if (edges.length > 2000) throw new Error('Слишком много связей.');
+    for (const node of nodes.values()) {
+        if (node.type !== 'workflow_switch') continue;
+        const rows = node.config?.conditions ?? [];
+        if (typeof rows !== 'object' || ports(node).length !== Object.keys(rows).length + 1)
+            throw new Error('У каждой ветки Switch должен быть уникальный ID.');
+    }
     const keys = new Set();
     for (const edge of edges) {
         const source = nodes.get(edge.sourceId), target = nodes.get(edge.targetId);
@@ -145,6 +151,7 @@ export class WorkflowEditorDraft {
     }
     readDefinition(wire) { return clone({...wire.definition, trigger: wire.trigger, actions: wire.workflowActions}); }
     definition() { return clone(this.state.definition); }
+    switchLabels(node) { return switchLabels(node); }
 
     inspectorChanged(nodeId) {
         this.state.workflowLocalInspectorDirty = {...this.state.workflowLocalInspectorDirty, [nodeId]: ++this.dirtyRevision};
@@ -346,8 +353,10 @@ export class WorkflowEditorDraft {
         const id = this.mutate(document => {
             const old = replacing && document.node(replacing);
             if (!old) return document.add(metadata, {trigger: true});
+            if (old.type === type) return replacing;
             const name = document.uniqueName(metadata.name, replacing);
-            Object.assign(old, {type, config: clone(metadata.defaults), name});
+            document.rename(replacing, name);
+            Object.assign(old, {type, config: clone(metadata.defaults || {})});
             return replacing;
         }, true, !replacing);
         this.replacing = null;

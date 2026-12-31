@@ -225,4 +225,37 @@ class WorkflowExpressionsTest extends TestCase
         $this->assertSame($input,$context->getTriggerData());
         $this->assertSame($body,$context->resolve($source['fields'][0]['expression']));
     }
+
+    public function test_picker_keys_with_dots_quotes_and_brackets_resolve_literally(): void
+    {
+        $input = ['meta' => ['user' => ['id' => 900], 'user.id' => 12, 'id"поля' => false, 'x[0]' => 0, 'x:y' => 34, 'x/y' => 'url']];
+        $source = WorkflowExpressionCatalog::sources([], null, ['trigger_data' => $input])[0];
+        $context = (new WorkflowContext($input))->setVariable('_node_names', WorkflowExpressionCatalog::nodeNames([]));
+        foreach ($source['fields'] as $field) {
+            $this->assertSame($field['value'], $context->resolve($field['expression']), $field['expression']);
+        }
+        $context->setStepOutput('values', [$input])->setVariable('_workflow_values', $input);
+        $this->assertSame(12, $context->resolve('{{ $json[0].meta["user.id"] }}'));
+        $this->assertSame(12, $context->resolve("{{ \$vars.meta['user.id'] }}"));
+        $this->assertSame(900, $context->resolve('{{ $json[0].meta.user.id }}'));
+    }
+
+    public function test_modifiers_do_not_depend_on_having_surrounding_text(): void
+    {
+        $context = (new WorkflowContext(['price' => 0]))
+            ->setStepOutput('lead', ['name' => '  Тест  ', 'price' => 0, 'date' => '2026-12-25 10:00:00', 'tags' => ['vip', 'new']])
+            ->setVariable('_node_names', ['amoCRM: Сделка' => ['lead']]);
+        foreach ([
+            '$("amoCRM: Сделка").name:trim:upper' => 'ТЕСТ',
+            '$("amoCRM: Сделка").date:sub(1 day):date(d.m.Y)' => '24.12.2026',
+            '$json.tags:join(, )' => 'vip, new',
+            '$json.price:json' => '0',
+            '$json.missing:default(Резерв)' => 'Резерв',
+        ] as $path => $expected) {
+            $this->assertSame($expected, $context->resolve('{{ '.$path.' }}'), $path);
+            $this->assertSame('Поле '.$expected, $context->resolve('Поле {{ '.$path.' }}'), $path);
+        }
+        $this->assertSame('0', $context->resolve('{{price:json}}'));
+        $this->assertSame(0, $context->resolve('{{ $json.price:default(100) }}'));
+    }
 }

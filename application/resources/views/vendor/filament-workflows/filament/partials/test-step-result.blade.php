@@ -75,7 +75,7 @@
                     </p>
                 @endif
 
-                @if($isCondition)
+                @if($isCondition && !in_array($status, ['error', 'failed', 'validation_error'], true))
                     <div class="mt-3 rounded-lg bg-gray-50 p-2 dark:bg-gray-950/50">
                         <div class="flex items-center gap-2 text-xs">
                             <span class="text-gray-500 dark:text-gray-400">Результат:</span>

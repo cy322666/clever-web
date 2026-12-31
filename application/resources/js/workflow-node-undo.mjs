@@ -1,4 +1,4 @@
-import {clone} from './workflow-browser-document.mjs';
+import {clone, ports, remapReferences} from './workflow-browser-document.mjs';
 
 const branches = ['true_actions', 'false_actions'];
 const edgeKey = edge => JSON.stringify([edge.sourceId, edge.sourcePort, edge.targetId]);
@@ -68,10 +68,18 @@ export function nodeUndoEntry(before, after, beforeEdges, afterEdges, points, pr
     }
     for (const {item} of starts.removed) if (points[item.id]) coordinates[item.id] = points[item.id];
     if (primaryChanged && points.trigger) coordinates.trigger = points.trigger;
+    // A deleted node cannot participate in subsequent reference renames.
+    // Match by stable ID when it is restored, including a promoted start.
+    const names = new Map();
+    if (restoredActions.length || starts.removed.length || (primaryChanged && before.trigger)) {
+        for (const [id, {node}] of oldSlots) names.set('action:' + id, node.name);
+        for (const start of oldStarts) names.set(start.id, start.name);
+        if (before.trigger) names.set('trigger', before.trigger.name);
+    }
     // An insertion may shift existing nodes when the new card is positioned.
     return {
         addedActions, restoredActions, loopFlags, starts, promoted, primaryChanged, primary: before.trigger ?? null,
-        edges, routes, coordinates, legacy: !Array.isArray(before.connections),
+        edges, routes, coordinates, names, legacy: !Array.isArray(before.connections),
         created: new Set([
             ...addedActions.map(id => 'action:' + id), ...starts.added.map(node => node.id),
             ...(!before.trigger && after.trigger ? ['trigger'] : []),
@@ -81,13 +89,22 @@ export function nodeUndoEntry(before, after, beforeEdges, afterEdges, points, pr
 
 export function restoreNodeEdit(entry, current, edges, points, routes, legacyEdges) {
     const liveSlots = actionSlots(current.actions);
+    const renamed = Object.create(null);
+    for (const [id, then] of entry.names) {
+        const now = id.startsWith('action:') ? liveSlots.get(id.slice(7))?.node
+            : id === (entry.promoted || 'trigger') ? current.trigger
+            : current.additional_triggers?.find(node => node.id === id);
+        if (then && now?.name && then !== now.name) renamed[then] = now.name;
+    }
+    const restore = node => Object.keys(renamed).length && node
+        ? {...node, config:remapReferences(node.config, renamed)} : node;
     const moving = [...entry.addedActions, ...entry.restoredActions.map(slot => slot.id)];
     for (const id of moving) {
         const slot = liveSlots.get(id);
         if (slot) slot.list.splice(slot.list.indexOf(slot.node), 1);
     }
     for (const slot of entry.restoredActions) {
-        const node = liveSlots.get(slot.id)?.node ?? clone(slot.node);
+        const node = liveSlots.get(slot.id)?.node ?? restore(clone(slot.node));
         if (!node) continue;
         if (slot.node) {
             // Children detached by deletion are reinserted from their live state below.
@@ -108,20 +125,27 @@ export function restoreNodeEdit(entry, current, edges, points, routes, legacyEdg
         else config.require_return = previous;
     }
     const promoted = entry.promoted && current.trigger ? {...current.trigger, id: entry.promoted} : null;
-    const removedStarts = entry.starts.removed.map(({item, index}) => ({item: promoted?.id === item.id ? promoted : item, index}));
+    const removedStarts = entry.starts.removed.map(({item, index}) => ({item: promoted?.id === item.id ? promoted : restore(item), index}));
     if (removedStarts.length || entry.starts.added.length) {
         current.additional_triggers = restoreItems(current.additional_triggers || [], removedStarts, entry.starts.added, node => node.id);
     }
-    if (entry.primaryChanged) current.trigger = entry.primary;
+    if (entry.primaryChanged) current.trigger = restore(entry.primary);
 
+    const actions = actionSlots(current.actions);
     const remaining = new Set([
         ...(current.trigger ? ['trigger'] : []), ...(current.additional_triggers || []).map(node => node.id),
-        ...[...actionSlots(current.actions).keys()].map(id => 'action:' + id),
+        ...[...actions.keys()].map(id => 'action:' + id),
     ]);
     const restored = restoreItems(
         entry.promoted ? edges.map(edge => rekeyEdge(edge, 'trigger', entry.promoted)) : edges,
         entry.edges.removed, entry.edges.added, edgeKey,
-    ).filter(edge => remaining.has(edge.sourceId) && remaining.has(edge.targetId));
+    ).filter(edge => {
+        if (!remaining.has(edge.sourceId) || !remaining.has(edge.targetId)) return false;
+        // A Switch rule may have been removed after deleting its target node.
+        if (!edge.sourceId.startsWith('action:')) return true;
+        const source = actions.get(edge.sourceId.slice(7))?.node;
+        return source?.type !== 'workflow_switch' || ports(source).includes(edge.sourcePort);
+    });
     if (entry.legacy && restored.map(edgeKey).join('\n') === legacyEdges.map(edgeKey).join('\n')) {
         delete current.connections;
     } else {

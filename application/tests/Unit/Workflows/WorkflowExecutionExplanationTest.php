@@ -36,4 +36,14 @@ class WorkflowExecutionExplanationTest extends TestCase
         $this->assertSame('', WorkflowExecutionExplanation::entity(['trigger_data' => 'legacy']));
         $this->assertSame([], WorkflowExecutionExplanation::forResult(array_replace($condition, ['output' => ['passed' => false, 'condition_results' => 'legacy']]))['details']);
     }
+
+    public function test_historical_rule_identifiers_are_not_displayed_as_field_values(): void
+    {
+        $summary = WorkflowExecutionExplanation::forResult([
+            'type' => 'control-condition', 'status' => 'completed',
+            'input' => ['conditions' => ['uuid-rule' => ['left' => '{{lead.status_id}}']]],
+            'output' => ['passed' => true, 'condition_results' => [['left' => '142', 'left_value' => 142, 'passed' => true]]],
+        ]);
+        $this->assertSame('Статус сделки', $summary['details'][0]['label']);
+    }
 }

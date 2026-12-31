@@ -21,15 +21,17 @@
     class="workflow-node-library workflow-node-library--floating is-contextual"
 >
     <div x-ref="panel" x-cloak x-show="open" x-bind:style="floatingStyle()"
+         x-on:resize.window.debounce.100ms="positionReference()"
          x-bind:data-workflow-reference-panel="mode === 'variables' ? '' : null"
          class="workflow-node-library__panel" role="dialog"
          x-bind:aria-busy="workflowNodeIsAdding($wire)"
          x-bind:aria-label="mode === 'variables' ? 'Справочники' : mode === 'trigger' ? 'Выбрать событие' : 'Добавить ноду'">
-        <header x-cloak x-show="mode === 'variables'" class="workflow-node-library__header">
-            <div class="workflow-node-library__heading">
-                <h2 x-show="!workflowNodeIsAdding($wire) && mode !== 'action'" x-text="mode === 'variables' ? 'Справочники' : mode === 'trigger' ? 'Выбрать событие' : 'Добавить ноду'"></h2>
-            </div>
-            <button x-cloak x-show="mode === 'variables'" type="button" wire:click="refreshWorkflowReference" wire:loading.attr="disabled" wire:target="refreshWorkflowReference"
+        <header x-cloak x-show="mode === 'variables'" class="workflow-variable-browser__tools">
+            <a href="{{ \App\Services\Workflows\WorkflowDocumentationLinks::BASE_URL.'/data' }}" target="_blank" rel="noopener noreferrer"
+               class="workflow-node-library__close" aria-label="Переменные и маски" title="Переменные и маски">
+                <x-filament::icon icon="heroicon-o-question-mark-circle" class="h-4 w-4"/>
+            </a>
+            <button type="button" wire:click="refreshWorkflowReference" wire:loading.attr="disabled" wire:target="refreshWorkflowReference"
                     class="workflow-node-library__close workflow-node-library__refresh" aria-label="Обновить справочники" title="Обновить справочники">
                 <x-filament::icon icon="heroicon-o-arrow-path" class="h-4 w-4"/>
             </button>

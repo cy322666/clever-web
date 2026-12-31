@@ -265,7 +265,11 @@ trait HasCompactWorkflowConfigurationPanels
             if (!isset($nodes[$id]) && !in_array($starts[$id]['type'] ?? '', ['schedule', 'generic-webhook'], true)) continue;
             $name = $names[str_starts_with($id, 'action:') ? substr($id, 7) : $id] ?? 'Нода';
             $branch = ['yes' => 'Да', 'no' => 'Нет'][$edge['sourcePort']] ?? null;
-            $navigation[$direction][$id] = ['id' => $id, 'name' => $name, 'label' => $branch ? $branch.' · '.$name : $name];
+            $source = $nodes[$edge['sourceId']]['step'] ?? [];
+            if (\App\Services\Workflows\WorkflowGraph::switchNode($source)) {
+                $branch = \App\Workflows\Actions\WorkflowSwitchAction::labels($source['config'] ?? [])[$edge['sourcePort']] ?? null;
+            }
+            $navigation[$direction][$id] = ['id' => $id, 'name' => $name, 'label' => $branch !== null ? $branch.' · '.$name : $name];
         }
         $navigation['previous'] = array_values($navigation['previous']);
         $navigation['next'] = array_values($navigation['next']);

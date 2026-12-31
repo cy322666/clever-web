@@ -21,14 +21,23 @@ export function setPath(object, path, value) {
     });
     cursor[keys.at(-1)] = value;
 }
-export const ports = (node) =>
-    node.type === 'workflow_error'
-        ? []
-        : node.type === 'workflow_loop'
-        ? ['each', 'done']
-        : ['condition', 'control-condition'].includes(node.type)
-          ? ['yes', 'no']
-          : ['output'];
+// A switch outlet belongs to the rule, never to its current position or display name.
+export function switchLabels(node) {
+    const labels = {};
+    Object.values(node?.config?.conditions ?? node?.defaults?.conditions ?? []).forEach((row, index) => {
+        if (typeof row?.id !== 'string' || !/^case_[\w-]+$/.test(row.id)) return;
+        labels[row.id] = (typeof row.label === 'string' && row.label.trim()) || 'Ветка ' + (index + 1);
+    });
+    labels.fallback = 'Иначе';
+    return labels;
+}
+
+export function ports(node) {
+    if (node.type === 'workflow_error') return [];
+    if (node.type === 'workflow_loop') return ['each', 'done'];
+    if (node.type === 'workflow_switch') return Object.keys(switchLabels(node));
+    return ['condition', 'control-condition'].includes(node.type) ? ['yes', 'no'] : ['output'];
+}
 
 /** Paths inside one list item, never positional array indexes. */
 export function collectionItemFields(items) {
@@ -96,6 +105,7 @@ const uuid = (prefix) =>
     prefix +
     (globalThis.crypto?.randomUUID?.() ||
         `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`);
+export const newSwitchCaseId = () => uuid('case_');
 
 export function flatActions(actions = []) {
     return actions.flatMap((node) => {
@@ -226,7 +236,7 @@ export class BrowserWorkflowDocument {
     rename(id, proposed) {
         const node = this.node(id),
             name = proposed.trim();
-        if (!node || !name || name.length > 100)
+        if (!node || !name || [...name].length > 100)
             throw new Error('Название должно содержать от 1 до 100 символов.');
         if (this.uniqueName(name, id) !== name) throw new Error('Нода с таким названием уже есть.');
         if (node.name === name) return;
@@ -249,6 +259,9 @@ export class BrowserWorkflowDocument {
             throw new Error('Выбранная связь уже удалена.');
         if (connection && !(connection.sourceId.startsWith('trigger') ? ['output'] : ports(this.node(connection.sourceId))).includes(connection.sourcePort))
             throw new Error('После этой ноды нельзя добавлять продолжение.');
+        if (connection?.targetId && !this.value.definition.connections.some(edge =>
+            edge.sourceId === connection.sourceId && edge.sourcePort === connection.sourcePort && edge.targetId === connection.targetId))
+            throw new Error('Выбранная связь уже удалена.');
         if (connection?.targetId && ports(metadata).length === 0)
             throw new Error('Ноду «Ошибка» можно добавить только в конец ветки.');
         this.checkpoint();
@@ -372,7 +385,7 @@ export class BrowserWorkflowDocument {
             node = this.node(id),
             edges = d.connections;
         d.connections = edges.filter((edge) => edge.sourceId !== id && edge.targetId !== id);
-        if (!['condition', 'control-condition', 'workflow_loop'].includes(node.type))
+        if (!['condition', 'control-condition', 'workflow_loop', 'workflow_switch'].includes(node.type))
             edges
                 .filter((edge) => edge.targetId === id)
                 .forEach((input) => {
@@ -380,10 +393,13 @@ export class BrowserWorkflowDocument {
                         .filter((edge) => edge.sourceId === id && edge.sourcePort === 'output')
                         .forEach((output) => {
                             const bridge = { ...input, targetId: output.targetId };
-                            if (
-                                bridge.sourceId !== bridge.targetId &&
-                                !d.connections.some((edge) => JSON.stringify(edge) === JSON.stringify(bridge))
-                            )
+                            if (bridge.sourceId === bridge.targetId) return;
+                            // Never bridge onto an existing opposite branch at a merge.
+                            // A loop may receive returns from both condition outputs.
+                            const exclusive = ['yes', 'no'].includes(bridge.sourcePort)
+                                && this.node(bridge.targetId)?.type !== 'workflow_loop';
+                            if (!d.connections.some(edge => edge.sourceId === bridge.sourceId
+                                && edge.targetId === bridge.targetId && (exclusive || edge.sourcePort === bridge.sourcePort)))
                                 d.connections.push(bridge);
                         });
                 });

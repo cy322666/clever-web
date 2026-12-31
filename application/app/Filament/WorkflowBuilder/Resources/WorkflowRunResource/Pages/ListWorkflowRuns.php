@@ -20,6 +20,9 @@ class ListWorkflowRuns extends ListRecords
     #[\Livewire\Attributes\Url(as: 'errors')]
     public bool $historyErrorsOnly = false;
 
+    #[Url(as: 'workflow_id')]
+    public ?int $historyWorkflowId = null;
+
     #[Url(as: 'launch')]
     public ?string $workflowLaunchFilter = null;
 
@@ -36,7 +39,32 @@ class ListWorkflowRuns extends ListRecords
     public function mount(): void
     {
         parent::mount();
+        // Translate existing history links into the visible filters before Filament
+        // restores a previous visit. Livewire polling does not carry GET parameters.
+        if ($this->historyWorkflowId > 0) {
+            $this->tableFilters['workflow_id']['value'] = (string) $this->historyWorkflowId;
+        }
+        if ($this->historyErrorsOnly) {
+            $this->tableFilters['status']['values'] = [RunStatus::FAILED->value];
+        }
         $this->redirectSelectedRun();
+    }
+
+    public function updatedHistoryErrorsOnly(): void
+    {
+        $this->tableFilters['status']['values'] = $this->historyErrorsOnly ? [RunStatus::FAILED->value] : [];
+        $this->resetPage();
+    }
+
+    protected function handleTableFilterUpdates(): void
+    {
+        if ($this->historyWorkflowId !== null) {
+            $this->historyWorkflowId = (int) ($this->tableFilters['workflow_id']['value'] ?? 0) ?: null;
+        }
+        if ($this->historyErrorsOnly) {
+            $this->historyErrorsOnly = ($this->tableFilters['status']['values'] ?? []) === [RunStatus::FAILED->value];
+        }
+        parent::handleTableFilterUpdates();
     }
 
     public function updatedHistoryRunId(): void
@@ -69,7 +97,6 @@ class ListWorkflowRuns extends ListRecords
     protected function getTableQuery(): Builder
     {
         return WorkflowRunResource::getEloquentQuery()
-            ->when($this->historyErrorsOnly, fn (Builder $query): Builder => $query->where('status', RunStatus::FAILED))
             ->when($this->workflowLaunchFilter !== null, function (Builder $query): Builder {
                 $types = WorkflowSidebar::launchTypeGroups()[$this->workflowLaunchFilter]['types'] ?? [];
                 if ($types === []) {
@@ -106,7 +133,9 @@ class ListWorkflowRuns extends ListRecords
             return null;
         }
 
-        return WorkflowRunResource::getEloquentQuery()->whereKey($selectedId)->firstOrFail();
+        return WorkflowRunResource::getEloquentQuery()
+            ->when($this->historyWorkflowId > 0, fn (Builder $query) => $query->where('workflow_id', $this->historyWorkflowId))
+            ->whereKey($selectedId)->firstOrFail();
     }
 
     public function getHistoryIndexUrl(): string
@@ -128,7 +157,7 @@ class ListWorkflowRuns extends ListRecords
         if ($this->workflowLaunchFilter !== null) {
             $parameters['launch'] = $this->workflowLaunchFilter;
         }
-        $workflowId = request()->integer('workflow_id');
+        $workflowId = (int) ($this->tableFilters['workflow_id']['value'] ?? $this->historyWorkflowId);
 
         if ($workflowId > 0) {
             $parameters['workflow_id'] = $workflowId;

@@ -9,12 +9,22 @@
     </x-filament::input.wrapper>
 </template>
 <template data-local-inspector-template="condition-menu">
-    <div class="workflow-condition-menu" x-show="choice.active"
+    <div class="workflow-condition-menu" x-show="choice.kind || choice.needsField || choice.missingDirectory"
          x-on:click.outside="if (!$refs.choiceToggle.contains($event.target)) choice.close()">
-        <button type="button" class="workflow-compact-field-manual" x-show="!choosingCondition && !pickedExpression"
-                x-on:click="mode = 'value'; choice.manual = false; choice.open = true">Выбрать из списка</button>
+        <button type="button" class="workflow-condition-menu__action" x-show="choice.needsField"
+                x-on:click.stop="$el.closest('.fi-fo-repeater-item').querySelector('[data-workflow-compact-field-toggle]')?.click()">
+            Выбрать поле для списка
+        </button>
+        <small x-show="choice.missingDirectory">Справочник amoCRM пуст. Введите ID вручную</small>
+        <button type="button" class="workflow-condition-menu__action" x-show="choice.kind && !choosingCondition && !pickedExpression"
+                x-on:click="mode = 'value'; choice.manual = false; choice.open = true">
+            <x-filament::icon icon="heroicon-o-list-bullet" class="h-4 w-4"/>
+            <span x-text="choice.actionLabel"></span>
+            <span x-show="choice.offerList" x-text="'→ «' + choice.listLabel + '»'"></span>
+        </button>
         <template x-if="choosingCondition && choice.open">
-            <div class="workflow-condition-menu__panel" x-on:keydown.escape.stop.prevent="choice.close(); $refs.choiceToggle.focus()">
+            <div class="workflow-condition-menu__panel" x-on:keydown.escape.stop.prevent="choice.close(); $refs.choiceToggle.focus()"
+                 x-effect="choice.chips.length; choice.rows.length; $nextTick(() => choice.reveal($el))">
                 <template x-if="choice.kind === 'stage'">
                     <x-filament::input.wrapper>
                         <select class="fi-input workflow-value-field__select" aria-label="Воронка"
@@ -59,7 +69,8 @@
                 </div>
                 <div class="workflow-condition-menu__line">
                     <button type="button" x-show="!choice.groups.length" x-on:click="choice.close(); choice.manual = true; $nextTick(() => $refs.value?.focus())">Ввести ID</button>
-                    <button type="button" x-on:click="choice.close()">Готово</button>
+                    <button type="button" x-on:click="choice.finish()"
+                            x-text="choice.offerList && choice.selected.length ? 'Применить «' + choice.listLabel + '»' : 'Готово'"></button>
                 </div>
             </div>
         </template>

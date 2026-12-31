@@ -50,6 +50,18 @@ trait HasWorkflowConnections
         $this->definition['connections'] = WorkflowGraph::connections($this->definition);
     }
 
+    private function retainSwitchConnections(string $id, array $step): void
+    {
+        if (!isset($this->definition['connections'])) return;
+        $ports = WorkflowGraph::ports($step);
+        foreach ($this->definition['connections'] as $index => $edge) {
+            if ($edge['sourceId'] !== 'action:'.$id || in_array($edge['sourcePort'], $ports, true)) continue;
+            $key = json_encode([$edge['sourceId'], $edge['sourcePort'], $edge['targetId']]);
+            unset($this->definition['connections'][$index], $this->definition['canvas_edge_routes'][$key]);
+        }
+        $this->definition['connections'] = array_values($this->definition['connections']);
+    }
+
     public function openDetachedActionPalette(string $mode = 'action'): void
     {
         $this->cancelActionInsertion();
@@ -132,7 +144,7 @@ trait HasWorkflowConnections
             $edge['sourceId'] !== $nodeId && $edge['targetId'] !== $nodeId));
         // Only ordinary nodes have an unambiguous continuation. Removing a
         // condition must not silently execute both its mutually exclusive arms.
-        if (!WorkflowGraph::condition($nodes[$nodeId]['step'])) {
+        if (!WorkflowGraph::branching($nodes[$nodeId]['step'])) {
             foreach ($edges as $incoming) {
                 if ($incoming['targetId'] !== $nodeId) continue;
                 foreach ($edges as $outgoing) {

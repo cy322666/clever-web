@@ -328,3 +328,95 @@ test('undoing deletion of an additional start preserves the current primary star
     assert.equal(wire.definition.additional_triggers[0].name, 'Запасной');
     assert.deepEqual(wire.definition.connections, edges);
 });
+
+test('replacing a trigger updates references to its unique label and keeps literal text', () => {
+    for (const start of ['trigger', 'trigger:secondary']) {
+        const {draft, wire} = fixture();
+        wire.definition.additional_triggers = [{id:'trigger:secondary',type:'manual',name:'Повторно',config:{}}];
+        const original = start === 'trigger' ? 'Старт' : 'Повторно';
+        draft.catalog.triggers.schedule = {type:'schedule',name:'Пауза',defaults:{rules:[]}};
+        wire.workflowActions[1].config.seconds = '{{ $("' + original + '").seconds }}';
+        wire.workflowActions[1].config.literal = original;
+        draft.beginTriggerReplace(start);
+        draft.selectTriggerType('schedule');
+        assert.equal(draft.model().node(start).name,'Пауза (2)');
+        assert.equal(wire.workflowActions[1].config.seconds,'{{ $("Пауза (2)").seconds }}');
+        assert.equal(wire.workflowActions[1].config.literal,original);
+    }
+});
+
+test('choosing the same trigger again does not reset the schedule or custom name', () => {
+    const {draft, wire} = fixture();
+    draft.catalog.triggers.schedule={type:'schedule',name:'По расписанию',defaults:{rules:[]}};
+    wire.trigger = {type:'schedule',name:'Утро',config:{rules:[{frequency:'daily',time:'07:30'}]}};
+    const original=clone(wire.trigger);
+    draft.beginTriggerReplace('trigger');
+    draft.selectTriggerType('schedule');
+    assert.deepEqual(wire.trigger,original);
+});
+
+test('an open condition inspector cannot restore a removed child or lose an undone child', () => {
+    const {draft, wire} = fixture();
+    const local = new WorkflowLocalInspector(draft.wire, {schemas:{'action:control-condition':[]}});
+    local.draft = draft;
+    local.begin('action:if');
+    draft.removeWorkflowAction('a');
+    local.synchronize();
+    local.set('logic','or');
+    local.flush();
+    assert.deepEqual(wire.workflowActions[0].config.true_actions,[]);
+    assert.equal(draft.undo(),true);
+    draft.renameWorkflowNode('a','Уже новое имя');
+    local.synchronize();
+    local.set('logic','and');
+    local.flush();
+    assert.equal(wire.workflowActions[0].config.true_actions[0].name,'Уже новое имя');
+});
+
+test('deleting a step before a branch merge preserves the other branch and can be undone', () => {
+    const {draft,wire}=fixture();
+    const original=[...draft.catalog.connections,{sourceId:'action:if',sourcePort:'no',targetId:'action:b'}];
+    wire.definition.connections=clone(original);
+    draft.removeWorkflowAction('a');
+    assert.deepEqual(wire.definition.connections,[original[0],original[3]]);
+    assert.equal(draft.undo(),true);
+    assert.deepEqual(wire.definition.connections,original);
+});
+
+test('the open palette cannot resurrect a connection deleted before inserting a node',()=>{
+    const {draft,wire}=fixture();
+    wire.insertConnection = draft.catalog.connections.at(-1);
+    draft.disconnectWorkflowNodes('action:a','output','action:b');
+    const unchanged = draft.definition();
+    assert.throws(()=>draft.selectActionType('workflow_delay'),/связь уже удалена/);
+    assert.deepEqual(draft.definition(),unchanged);
+});
+
+test('undo of deletion keeps references in the restored node in sync with later renames',()=>{
+    const {draft,wire}=fixture();
+    draft.removeWorkflowAction('b');
+    draft.renameWorkflowNode('a','Новая пауза');
+    assert.equal(draft.undo(),true);
+    assert.equal(wire.workflowActions[1].config.seconds,'{{ $("Новая пауза").seconds }}');
+});
+
+test('an open loop keeps its explicit return guard after connecting and editing another field',()=>{
+    const {draft,wire}=fixture();
+    wire.workflowActions.push({id:'loop',type:'workflow_loop',name:'Цикл',config:{require_return:false}});
+    wire.definition.connections=[{sourceId:'action:loop',sourcePort:'each',targetId:'action:b'}];
+    const local = new WorkflowLocalInspector(draft.wire,{schemas:{'action:workflow_loop':[]}});
+    local.draft = draft;
+    local.begin('action:loop');
+    draft.connectWorkflowNodes('action:b','output','action:loop');
+    local.synchronize();
+    local.set('mode','all');
+    local.flush();
+    assert.equal(wire.workflowActions.at(-1).config.require_return,true);
+});
+
+test('the draft and inline name field count the same Unicode characters',()=>{
+    const {draft}=fixture();
+    const label='🧩'.repeat(100);
+    assert.equal(draft.renameWorkflowNode('a',label),label);
+    assert.throws(()=>draft.renameWorkflowNode('a',label+'a'),/100/);
+});

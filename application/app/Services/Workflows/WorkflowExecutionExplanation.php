@@ -16,6 +16,10 @@ final class WorkflowExecutionExplanation
         if ($status === 'skipped') return array_replace($summary, ['title' => 'Шаг пропущен', 'tone' => 'gray']);
         if ($status === 'simulated') return array_replace($summary, ['title' => 'Проверка завершена без реальных изменений', 'tone' => 'info']);
         if (!in_array($status, ['completed', 'success'], true)) return array_replace($summary, ['title' => 'Шаг ещё не завершён', 'tone' => 'gray']);
+        if (WorkflowGraph::switchNode($result)) {
+            $branch = WorkflowOutputView::conditionBranch($result);
+            return array_replace($summary, ['title' => $branch !== null ? 'Ветка «'.$branch.'»' : 'Ветка не записана']);
+        }
         if (!in_array($result['type'] ?? '', ['condition', 'control-condition'], true)) {
             if (is_array($output['items'] ?? null)) $summary['note'] = 'Получено записей: '.count($output['items']).'.';
             return $summary;
@@ -25,7 +29,7 @@ final class WorkflowExecutionExplanation
         $summary['title'] = $passed ? 'Условие выполнено → ветка «Да»' : 'Условие не выполнено → ветка «Нет»';
         $summary['tone'] = $passed ? 'success' : 'info';
         $summary['note'] = $passed ? '' : 'Это результат проверки, а не ошибка выполнения.';
-        $conditions = is_array($result['input']['conditions'] ?? null) ? $result['input']['conditions'] : [];
+        $conditions = is_array($result['input']['conditions'] ?? null) ? array_values($result['input']['conditions']) : [];
         $conditionResults = is_array($output['condition_results'] ?? null) ? $output['condition_results'] : [];
         foreach (array_values($conditionResults) as $index => $row) {
             if (!is_array($row)) continue;

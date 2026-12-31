@@ -4,7 +4,6 @@ namespace App\Services\Workflows;
 
 use App\Models\Core\Account;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Arr;
 
 class WorkflowRunEntityLinkService
 {
@@ -44,10 +43,7 @@ class WorkflowRunEntityLinkService
         $this->append($entities, $output['linked_entity'] ?? null, $output['linked_entity_id'] ?? null, $account);
 
         if ($entities === []) {
-            $targetEntity = (string)($input['target_entity'] ?? $input['entity'] ?? $triggerData['entity'] ?? '');
-            $targetId = $this->numericId($input['target_entity_id'] ?? $input['entity_id'] ?? null)
-                ?: $this->triggerEntityId($triggerData, $targetEntity);
-
+            [$targetEntity, $targetId] = WorkflowTriggerCard::stepTarget($input, $triggerData);
             $this->append($entities, $targetEntity, $targetId, $account);
         }
 
@@ -60,8 +56,8 @@ class WorkflowRunEntityLinkService
      */
     private function append(array &$entities, mixed $type, mixed $id, array $account, mixed $url = null): void
     {
-        $type = $this->normalizeType((string)$type);
-        $id = $this->numericId($id);
+        $type = WorkflowEntityLinks::type($type);
+        $id = self::numericId($id);
 
         if ($type === null || $id === null) {
             return;
@@ -92,7 +88,7 @@ class WorkflowRunEntityLinkService
     {
         $subdomain = $this->cleanSubdomain(data_get($triggerData, 'account.subdomain'));
         $zone = (string)(data_get($triggerData, 'account.zone') ?: '');
-        $accountId = $this->numericId($output['account_id'] ?? data_get($triggerData, 'account.id'));
+        $accountId = self::numericId($output['account_id'] ?? data_get($triggerData, 'account.id'));
 
         if ($accountId !== null) {
             $tenantColumn = config('filament-workflows.tenancy.column', 'user_id');
@@ -113,41 +109,6 @@ class WorkflowRunEntityLinkService
     }
 
     /**
-     * @param array<string, mixed> $triggerData
-     */
-    private function triggerEntityId(array $triggerData, string $entity): ?int
-    {
-        if ($entity === '') {
-            return null;
-        }
-
-        $action = (string)($triggerData['action'] ?? '');
-        $item = $this->normalizeType((string)($triggerData['entity'] ?? '')) === $this->normalizeType($entity)
-            ? ($triggerData['item'] ?? [])
-            : [];
-
-        return $this->numericId(data_get($triggerData, $entity . '.id'))
-            ?: $this->numericId(data_get($triggerData, $entity . '.' . $action . '.element_id'))
-            ?: $this->numericId(data_get($item, 'id'))
-            ?: $this->numericId(data_get($item, $action . '.element_id'))
-            ?: $this->firstElementId((array)($triggerData[$entity] ?? []));
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     */
-    private function firstElementId(array $data): ?int
-    {
-        foreach (Arr::dot($data) as $key => $value) {
-            if (str_ends_with((string)$key, 'element_id') && ($id = $this->numericId($value)) !== null) {
-                return $id;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * @param array{subdomain: ?string, zone: string} $account
      */
     private function entityUrl(string $entity, int $id, array $account): ?string
@@ -163,23 +124,12 @@ class WorkflowRunEntityLinkService
             'customer' => 'customers/detail',
         ][$entity] ?? null;
 
+        $zone = $account['zone'];
+        $domain = str_contains($zone, '.') ? $zone : 'amocrm.'.$zone;
+
         return $path === null
             ? null
-            : sprintf('https://%s.amocrm.%s/%s/%d', $account['subdomain'], $account['zone'], $path, $id);
-    }
-
-    private function normalizeType(string $type): ?string
-    {
-        return [
-            'lead' => 'lead',
-            'leads' => 'lead',
-            'contact' => 'contact',
-            'contacts' => 'contact',
-            'company' => 'company',
-            'companies' => 'company',
-            'customer' => 'customer',
-            'customers' => 'customer',
-        ][$type] ?? null;
+            : sprintf('https://%s.%s/%s/%d', $account['subdomain'], $domain, $path, $id);
     }
 
     private function entityLabel(string $entity): string
@@ -192,7 +142,7 @@ class WorkflowRunEntityLinkService
         ][$entity] ?? $entity;
     }
 
-    private function numericId(mixed $value): ?int
+    private static function numericId(mixed $value): ?int
     {
         return is_numeric($value) && (int)$value > 0 ? (int)$value : null;
     }

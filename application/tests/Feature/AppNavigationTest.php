@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\App\Pages\Dashboard;
+use App\Filament\App\Pages\WorkflowAdmin;
 use App\Filament\Resources\Core\UserResource;
 use App\Models\User;
 use Filament\Facades\Filament;
@@ -62,6 +63,24 @@ class AppNavigationTest extends TestCase
 
         $this->assertNotContains('panel/start', $uris);
         $this->assertNotContains('panel/billing/subscription-plans', $uris);
+    }
+
+    public function test_workflow_pages_highlight_the_current_section_only(): void
+    {
+        $this->actingAs((new User)->forceFill(['id' => 1, 'is_root' => true]));
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+
+        foreach ([
+            route('filament.app.resources.workflow-runs.index') => 'Интеграции',
+            route('filament.app.pages.workflow-help') => 'Интеграции',
+            WorkflowAdmin::getUrl() => 'Админ потоков',
+        ] as $url => $expected) {
+            $route = Route::getRoutes()->match(Request::create($url));
+            request()->setRouteResolver(fn () => $route);
+            $this->assertSame([$expected], $this->navigationItems()
+                ->filter(fn (NavigationItem $item): bool => $item->isActive())
+                ->map(fn (NavigationItem $item): string => $item->getLabel())->values()->all(), $route->getName());
+        }
     }
 
     private function navigationItems(): \Illuminate\Support\Collection

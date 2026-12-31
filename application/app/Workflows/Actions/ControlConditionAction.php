@@ -27,25 +27,35 @@ class ControlConditionAction extends ConditionAction
     public function validateResolvedConfig(array $raw, array $resolved, ?WorkflowContext $context = null): array
     {
         $validation = $this->validateWorkflowConfig($raw);
+        $values = array_values($resolved['conditions'] ?? []);
         foreach (array_values($raw['conditions'] ?? []) as $index => $condition) {
-            $emptyCheck = in_array($condition['operator'] ?? '', ['is_empty', 'is_not_empty', 'is_null', 'is_not_null', 'is_true', 'is_false'], true);
-            foreach ($emptyCheck ? [] : ['left', 'right'] as $field) {
-                $expression = $condition[$field] ?? null;
-                $value = array_values($resolved['conditions'] ?? [])[$index][$field] ?? null;
-                if (is_string($expression) && str_contains($expression, '{{') && $value === null) {
-                    // A present JSON field may legitimately contain null, including in comparisons.
-                    $missing = new \stdClass;
-                    if ($context instanceof \App\Workflows\Context\WorkflowContext
-                        && preg_match('/^\s*\{\{\s*(\$[^{}]+?)\s*\}\}\s*$/u', $expression, $match)
-                        && $context->get(trim($match[1]), $missing) !== $missing) {
-                        continue;
-                    }
-                    $validation['errors'][] = 'Условие '.($index + 1).': нет данных для переменной '.$expression.'. Загрузите данные запуска или выполните предыдущую ноду.';
-                }
-            }
+            if (!is_array($condition)) continue;
+            $resolvedRow = is_array($values[$index] ?? null) ? $values[$index] : [];
+            array_push($validation['errors'], ...self::resolutionErrors($condition, $resolvedRow, $index, $context));
         }
         $validation['valid'] = $validation['errors'] === [];
         return $validation;
+    }
+
+    protected static function resolutionErrors(array $condition, array $values, int $index, ?WorkflowContext $context): array
+    {
+        $errors = [];
+        $emptyCheck = in_array($condition['operator'] ?? '', ['is_empty', 'is_not_empty', 'is_null', 'is_not_null', 'is_true', 'is_false'], true);
+        foreach ($emptyCheck ? [] : ['left', 'right'] as $field) {
+            $expression = $condition[$field] ?? null;
+            $value = $values[$field] ?? null;
+            if (is_string($expression) && str_contains($expression, '{{') && $value === null) {
+                // A present JSON field may legitimately contain null, including in comparisons.
+                $missing = new \stdClass;
+                if ($context instanceof \App\Workflows\Context\WorkflowContext
+                    && preg_match('/^\s*\{\{\s*(\$[^{}]+?)\s*\}\}\s*$/u', $expression, $match)
+                    && $context->get(trim($match[1]), $missing) !== $missing) {
+                    continue;
+                }
+                $errors[] = 'Условие '.($index + 1).': нет данных для переменной '.$expression.'. Загрузите данные запуска или выполните предыдущую ноду.';
+            }
+        }
+        return $errors;
     }
 
     public static function workflowDefaultConfig(): array
@@ -89,58 +99,7 @@ class ControlConditionAction extends ConditionAction
                             \Filament\Schemas\Components\View::make('filament.workflow-builder.workflow-condition-connector')
                                 ->extraAttributes(['data-workflow-native-condition-connector' => true])
                                 ->visible(fn (Component $component): bool => $component->getParentRepeaterItemIndex() > 0),
-                            Grid::make(1)
-                                ->schema([
-                                    WorkflowValueInput::make('left')->label('Значение 1')->hiddenLabel()->live(debounce: 400),
-                                    Hidden::make('left_field_type')->dehydrateStateUsing(
-                                        fn (Get $get): ?string => WorkflowTriggerConditionVariableCatalog::conditionFieldType($get('left')),
-                                    ),
-                                    Hidden::make('selection')->dehydrated(fn (Get $get): bool =>
-                                        is_array($get('selection')) && in_array($get('operator'), ['equals', 'not_equals', 'in', 'not_in'], true)
-                                    ),
-
-                                    Select::make('operator')
-                                        ->label(static::actionCommonTrans('fields.operator.label'))
-                                        ->hiddenLabel()
-                                        ->extraInputAttributes(['aria-label' => 'Оператор'])
-                                        ->options([
-                                            'equals' => static::actionCommonTrans('operators.equals'),
-                                            'not_equals' => static::actionCommonTrans('operators.not_equals'),
-                                            'in' => static::actionCommonTrans('operators.in_list'),
-                                            'not_in' => static::actionCommonTrans('operators.not_in_list'),
-                                            'is_true' => static::actionCommonTrans('operators.is_true'),
-                                            'is_false' => static::actionCommonTrans('operators.is_false'),
-                                            'contains' => static::actionCommonTrans('operators.contains'),
-                                            'not_contains' => static::actionCommonTrans('operators.not_contains'),
-                                            'is_empty' => static::actionCommonTrans('operators.is_empty'),
-                                            'is_not_empty' => static::actionCommonTrans('operators.is_not_empty'),
-                                            'lt' => static::actionCommonTrans('operators.less_than'),
-                                            'gt' => static::actionCommonTrans('operators.greater_than'),
-                                        ])
-                                        ->default('equals')
-                                        ->required()
-                                        ->live()
-                                        ->native(false)
-                                        ->columnSpanFull(),
-
-                                    WorkflowValueInput::make('right')->label('Значение 2')->hiddenLabel()
-                                        ->placeholder(fn (Get $get): ?string => in_array($get('operator'), ['in', 'not_in'], true) ? 'Значения через запятую' : null)
-                                        ->options(
-                                            fn (Get $get): array => in_array($get('operator'), ['in', 'not_in'], true)
-                                                ? [] : (WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) ?? []),
-                                            fn (Get $get): bool => !in_array($get('operator'), ['in', 'not_in'], true)
-                                                && WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) !== null,
-                                        )
-                                        ->visible(fn(Get $get): bool => !in_array($get('operator'), [
-                                            'is_empty',
-                                            'is_not_empty',
-                                            'is_null',
-                                            'is_not_null',
-                                            'is_true',
-                                            'is_false',
-                                        ], true))
-                                        ->columnSpanFull(),
-                                ])
+                            static::ruleFields(),
                         ])
                         ->columns(1)
                         ->addActionLabel(static::workflowTrans('fields.conditions.add'))
@@ -150,11 +109,80 @@ class ControlConditionAction extends ConditionAction
         ];
     }
 
+    protected const RULE_OPERATORS = [
+        'equals' => 'equals',
+        'not_equals' => 'not_equals',
+        'in' => 'in_list',
+        'not_in' => 'not_in_list',
+        'is_true' => 'is_true',
+        'is_false' => 'is_false',
+        'contains' => 'contains',
+        'not_contains' => 'not_contains',
+        'is_empty' => 'is_empty',
+        'is_not_empty' => 'is_not_empty',
+        'lt' => 'less_than',
+        'gt' => 'greater_than',
+    ];
+
+    protected static function ruleFields(): Grid
+    {
+        return Grid::make(1)
+            ->schema([
+                WorkflowValueInput::make('left')->label('Значение 1')->hiddenLabel()->live(debounce: 400),
+                Hidden::make('left_field_type')->dehydrateStateUsing(
+                    fn (Get $get): ?string => WorkflowTriggerConditionVariableCatalog::conditionFieldType($get('left')),
+                ),
+                Hidden::make('selection')->dehydrated(fn (Get $get): bool =>
+                    is_array($get('selection')) && in_array($get('operator'), ['equals', 'not_equals', 'in', 'not_in'], true)
+                ),
+
+                Select::make('operator')
+                    ->label(static::actionCommonTrans('fields.operator.label'))
+                    ->hiddenLabel()
+                    ->extraInputAttributes(['aria-label' => 'Оператор'])
+                    ->options(array_map(static fn (string $key) => static::actionCommonTrans('operators.'.$key), self::RULE_OPERATORS))
+                    ->default('equals')
+                    ->required()
+                    ->live()
+                    ->native(false)
+                    ->columnSpanFull(),
+
+                WorkflowValueInput::make('right')->label('Значение 2')->hiddenLabel()
+                    ->placeholder(fn (Get $get): ?string => in_array($get('operator'), ['in', 'not_in'], true) ? 'Значения через запятую' : null)
+                    ->options(
+                        fn (Get $get): array => in_array($get('operator'), ['in', 'not_in'], true)
+                            ? [] : (WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) ?? []),
+                        fn (Get $get): bool => !in_array($get('operator'), ['in', 'not_in'], true)
+                            && WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) !== null,
+                    )
+                    ->visible(fn(Get $get): bool => !in_array($get('operator'), [
+                        'is_empty',
+                        'is_not_empty',
+                        'is_null',
+                        'is_not_null',
+                        'is_true',
+                        'is_false',
+                    ], true))
+                    ->columnSpanFull(),
+            ]);
+    }
+
     /**
      * @param array<string, mixed> $config
      * @return array{success: bool, output?: array<string, mixed>, error?: string}
      */
     public function handle(array $config, ?WorkflowContext $context = null): array
+    {
+        return $this->evaluateRules($config, $context, resolved: false);
+    }
+
+    public function executeInWorkflow(array $config, WorkflowContext $context): array
+    {
+        // The runner has already substituted expressions. A literal {{ ... }} from CRM is data.
+        return $this->evaluateRules($config, $context, resolved: true);
+    }
+
+    private function evaluateRules(array $config, ?WorkflowContext $context, bool $resolved): array
     {
         $conditions = $config['conditions'] ?? [];
         $logic = $config['logic'] ?? 'and';
@@ -174,7 +202,7 @@ class ControlConditionAction extends ConditionAction
                     continue;
                 }
 
-                $conditionResults[] = $this->evaluateConditionWithDetails($condition, $context);
+                $conditionResults[] = $this->evaluateConditionWithDetails($condition, $context, $resolved);
             }
 
             $results = array_map(
@@ -255,14 +283,14 @@ class ControlConditionAction extends ConditionAction
      * @param array<string, mixed> $condition
      * @return array<string, mixed>
      */
-    protected function evaluateConditionWithDetails(array $condition, ?WorkflowContext $context): array
+    protected function evaluateConditionWithDetails(array $condition, ?WorkflowContext $context, bool $resolved = false): array
     {
         $leftRaw = array_key_exists('left', $condition) ? $condition['left'] : '';
         $operator = (string)($condition['operator'] ?? 'equals');
         $rightRaw = array_key_exists('right', $condition) ? $condition['right'] : '';
 
-        $left = $context ? $context->resolve($leftRaw) : $leftRaw;
-        $right = $context ? $context->resolve($rightRaw) : $rightRaw;
+        $left = $context && !$resolved ? $context->resolve($leftRaw) : $leftRaw;
+        $right = $context && !$resolved ? $context->resolve($rightRaw) : $rightRaw;
         $selection = WorkflowConditionSelection::fromCondition($condition);
 
         $passed = $selection?->matches($left, $context) ?? match ($operator) {

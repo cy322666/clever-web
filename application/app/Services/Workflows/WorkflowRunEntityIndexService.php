@@ -5,9 +5,9 @@ namespace App\Services\Workflows;
 use App\Models\Workflows\WorkflowRun;
 use App\Models\Workflows\WorkflowRunEntity;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Throwable;
+use WeakMap;
 
 class WorkflowRunEntityIndexService
 {
@@ -57,19 +57,14 @@ class WorkflowRunEntityIndexService
     private function entitiesFromTriggerData(array $triggerData): array
     {
         $entities = [];
-        $entity = (string)($triggerData['entity'] ?? '');
-        $action = (string)($triggerData['action'] ?? '');
-
-        $this->append($entities, $entity, data_get($triggerData, $entity . '.id'));
-        $this->append($entities, $entity, data_get($triggerData, 'item.id'));
-
-        if ($action === 'note') {
-            $this->append($entities, $entity, data_get($triggerData, 'item.element_id'));
-            $this->append($entities, $entity, data_get($triggerData, 'note.element_id'));
+        $card = WorkflowTriggerCard::fromData($triggerData);
+        if ($card !== null) {
+            $this->append($entities, $card['type'], $card['id']);
         }
 
-        if ($entity === 'task') {
-            $this->append($entities, data_get($triggerData, 'item.element_type'), data_get($triggerData, 'item.element_id'));
+        $entity = $triggerData['entity'] ?? null;
+        if (in_array($entity, ['task', 'tasks', 'note', 'notes'], true)) {
+            $this->append($entities, $entity, $triggerData[$entity]['id'] ?? $triggerData['item']['id'] ?? null);
         }
 
         return array_values($entities);
@@ -113,49 +108,12 @@ class WorkflowRunEntityIndexService
     private function entitiesFromStepInput(array $input, array $triggerData): array
     {
         $entities = [];
-        $targetEntity = (string)($input['target_entity'] ?? $input['entity'] ?? $triggerData['entity'] ?? '');
-        $targetId = $this->numericId($input['target_entity_id'] ?? $input['entity_id'] ?? null)
-            ?: $this->triggerEntityId($triggerData, $targetEntity);
+        [$targetEntity, $targetId] = WorkflowTriggerCard::stepTarget($input, $triggerData);
 
         $this->append($entities, $targetEntity, $targetId);
         $this->append($entities, $input['linked_entity'] ?? null, $input['linked_entity_id'] ?? null);
 
         return array_values($entities);
-    }
-
-    /**
-     * @param array<string, mixed> $triggerData
-     */
-    private function triggerEntityId(array $triggerData, string $entity): ?int
-    {
-        if ($entity === '') {
-            return null;
-        }
-
-        $action = (string)($triggerData['action'] ?? '');
-        $item = $this->normalizeType((string)($triggerData['entity'] ?? '')) === $this->normalizeType($entity)
-            ? ($triggerData['item'] ?? [])
-            : [];
-
-        return $this->numericId(data_get($triggerData, $entity . '.id'))
-            ?: $this->numericId(data_get($triggerData, $entity . '.' . $action . '.element_id'))
-            ?: $this->numericId(data_get($item, 'id'))
-            ?: $this->numericId(data_get($item, $action . '.element_id'))
-            ?: $this->firstElementId((array)($triggerData[$entity] ?? []));
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     */
-    private function firstElementId(array $data): ?int
-    {
-        foreach (Arr::dot($data) as $key => $value) {
-            if (str_ends_with((string)$key, 'element_id') && ($id = $this->numericId($value)) !== null) {
-                return $id;
-            }
-        }
-
-        return null;
     }
 
     /**
@@ -239,16 +197,14 @@ class WorkflowRunEntityIndexService
 
     private function entityIndexTableReady(): bool
     {
-        static $ready = null;
-
-        if ($ready !== null) {
-            return $ready;
-        }
+        static $ready;
+        $ready ??= new WeakMap;
 
         try {
-            return $ready = Schema::hasTable('workflow_run_entities');
+            $connection = DB::connection();
+            return $ready[$connection] ??= $connection->getSchemaBuilder()->hasTable('workflow_run_entities');
         } catch (Throwable) {
-            return $ready = false;
+            return false;
         }
     }
 }
