@@ -4,6 +4,7 @@ namespace App\Services\Workflows;
 
 use App\Models\Workflows\Workflow;
 use App\Workflows\Actions\TelegramSendMessageAction;
+use App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -69,16 +70,20 @@ final class WorkflowBrowserDocument
     public function references(): array
     {
         $userId = (int) auth()->id();
-        $pipelines = \App\Models\amoCRM\Status::query()->where('user_id', $userId)->where('active', true)->orderBy('sort')->get();
+        $dictionaries = WorkflowTriggerConditionVariableCatalog::conditionDictionaries();
+        $pipelines = collect($dictionaries['pipelines']);
         $fields = \App\Models\amoCRM\Field::query()->where('user_id', $userId)->where('active', true)->orderBy('sort')->get();
         $query = [];
         foreach (['leads', 'contacts', 'companies', 'customers', 'tasks'] as $entity) {
             $query[$entity.'.list'] = ['fields' => WorkflowEntityQuery::fields($entity.'.list', $userId), 'sorts' => WorkflowEntityQuery::sorts($entity.'.list')];
         }
 
-        return ['users' => \App\Models\amoCRM\Staff::query()->where('user_id', $userId)->where('active', true)->orderBy('name')->pluck('name', 'staff_id'),
-            'pipelines' => $pipelines->pluck('pipeline_name', 'pipeline_id'),
-            'statuses' => $pipelines->map(fn ($row) => ['id' => $row->status_id, 'pipeline_id' => $row->pipeline_id, 'name' => $row->name])->values(),
+        return ['conditionDictionaries' => $dictionaries,
+            'users' => collect($dictionaries['staff'])->pluck('name', 'id'),
+            'pipelines' => $pipelines->pluck('name', 'id'),
+            'statuses' => $pipelines->flatMap(static fn (array $pipeline) => array_map(static fn (array $stage) => [
+                'id' => (int)$stage['id'], 'pipeline_id' => (int)$pipeline['id'], 'name' => $stage['name'],
+            ], $pipeline['statuses'])),
             'fields' => $fields->map(fn ($row) => ['id' => $row->field_id, 'entity' => $row->entity_type, 'name' => $row->name, 'type' => $row->type, 'enums' => $row->enums])->values(),
             'task_types' => WorkflowNodeReferences::options('task_types'), 'salesbots' => WorkflowNodeReferences::options('salesbots'),
             'telegram' => WorkflowCredentials::options('telegram'), 'query' => $query];

@@ -4,6 +4,7 @@ namespace Tests\Unit\Workflows;
 
 use App\Workflows\Actions\ControlConditionAction;
 use App\Workflows\Context\WorkflowContext;
+use App\Workflows\Engine\WorkflowTestRunner;
 use Livewire\Livewire;
 use Tests\Support\WorkflowCanvasDatabase;
 use Tests\Support\WorkflowCanvasFixture;
@@ -139,6 +140,30 @@ class ControlConditionActionTest extends TestCase
         $this->assertTrue($result['success']);
         $this->assertTrue($result['output']['passed']);
         $this->assertSame([true, false], array_column($result['output']['condition_results'], 'passed'));
+    }
+
+    public function test_status_list_matches_whole_ids_in_the_action_and_test_run(): void
+    {
+        WorkflowCanvasDatabase::prepare();
+        $step = ['id' => 'if', 'type' => 'control-condition', 'config' => ['conditions' => [[
+            'left' => '{{ $("Получить сделки").status_id }}', 'operator' => 'in', 'right' => ' 1142,  143, 10948758, ',
+        ]]]];
+        $context = (new WorkflowContext)->setVariable('_node_names', ['Получить сделки' => ['deals']]);
+        foreach ([[1142, true], ['143', true], [10948758, true], [142, false], ['0143', false], ['', false]] as [$status, $expected]) {
+            $deal = ['id' => 1, 'status_id' => $status];
+            $context->setStepOutput('deals', ['data' => $deal, 'items' => [$deal], 'has_more' => false]);
+            $result = (new ControlConditionAction)->handle($context->resolve($step['config']), $context);
+            $this->assertSame($expected, $result['output']['passed'], (string) $status);
+
+            $preview = $step;
+            $preview['config']['conditions'][0]['left'] = '{{lead.status_id}}';
+            $test = app(WorkflowTestRunner::class)->test([
+                'trigger' => ['type' => 'manual'], 'actions' => [$preview],
+                'connections' => [['sourceId' => 'trigger', 'sourcePort' => 'output', 'targetId' => 'action:if']],
+            ], ['lead' => $deal]);
+            $this->assertTrue($test['success'], $test['error'] ?? '');
+            $this->assertSame($expected, $test['steps'][0]['condition_result'], (string) $status);
+        }
     }
 
     public function test_it_supports_contains_and_not_contains(): void

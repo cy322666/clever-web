@@ -64,6 +64,14 @@ class WorkflowConditionFieldOptionsTest extends TestCase
         $this->assertStringContainsString('<option value="VIP">VIP</option>', $this->fieldHtml($field('right'), $page));
         $this->assertStringContainsString('aria-label="Вставить поле"', $this->fieldHtml($field('right'), $page));
 
+        $this->assertSame('В списке', $field('operator')->getOptions()['in']);
+        $page->set("mountedActions.0.data.conditions.$key.operator", 'in');
+        $this->assertFalse($field('right')->hasValueOptions());
+        $this->assertSame('Значения через запятую', $field('right')->getPlaceholder());
+        $page->set("mountedActions.0.data.conditions.$key.operator", 'equals');
+        $this->assertTrue($field('right')->hasValueOptions());
+        $this->assertSame('VIP', $field('right')->getState());
+
         $page->set("mountedActions.0.data.conditions.$key.right", '{{var.expected}}')
             ->set("mountedActions.0.data.conditions.$key.left", '{{contact.cf(100)}}');
         $this->assertSame(['Партнёр' => 'Партнёр'], $field('right')->getValueOptions());

@@ -24,6 +24,7 @@
     <template data-local-inspector-template="compact-picker">
         @include('filament.workflow-builder.workflow-compact-field-picker')
     </template>
+    @include('filament.workflow-builder.workflow-condition-picker')
 
     <template data-local-inspector-template="value">
         <div class="workflow-value-field fi-fo-field" x-id="['local-value']" x-on:workflow-local-field-refresh="refreshField()"
@@ -46,14 +47,14 @@
                     <template x-if="field.multiple">
                         @include('forms.components.workflow-multiple-options')
                     </template>
-                    <x-filament::input.wrapper x-show.important="mode === 'value' && hasOptions && !crmControl && !field.multiple">
+                    <x-filament::input.wrapper x-show.important="mode === 'value' && hasOptions && !crmControl && !field.multiple && !choosingCondition">
                         <select class="fi-input workflow-value-field__select" x-model="state" :id="$id('local-value')" :aria-label="label">
                             <option value="" x-text="placeholder || (Object.keys(options).length ? 'Выберите значение' : 'Нет доступных вариантов, обновите справочник')"></option>
                             <template x-if="state !== null && state !== '' && !String(state).includes('{'+'{') && !Object.hasOwn(options,state) && unknownOptionAllowed"><option :value="state" x-text="state" selected></option></template>
                             <template x-for="(option, value) in options" :key="value"><option :value="value" :selected="String(state) === String(value)" x-text="option"></option></template>
                         </select>
                     </x-filament::input.wrapper>
-                    <x-filament::input.wrapper x-show.important="(mode === 'expression' || (!hasOptions && !crmControl)) && !pickedExpression && !field.multiple">
+                    <x-filament::input.wrapper x-show.important="(mode === 'expression' || (!hasOptions && !crmControl)) && !pickedExpression && !field.multiple && !choosingCondition">
                         <template x-if="!field.rows"><input x-ref="value" x-model="state" class="fi-input" data-workflow-value-input
                             :data-workflow-filter-item-field="field.relativePath ? '' : null" :id="$id('local-value')+'-text'"
                             :type="mode === 'expression' ? 'text' : field.type || 'text'" :aria-label="label" :placeholder="placeholder"

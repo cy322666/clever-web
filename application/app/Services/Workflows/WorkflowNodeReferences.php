@@ -12,6 +12,7 @@ class WorkflowNodeReferences
 {
     public static function plan(string $type, array $config = []): array
     {
+        if ($type === 'control-condition') return ['users', 'pipelines'];
         if (!str_starts_with($type, 'amocrm_')) return [];
         if ($type === 'amocrm_read') {
             $resource = explode('.', (string)($config['operation'] ?? ''))[0];
@@ -50,7 +51,7 @@ class WorkflowNodeReferences
             $data[$reference] = match ($kind) {
                 'fields' => $this->pages($client, '/api/v4/'.$entity.'/custom_fields', 'custom_fields'),
                 'tags' => $this->pages($client, '/api/v4/'.$entity.'/tags', 'tags'),
-                'users' => $this->pages($client, '/api/v4/users', 'users'),
+                'users' => $this->pages($client, '/api/v4/users', 'users', ['with' => 'group']),
                 'pipelines' => $this->pages($client, '/api/v4/leads/pipelines', 'pipelines'),
                 'salesbots' => $this->pages($client, '/api/v4/bots', 'items'),
                 'task_types' => $client->requestV4('GET', '/api/v4/account', query: ['with'=>'task_types'])['_embedded']['task_types'] ?? [],
@@ -69,7 +70,16 @@ class WorkflowNodeReferences
                 }
                 if ($kind === 'users') {
                     DB::table('amocrm_staffs')->where('user_id',$userId)->update(['active'=>false]);
-                    foreach ($rows as $row) DB::table('amocrm_staffs')->updateOrInsert(['user_id'=>$userId,'staff_id'=>$row['id']], ['name'=>$row['name'] ?? '', 'active'=>data_get($row,'rights.is_active',true)]);
+                    foreach ($rows as $row) {
+                        $staff = ['name' => $row['name'] ?? '', 'active' => data_get($row, 'rights.is_active', true)];
+                        $groups = data_get($row, '_embedded.groups');
+                        if (is_array($groups) || array_key_exists('group_id', $row['rights'] ?? [])) {
+                            $groupId = (int)($row['rights']['group_id'] ?? $groups[0]['id'] ?? 0);
+                            $staff['group_id'] = $groupId;
+                            $staff['group_name'] = (string)(collect($groups)->firstWhere('id', $groupId)['name'] ?? '');
+                        }
+                        DB::table('amocrm_staffs')->updateOrInsert(['user_id'=>$userId,'staff_id'=>$row['id']], $staff);
+                    }
                 }
                 if ($kind === 'pipelines') {
                     DB::table('amocrm_statuses')->where('user_id',$userId)->update(['active'=>false]);
@@ -97,11 +107,11 @@ class WorkflowNodeReferences
     private static function key(int $userId, string $reference): string { return 'workflow:references:'.$userId.':'.$reference; }
     protected function client(Account $account): Client { return new Client($account); }
 
-    private function pages(Client $client, string $path, string $key): array
+    private function pages(Client $client, string $path, string $key, array $query = []): array
     {
         $rows = [];
         for ($page = 1; $page <= 20; $page++) {
-            $body = $client->requestV4('GET', $path, query: ['page'=>$page,'limit'=>250]);
+            $body = $client->requestV4('GET', $path, query: ['page'=>$page,'limit'=>250] + $query);
             if ($body !== [] && !isset($body['_embedded'][$key])) throw new \RuntimeException('В ответе amoCRM отсутствует справочник. Старые данные сохранены.');
             $items = $body['_embedded'][$key] ?? [];
             if (!is_array($items)) throw new \RuntimeException('Некорректный справочник amoCRM.');

@@ -104,6 +104,7 @@ final class WorkflowEditorAssets
             'triggerReferences' => $triggerReferences,
             'customFields' => WorkflowExpressionCatalog::customFieldSuggestions(),
             'conditionFields' => $conditionFields,
+            'conditionDictionaries' => \App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog::conditionDictionaries(),
             'queryOperations' => ['leads.list', 'contacts.list', 'companies.list', 'customers.list', 'tasks.list'],
             'withOptions' => $with,
             'timezone' => config('app.timezone'),

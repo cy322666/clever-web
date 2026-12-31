@@ -3,6 +3,8 @@
 namespace App\Workflows\Engine;
 
 use App\Models\Core\Account;
+use App\Services\Workflows\WorkflowConditionSelection;
+use App\Workflows\Actions\ControlConditionAction;
 use App\Workflows\Context\WorkflowContext;
 use App\Workflows\Actions\WorkflowTriggerConditionVariableCatalog;
 use App\Workflows\Actions\TelegramSendMessageAction;
@@ -163,7 +165,7 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
         if (in_array($step['type'] ?? '', ['condition', 'control-condition'], true)) {
             $raw = $step['config'] ?? $step['properties'] ?? [];
             $resolved = $context->resolve($raw);
-            $action = new \App\Workflows\Actions\ControlConditionAction;
+            $action = new ControlConditionAction;
             $validation = $action->validateResolvedConfig($raw, $resolved, $context);
             $result = ['id' => $step['id'] ?? 'step_'.$path, 'type' => $step['type'], 'path' => $path,
                 'name' => $step['name'] ?? $this->getActionName($step['type']), 'is_side_effect' => false,
@@ -274,7 +276,8 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
             $right = $context->resolve($condition['right'] ?? '');
             $operator = (string)($condition['operator'] ?? 'equals');
 
-            $results[] = $this->evaluateSingleCondition($left, $operator, $right);
+            $results[] = WorkflowConditionSelection::fromCondition($condition)?->matches($left, $context)
+                ?? $this->evaluateSingleCondition($left, $operator, $right);
         }
 
         return $this->combineConditionResults($conditions, $results, (string)($config['logic'] ?? 'and'));
@@ -320,8 +323,8 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
             'not_contains' => is_string($fieldValue) && !str_contains($fieldValue, (string)$comparisonValue),
             'starts_with' => is_string($fieldValue) && str_starts_with($fieldValue, (string)$comparisonValue),
             'ends_with' => is_string($fieldValue) && str_ends_with($fieldValue, (string)$comparisonValue),
-            'in' => in_array($fieldValue, $this->listValue($comparisonValue), false),
-            'not_in' => !in_array($fieldValue, $this->listValue($comparisonValue), false),
+            'in' => ControlConditionAction::valueInList($fieldValue, $comparisonValue),
+            'not_in' => !ControlConditionAction::valueInList($fieldValue, $comparisonValue),
             'is_empty' => blank($fieldValue),
             'is_not_empty' => filled($fieldValue),
             'is_null' => $fieldValue === null || $fieldValue === '',
@@ -352,7 +355,8 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
         foreach ($conditions as $index => $condition) {
             $operator = (string)($condition['operator'] ?? 'equals');
             $left = $this->humanConditionValue($condition['left'] ?? '');
-            $right = $this->humanConditionValue($condition['right'] ?? '');
+            $right = WorkflowConditionSelection::fromCondition($condition)?->describe()
+                ?? $this->humanConditionValue($condition['right'] ?? '');
 
             $part = in_array($operator, [
                 'is_empty',
@@ -820,23 +824,5 @@ class WorkflowTestRunner extends BaseWorkflowTestRunner
             'is_false' => 'ложь',
             'matches' => 'соответствует шаблону',
         ][$operator] ?? $operator;
-    }
-
-    /**
-     * @return array<int, mixed>
-     */
-    private function listValue(mixed $value): array
-    {
-        if (is_array($value)) {
-            return $value;
-        }
-
-        $decoded = is_string($value) ? json_decode($value, true) : null;
-
-        if (is_array($decoded)) {
-            return $decoded;
-        }
-
-        return array_map('trim', explode(',', (string)$value));
     }
 }

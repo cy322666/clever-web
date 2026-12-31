@@ -2,6 +2,7 @@ import {compactInspectorSections} from '../../resources/js/workflow-inspector-se
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WorkflowLocalInspector, installLocalInspector, inspectorRule, inspectorSource, withKnownInspectorPaths} from '../../resources/js/workflow-local-inspector.mjs';
+import {conditionPicker, conditionSelectionText} from '../../resources/js/workflow-condition-picker.mjs';
 import {clone,setPath} from '../../resources/js/workflow-browser-document.mjs';
 
 function fixture() {
@@ -23,6 +24,93 @@ function fixture() {
         queryOperations:['leads.list'],withOptions:{'leads.one':{contacts:'Контакты',tags:'Теги'}},sources:[],conditionFields:[]};
     return {wire,writes,local:new WorkflowLocalInspector(wire,boot)};
 }
+
+function conditionFixture(field, right = '', operator = 'equals') {
+    const {wire, writes, local} = fixture();
+    local.boot.conditionDictionaries = {
+        staff: [
+            {id:'31', name:'Анна', group_id:'7', group_name:'Продажи'},
+            {id:'32', name:'Иван', group_id:'7', group_name:'Продажи'},
+            {id:'35', name:'Илья', group_id:'8', group_name:'Поддержка'},
+        ],
+        pipelines: [
+            {id:'10', name:'Продажи', statuses:[{id:'101',name:'Заявка'}, {id:'142',name:'Успех'}]},
+            {id:'20', name:'Возвраты', statuses:[{id:'202',name:'Возврат'}, {id:'142',name:'Успех'}]},
+        ],
+    };
+    wire.nodeRunResults.read = {id:'read',display_output:{responsible_user_id:31,status_id:142,pipeline_id:20}};
+    wire.workflowActions[2].config.conditions[0] = {left:'{{ $("Сделки").'+field+' }}',operator,right};
+    local.begin('action:end');
+    const picker=conditionPicker(local,'conditions.0.right');
+    picker.sync();
+    return {wire,writes,local,picker};
+}
+
+test('owner search by ID includes their department and a department can be combined with an individual',async()=>{
+    const {local,picker,wire,writes}=conditionFixture('responsible_user_id');
+    assert.equal(picker.sampleName,'Анна · Продажи');
+    assert.equal(picker.sampleGroup,'7');
+    picker.query='35';
+    assert.deepEqual(picker.filtered.map(row=>row.name),['Поддержка','Илья']);
+    assert.deepEqual(writes,[]);
+    picker.toggle(picker.filtered[1]);
+    picker.toggle({id:picker.sampleGroup,department:true});
+    await Promise.resolve();
+    const saved=wire.workflowActions[2].config.conditions[0];
+    assert.equal(saved.operator,'in');
+    assert.deepEqual(saved.selection,{kind:'owner',ids:['35'],group_ids:['7']});
+    assert.equal(conditionSelectionText(saved.selection),'35, отдел #7');
+    assert.equal(saved.right,'35');
+    local.begin('action:read');local.begin('action:end');picker.sync();
+    assert.equal(picker.summary,'Продажи, Илья');
+    local.boot.conditionDictionaries.staff[2].name='Илья Петров';
+    picker.sync();
+    assert.equal(picker.summary,'Продажи, Илья Петров');
+    local.set('conditions.0.right','{{ $vars.owner }}');
+    picker.sync();
+    assert.equal(picker.active,false);
+    assert.equal(local.value('conditions.0.selection'),undefined);
+});
+
+test('stage selection uses the matching pipeline from the same step and resets on a pipeline change',()=>{
+    const {local,picker}=conditionFixture('status_id','','not_equals');
+    assert.equal(picker.pipeline,'20');
+    assert.deepEqual(picker.rows.map(row=>row.id),['202','142']);
+    picker.toggle(picker.rows[1]);picker.toggle(picker.rows[0]);
+    assert.equal(local.value('conditions.0.operator'),'not_in');
+    assert.deepEqual(local.value('conditions.0.selection'),{kind:'stage',ids:['142','202'],pipeline_id:'20',deal_pipeline_id:'{{ $("Сделки").pipeline_id }}'});
+    assert.equal(conditionSelectionText(local.value('conditions.0.selection')), '142, 202, воронка #20');
+    picker.setPipeline('10');
+    assert.equal(local.value('conditions.0.selection'),undefined);
+    assert.equal(local.value('conditions.0.right'),'');
+    picker.toggle(picker.rows[0]);
+    local.set('conditions.0.left','{{lead.status_id}}');
+    assert.equal(local.value('conditions.0.selection.deal_pipeline_id'),'{{ lead.pipeline_id }}');
+    local.set('conditions.0.left','{{lead.pipeline_id}}');picker.sync();
+    assert.equal(local.value('conditions.0.selection'),undefined);
+    picker.toggle(picker.rows[0]);picker.toggle(picker.rows[1]);
+    assert.deepEqual(local.value('conditions.0.selection'),{kind:'pipeline',ids:['10','20']});
+});
+
+test('opening old lists, expressions and unrelated conditions does not change their configuration',()=>{
+    for (const [field,right,op,active] of [['status_id','142, 101','in',true],['name','142','in',false],
+        ['status_id','142, 101','contains',false],['pipeline_id','{{ $vars.pipeline }}','equals',false]]) {
+        const {local,picker,writes}=conditionFixture(field,right,op);
+        assert.equal(picker.active,active);
+        local.flush();
+        assert.deepEqual(writes,[]);
+        assert.equal(local.value('conditions.0.right'),right);
+        assert.equal(local.value('conditions.0.selection'),undefined);
+    }
+});
+
+test('manual ID entry remains available when the CRM directory is empty',()=>{
+    const {local,picker}=conditionFixture('responsible_user_id','31');
+    local.boot.conditionDictionaries={staff:[],pipelines:[]};
+    picker.sync();
+    assert.equal(picker.active,false);
+    assert.equal(local.value('conditions.0.right'),'31');
+});
 
 test('manual start opens node actions without a settings schema or deferred writes',()=>{
     const {wire,writes,local}=fixture(),before=clone(wire.definition);

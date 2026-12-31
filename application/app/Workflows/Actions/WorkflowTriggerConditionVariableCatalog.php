@@ -5,6 +5,7 @@ namespace App\Workflows\Actions;
 use App\Models\amoCRM\Field as AmoCrmField;
 use App\Models\amoCRM\Staff as AmoCrmStaff;
 use App\Models\amoCRM\Status as AmoCrmStatus;
+use App\Services\Workflows\WorkflowEditorReferenceQuery;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 
@@ -613,6 +614,23 @@ class WorkflowTriggerConditionVariableCatalog
         return $cache[$cacheKey];
     }
 
+    public static function conditionDictionaries(): array
+    {
+        $userId = Auth::id();
+        if (!$userId) {
+            return ['staff' => [], 'pipelines' => []];
+        }
+
+        return [
+            'staff' => static::conditionStaff($userId),
+            'pipelines' => array_map(static fn (array $pipeline): array => [
+                'id' => $pipeline['id'],
+                'name' => $pipeline['name'],
+                'statuses' => $pipeline['options'],
+            ], static::amoPipelineIdItems($userId)),
+        ];
+    }
+
     /**
      * @return array<string, array<int, array{id: string, name: string, subtitle: string}>>
      */
@@ -634,7 +652,11 @@ class WorkflowTriggerConditionVariableCatalog
             'Поля' => static::amoFieldIdItems($userId),
             'Воронки' => static::amoPipelineIdItems($userId),
             'Группы пользователей' => static::amoStaffGroupIdItems($userId),
-            'Ответственные' => static::amoStaffIdItems($userId),
+            'Ответственные' => array_map(static fn (array $staff): array => [
+                'id' => $staff['id'],
+                'name' => $staff['name'],
+                'subtitle' => $staff['group_name'] ?: 'Ответственный',
+            ], static::conditionStaff($userId)),
         ]);
     }
 
@@ -776,20 +798,22 @@ class WorkflowTriggerConditionVariableCatalog
     }
 
     /**
-     * @return array<int, array{id: string, name: string, subtitle: string}>
+     * @return list<array{id: string, name: string, group_id: ?string, group_name: string}>
      */
-    private static function amoStaffIdItems(int $userId): array
+    private static function conditionStaff(int $userId): array
     {
-        return \App\Services\Workflows\WorkflowEditorReferenceQuery::for(AmoCrmStaff::class)
+        // Reuse the draft rows loaded by WorkflowAmoCrmActionCatalog::amoResponsibleOptions().
+        return WorkflowEditorReferenceQuery::for(AmoCrmStaff::class)
             ->where('user_id', $userId)
             ->where('active', true)
             ->whereNotNull('staff_id')
             ->orderBy('name')
-            ->get(['staff_id', 'name', 'group_name'])
-            ->map(fn(AmoCrmStaff $staff): array => [
+            ->get()
+            ->map(static fn (AmoCrmStaff $staff): array => [
                 'id' => (string)$staff->staff_id,
                 'name' => (string)($staff->name ?: 'Пользователь ' . $staff->staff_id),
-                'subtitle' => (string)($staff->group_name ?: 'Ответственный'),
+                'group_id' => (int)$staff->group_id > 0 ? (string)$staff->group_id : null,
+                'group_name' => (int)$staff->group_id > 0 ? (string)($staff->group_name ?: 'Группа ' . $staff->group_id) : '',
             ])
             ->values()
             ->all();

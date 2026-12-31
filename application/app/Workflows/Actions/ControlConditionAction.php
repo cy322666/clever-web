@@ -2,6 +2,7 @@
 
 namespace App\Workflows\Actions;
 
+use App\Services\Workflows\WorkflowConditionSelection;
 use Filament\Forms\Components\Repeater;
 use App\Forms\Components\WorkflowValueInput;
 use Filament\Forms\Components\Hidden;
@@ -94,6 +95,9 @@ class ControlConditionAction extends ConditionAction
                                     Hidden::make('left_field_type')->dehydrateStateUsing(
                                         fn (Get $get): ?string => WorkflowTriggerConditionVariableCatalog::conditionFieldType($get('left')),
                                     ),
+                                    Hidden::make('selection')->dehydrated(fn (Get $get): bool =>
+                                        is_array($get('selection')) && in_array($get('operator'), ['equals', 'not_equals', 'in', 'not_in'], true)
+                                    ),
 
                                     Select::make('operator')
                                         ->label(static::actionCommonTrans('fields.operator.label'))
@@ -102,6 +106,8 @@ class ControlConditionAction extends ConditionAction
                                         ->options([
                                             'equals' => static::actionCommonTrans('operators.equals'),
                                             'not_equals' => static::actionCommonTrans('operators.not_equals'),
+                                            'in' => static::actionCommonTrans('operators.in_list'),
+                                            'not_in' => static::actionCommonTrans('operators.not_in_list'),
                                             'is_true' => static::actionCommonTrans('operators.is_true'),
                                             'is_false' => static::actionCommonTrans('operators.is_false'),
                                             'contains' => static::actionCommonTrans('operators.contains'),
@@ -118,9 +124,12 @@ class ControlConditionAction extends ConditionAction
                                         ->columnSpanFull(),
 
                                     WorkflowValueInput::make('right')->label('Значение 2')->hiddenLabel()
+                                        ->placeholder(fn (Get $get): ?string => in_array($get('operator'), ['in', 'not_in'], true) ? 'Значения через запятую' : null)
                                         ->options(
-                                            fn (Get $get): array => WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) ?? [],
-                                            fn (Get $get): bool => WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) !== null,
+                                            fn (Get $get): array => in_array($get('operator'), ['in', 'not_in'], true)
+                                                ? [] : (WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) ?? []),
+                                            fn (Get $get): bool => !in_array($get('operator'), ['in', 'not_in'], true)
+                                                && WorkflowTriggerConditionVariableCatalog::conditionFieldValueOptions($get('left')) !== null,
                                         )
                                         ->visible(fn(Get $get): bool => !in_array($get('operator'), [
                                             'is_empty',
@@ -254,8 +263,9 @@ class ControlConditionAction extends ConditionAction
 
         $left = $context ? $context->resolve($leftRaw) : $leftRaw;
         $right = $context ? $context->resolve($rightRaw) : $rightRaw;
+        $selection = WorkflowConditionSelection::fromCondition($condition);
 
-        $passed = match ($operator) {
+        $passed = $selection?->matches($left, $context) ?? match ($operator) {
             'equals' => $left == $right,
             'not_equals' => $left != $right,
             'strict_equals' => $left === $right,
@@ -267,8 +277,8 @@ class ControlConditionAction extends ConditionAction
             'not_contains' => (is_string($left) || is_array($left)) && !$this->containsValue($left, $right, ($condition['left_field_type'] ?? null) === 'multiselect'),
             'starts_with' => is_string($left) && str_starts_with($left, (string)$right),
             'ends_with' => is_string($left) && str_ends_with($left, (string)$right),
-            'in' => $this->isInArray($left, $right),
-            'not_in' => !$this->isInArray($left, $right),
+            'in' => self::valueInList($left, $right),
+            'not_in' => !self::valueInList($left, $right),
             'is_empty' => $this->isEmpty($left),
             'is_not_empty' => !$this->isEmpty($left),
             'is_null' => $left === null || $left === '',
@@ -285,7 +295,7 @@ class ControlConditionAction extends ConditionAction
             'left_value' => $this->normalizeConditionOutputValue($left),
             'operator' => $operator,
             'right' => $rightRaw,
-            'right_value' => $this->normalizeConditionOutputValue($right),
+            'right_value' => $selection?->describe() ?? $this->normalizeConditionOutputValue($right),
         ];
     }
 
@@ -296,6 +306,22 @@ class ControlConditionAction extends ConditionAction
         }
 
         return json_decode(json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: 'null', true);
+    }
+
+    public static function valueInList(mixed $value, mixed $list): bool
+    {
+        // Preserve existing comparisons for arrays supplied by expressions or JSON imports.
+        $items = is_string($list) ? json_decode($list, true) : $list;
+        if (is_array($items)) {
+            return in_array($value, $items, false);
+        }
+
+        if (!is_scalar($value) || is_bool($value) || !is_scalar($list) || is_bool($list)) {
+            return false;
+        }
+
+        $needle = trim((string) $value);
+        return $needle !== '' && in_array($needle, array_map('trim', explode(',', (string) $list)), true);
     }
 
     private function containsValue(mixed $left, mixed $right, bool $isMultiselect): bool
@@ -650,7 +676,8 @@ class ControlConditionAction extends ConditionAction
             $left = static::humanConditionValue($condition['left'] ?? '', $condition, $conditions, 'left');
             $operator = $condition['operator'] ?? 'equals';
             $operatorLabel = static::humanOperator((string)$operator);
-            $right = static::humanConditionValue($condition['right'] ?? '', $condition, $conditions, 'right');
+            $right = WorkflowConditionSelection::fromCondition($condition)?->describe()
+                ?? static::humanConditionValue($condition['right'] ?? '', $condition, $conditions, 'right');
 
             if (in_array(
                 $operator,

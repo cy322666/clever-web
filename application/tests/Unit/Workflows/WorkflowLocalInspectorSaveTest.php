@@ -59,6 +59,33 @@ class WorkflowLocalInspectorSaveTest extends TestCase
         Http::assertNothingSent();Queue::assertNothingPushed();
     }
 
+    public function test_status_list_survives_saving_and_reopening_the_workflow(): void
+    {
+        $flow = $this->flow('control-condition');
+        $page = Livewire::test(EditWorkflow::class, ['record' => $flow->id]);
+        $actions = $page->get('workflowActions');
+        $rule = ['left' => '{{lead.status_id}}', 'operator' => 'in', 'right' => '142, 143, 10948758'];
+        $owner = ['left' => '{{lead.responsible_user_id}}', 'operator' => 'in', 'right' => '',
+            'selection' => ['kind' => 'owner', 'ids' => [], 'group_ids' => ['31']]];
+        $stage = ['left' => '{{lead.status_id}}', 'operator' => 'not_in', 'right' => '142, 143',
+            'selection' => ['kind' => 'stage', 'ids' => ['142', '143'], 'pipeline_id' => '10', 'deal_pipeline_id' => '{{ lead.pipeline_id }}']];
+        $actions[0]['config'] = ['logic' => 'and', 'conditions' => [$rule, $owner, $stage]];
+        $page->set('workflowActions', $actions)
+            ->set('workflowLocalInspectorDirty', ['action:a' => true])
+            ->call('save')->assertHasNoErrors();
+
+        $reopened = Livewire::test(EditWorkflow::class, ['record' => $flow->id]);
+        [$saved, $savedOwner, $savedStage] = array_values($reopened->get('workflowActions.0.config.conditions'));
+        $this->assertSame('in', $saved['operator']);
+        $this->assertSame($rule['right'], $saved['right']);
+        $this->assertNull($saved['selection'] ?? null);
+        $this->assertSame($owner['selection'], $savedOwner['selection']);
+        $this->assertSame($stage['selection'], $savedStage['selection']);
+        $this->assertSame('not_in', $savedStage['operator']);
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
     public function test_telegram_inline_buttons_survive_saving_and_reopening_the_workflow(): void
     {
         $flow = $this->flow('telegram_send_message');

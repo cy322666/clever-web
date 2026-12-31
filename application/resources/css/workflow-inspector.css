@@ -23,6 +23,36 @@
 .workflow-value-field__selected { display: flex; flex-wrap: wrap; gap: 6px; }
 .workflow-value-field__selected-value { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--inspector-border, #d9d9d9); border-radius: 5px; font-size: 12px; }
 .workflow-value-field__selected-value > button { display: grid; place-items: center; padding: 2px; }
+.workflow-condition-choice.fi-input, .workflow-condition-menu__line, .workflow-condition-menu__options label {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.workflow-condition-choice.fi-input { width: 100%; justify-content: space-between; text-align: start; }
+.workflow-condition-choice > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.workflow-condition-choice > svg { flex: none; width: 16px; height: 16px; }
+.workflow-condition-choice .is-placeholder, .workflow-condition-choice > svg,
+.workflow-condition-menu__options small, .workflow-condition-menu__line { color: var(--inspector-muted, currentColor); }
+.workflow-condition-menu__panel {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 8px; margin-top: 4px;
+    border: 1px solid var(--inspector-border, var(--workflow-dark-line, #d9d9d9));
+}
+.workflow-condition-menu__line { font-size: 12px; justify-content: space-between; }
+.workflow-condition-menu__line button { color: var(--inspector-accent, #ff4e36); flex: none; }
+.workflow-condition-menu__line button:last-child { margin-inline-start: auto; }
+.workflow-condition-menu .workflow-value-field__selected { max-height: 86px; overflow: auto; }
+.workflow-condition-menu .workflow-value-field__selected-value { max-width: 100%; overflow-wrap: anywhere; }
+.workflow-condition-menu__options { max-height: 188px; overflow-y: auto; overscroll-behavior: contain; }
+.workflow-condition-menu__options label { min-height: 31px; padding: 4px 6px; overflow-wrap: anywhere; cursor: pointer; }
+.workflow-condition-menu__options label:is(:hover, .is-group) { background: var(--inspector-hover, rgb(128 128 128 / .09)); }
+.workflow-condition-menu__options .is-group { font-weight: 600; }
+.workflow-condition-menu__options .is-staff { padding-inline-start: 20px; }
+.workflow-condition-menu__options small { flex: none; margin-inline-start: auto; font-size: 11px; font-weight: 400; }
+.workflow-condition-menu__options input[type="checkbox"] {
+    appearance: auto; flex: none; width: 15px; height: 15px; padding: 0; margin: 0;
+    accent-color: var(--inspector-accent, #ff4e36); cursor: inherit;
+}
+.dark .workflow-condition-menu__options input[type="checkbox"] { color-scheme: dark; }
+.dark .workflow-inspector .workflow-condition-choice.fi-input,
+.dark .workflow-inspector .workflow-condition-menu .workflow-value-field__selected-value > button { color: var(--workflow-dark-text, #efefef); }
 /* The controller anchors the horizontal controls above the inspected node. */
 .workflow-settings-actions {
     position: absolute;
@@ -84,8 +114,8 @@ body:has(#workflow-canvas [data-workflow-inspector-selected="true"] :focus-visib
 .workflow-inspector .workflow-node-settings__parameters .fi-section:not(.fi-collapsible) > .fi-section-content-ctn > .fi-section-content { padding-top: 0; }
 .workflow-inspector .workflow-value-field__header { flex-wrap: nowrap; margin-bottom: 5px; gap: 6px; }
 .workflow-inspector .workflow-value-field__modes button { font-size: 10px; padding: 2px 5px; }
-.workflow-inspector .workflow-node-settings__parameters :is(input.fi-input, select.fi-input, .fi-select-input) { font-size: 12px; min-height: 34px; }
-.workflow-inspector .workflow-node-settings__parameters :is(input.fi-input, textarea.fi-input) { padding: 6px 10px !important; }
+.workflow-inspector .workflow-node-settings__parameters :is(input.fi-input, select.fi-input, .fi-select-input, button.workflow-condition-choice) { font-size: 12px; min-height: 34px; }
+.workflow-inspector .workflow-node-settings__parameters :is(input.fi-input, textarea.fi-input, button.workflow-condition-choice) { padding: 6px 10px !important; }
 .workflow-inspector .workflow-node-settings__parameters .fi-select-input-value-ctn:not(:has(> .fi-select-input-value-badges-ctn)) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item { position: relative; padding-top: 10px; }
 .workflow-inspector .workflow-node-settings__parameters .fi-fo-repeater-item-header { position: absolute; right: 0; top: 7px; z-index: 1; border: 0 !important; padding: 0 !important; overflow: visible; }

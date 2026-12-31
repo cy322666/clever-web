@@ -2,6 +2,7 @@ import {clearConflictingLink, linkedEntityOptions, linkEntityType} from './workf
 import {compactInspectorSections, createInspectorExtras, inspectorSectionsHaveErrors} from './workflow-inspector-sections.mjs';
 import {compactPickerFields, compactPickerEntity} from './workflow-compact-field-picker.mjs';
 import {crmTypedControl, crmLiteralValue, crmStoredValue} from './workflow-crm-typed-value.mjs';
+import {conditionPicker, conditionSelectionText, resetConditionSelection} from './workflow-condition-picker.mjs';
 import {clone, setPath, flatActions, remapReferences} from './workflow-browser-document.mjs';
 
 const getPath=(object,path,fallback)=>{const keys=String(path).split('.');if(keys.some(key=>['__proto__','constructor','prototype'].includes(key))) return fallback;const value=keys.reduce((value,key)=>value?.[key],object);return value===undefined?fallback:value;};
@@ -158,8 +159,12 @@ export class WorkflowLocalInspector {
             queueMicrotask(() => { this.updateQueued = false; this.flush(); this.refresh?.(); });
         }
     }
-    dependencies(path, value) {
+    dependencies(path, value, previous) {
         const sibling = key => path.slice(0, path.lastIndexOf('.') + 1) + key;
+        const condition = /^conditions\.(\d+)\.(left|operator|right)$/.exec(path);
+        if (condition && ['control-condition', 'condition'].includes(this.type)) {
+            resetConditionSelection(this.config.conditions[condition[1]], condition[2], previous);
+        }
         if (path === 'operation_variant') {
             this.config.operation = value;
             this.config.body_mode = this.boot.queryOperations.includes(value) ? 'builder' : 'fields';
@@ -721,6 +726,10 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
             } else {
                 node = local.template(field.kind);
                 if (!node) throw new Error('Неизвестный тип поля: '+field.kind);
+                if (field.path === 'conditions.*.right' && ['control-condition', 'condition'].includes(local.type)) {
+                    node.querySelector('.workflow-compact-field-control__value').prepend(local.template('condition-button'));
+                    node.querySelector('.workflow-compact-field-control').after(local.template('condition-menu'));
+                }
                 node.setAttribute('x-data','local.field('+json(key)+')');
                 if (field.kind === 'select' && (!field.native || field.searchable || field.multiple)) node.querySelector('[data-local-select]').setAttribute('x-data','local.selectField('+json(key)+')');
                 if (field.kind === 'code') node.querySelector('[data-local-code]').setAttribute('x-data','local.codeField('+json(key)+')');
@@ -743,7 +752,9 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
         const options = local.rule(field.options,indexes) || {};
         const format = item => item == null ? '' : Object.hasOwn(options, String(item)) ? String(options[String(item)])
             : typeof item === 'boolean' ? (item ? 'Да' : 'Нет') : typeof item === 'object' ? JSON.stringify(item,null,2) : String(item);
-        const text = Array.isArray(value) && field.multiple ? value.map(format).join(', ') : format(value);
+        const selected = field.path === 'conditions.*.right' && local.conditionLogic
+            ? conditionSelectionText(local.value(at('conditions.*.selection', indexes))) : null;
+        const text = selected ?? (Array.isArray(value) && field.multiple ? value.map(format).join(', ') : format(value));
         const node = el('div','fi-fo-field');
         if (!field.labelHidden) node.append(el('span','fi-fo-field-label-content',label));
         const wrapper = el('div','fi-input-wrp');
@@ -800,17 +811,20 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
             required:local.rule(field.required,indexes),
             helper:local.rule(field.helper,indexes) || '',
             labelHidden:field.labelHidden,
+            choice:conditionPicker(local, path),
             sources:[], customFields:local.boot.customFields, crmRevision: local.revision,
             writeCrmLiteral(value) { this.state = crmStoredValue(this.crmControl?.kind, value); },
             $wire:{$get:name => local.value(name.replace(/^mountedActions\.0\.data\./,'')),$set:(name,item) => local.set(name.replace(/^mountedActions\.0\.data\./,''),item)},
             init() {
                 this.sources = local.sources();
                 originalInit?.call(this);
+                this.choice?.sync();
                 if (this.crmControl?.kind === 'boolean' && typeof value === 'boolean') this.state = value;
                 this.$watch('state', state => local.set(path,state));
             },
             refreshField() {
                 this.crmRevision = local.revision;
+                this.choice?.sync();
                 this.label=labels(); this.options=options();
                 this.hasOptions=Boolean(local.rule(field.hasOptions,indexes));
                 this.placeholder=local.rule(field.placeholder,indexes)||'';
@@ -852,6 +866,9 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
         });
         if (field.kind === 'value') Object.defineProperties(component, Object.getOwnPropertyDescriptors({
             editingPickedExpression: false,
+            get choosingCondition() {
+                return Boolean(this.choice?.active && !this.choice.manual && this.mode === 'value');
+            },
             get unknownOptionAllowed() {
                 void this.crmRevision;
                 const source = linkEntityType(local.value('target_entity'));
@@ -877,7 +894,7 @@ export function installLocalInspector(panel, boot, root, readOnly = false, share
                 const valueOnly = Boolean(this.collectionRulesPath) || (local.type === 'workflow_loop' && path === 'items')
                     || /(?:^|[._])id$/.test(path) || (!field.rows && typeof prior === 'string' && prior === prior.trim()
                         && /^\{\{(?:(?!\}\})[\s\S])*\}\}$/.test(prior));
-                const preserveText = !valueOnly && !this.pickedExpression && typeof prior === 'string' && prior.length && input &&
+                const preserveText = !valueOnly && !this.choosingCondition && !this.pickedExpression && typeof prior === 'string' && prior.length && input &&
                     !this.hasOptions && !this.crmControl && (this.mode === 'expression' || !field.type || field.type === 'text');
                 const start = preserveText ? input.selectionStart ?? prior.length : 0;
                 const end = preserveText ? input.selectionEnd ?? start : 0;
